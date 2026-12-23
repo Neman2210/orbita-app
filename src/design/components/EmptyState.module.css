@@ -1,0 +1,75 @@
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  gap: 6px;
+  padding: var(--s-5) var(--s-3);
+  text-align: center;
+}
+
+.orbit {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 84px;
+  height: 84px;
+  margin-bottom: var(--s-3);
+  border-radius: 50%;
+  color: var(--accent);
+  background: radial-gradient(circle, var(--accent-soft), transparent 58%);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+
+.orbit::before {
+  content: '';
+  position: absolute;
+  inset: -13px;
+  border-radius: 50%;
+  border: 1px dashed var(--line);
+}
+
+.orbit::after {
+  content: '';
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--light);
+  box-shadow: 0 0 12px 1px var(--accent-glow);
+}
+
+.title {
+  font-weight: 600;
+  font-size: var(--t-lg);
+  text-wrap: balance;
+}
+
+.text {
+  max-width: 44ch;
+  font-size: var(--t-sm);
+  color: var(--text-2);
+  text-wrap: pretty;
+}
+
+.action {
+  margin-top: var(--s-3);
+}
+
+.compact {
+  align-items: flex-start;
+  padding: 0;
+  gap: 3px;
+  text-align: left;
+}
+
+.compact .title {
+  font-size: var(--t-base);
+}
+
+.compact .action {
+  margin-top: var(--s-2);
+}

@@ -1,0 +1,39 @@
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  contain: strict;
+  background:
+    radial-gradient(90vmax 62vmax at 82% -14%, var(--glow), transparent 70%),
+    radial-gradient(70vmax 56vmax at -8% 104%, var(--glow-soft), transparent 68%),
+    var(--bg);
+}
+
+/* Кромка планеты: тонкая светлая дуга в правом верхнем углу. */
+.backdrop::before {
+  content: '';
+  position: absolute;
+  top: -92vmax;
+  right: -34vmax;
+  width: 120vmax;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle closest-side, var(--bg) 82%, transparent 100%);
+  opacity: 0.55;
+  box-shadow:
+    0 0 2px 0 var(--glow-edge),
+    0 0 9vmax 0 var(--glow);
+}
+
+.orbits {
+  position: absolute;
+  right: -26vmax;
+  bottom: -46vmax;
+  width: 96vmax;
+  height: 96vmax;
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 0.8;
+  opacity: 0.6;
+}

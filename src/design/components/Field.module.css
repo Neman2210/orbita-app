@@ -1,0 +1,62 @@
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.label {
+  font-size: var(--t-sm);
+  color: var(--text-2);
+}
+
+.control {
+  width: 100%;
+  min-width: 0;
+  height: var(--control);
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--field);
+  transition: border-color var(--fast);
+}
+
+.control::placeholder {
+  color: var(--text-3);
+  opacity: 1;
+}
+
+.control:focus {
+  border-color: var(--accent);
+}
+
+.control:focus-visible {
+  outline: 3px solid var(--accent-soft);
+  outline-offset: 0;
+}
+
+.control[aria-invalid] {
+  border-color: var(--danger);
+}
+
+.textarea {
+  height: auto;
+  padding: 10px 14px;
+  resize: vertical;
+}
+
+.note {
+  font-size: var(--t-sm);
+  color: var(--text-3);
+}
+
+.error {
+  color: var(--danger);
+}
+
+/* Меньше 16px, и Safari на iPhone увеличивает страницу при вводе. */
+@media (pointer: coarse), (max-width: 767px) {
+  .control {
+    font-size: 1rem;
+  }
+}

@@ -1,0 +1,41 @@
+import type {
+  ActionResult,
+  BoundProgram,
+  CampusApi,
+  CampusPage,
+  DesktopApi,
+  SecretsApi,
+} from '../../src/platform/types.ts';
+
+/** `window.orbita`: всё, что renderer может попросить у main. */
+export interface OrbitaBridge {
+  launcher: {
+    openItem(id: string): Promise<ActionResult>;
+    openUrl(url: string): Promise<ActionResult>;
+  };
+  secrets: SecretsApi;
+  campus: Omit<CampusApi, 'available'>;
+  desktop: DesktopApi;
+  getAppVersion(): Promise<string>;
+}
+
+/** Каналы IPC: аргументы и ответ. Канал без обработчика не соберётся. */
+export interface Channels {
+  'app:version': { args: []; result: string };
+  'launcher:open-item': { args: [id: string]; result: ActionResult };
+  'launcher:open-url': { args: [url: string]; result: ActionResult };
+  'launcher:pick-program': { args: [itemId: string]; result: BoundProgram | null };
+  'launcher:list-programs': { args: []; result: BoundProgram[] };
+  'launcher:forget-program': { args: [itemId: string]; result: void };
+  'launcher:get-autostart': { args: []; result: boolean };
+  'launcher:set-autostart': { args: [enabled: boolean]; result: void };
+  'secrets:is-persistent': { args: []; result: boolean };
+  'secrets:get': { args: [key: string]; result: string | null };
+  'secrets:set': { args: [key: string, value: string]; result: void };
+  'secrets:delete': { args: [key: string]; result: void };
+  'campus:open-login': { args: []; result: ActionResult };
+  'campus:fetch-page': { args: [path: string]; result: CampusPage };
+  'campus:logout': { args: []; result: ActionResult };
+}
+
+export type Channel = keyof Channels;

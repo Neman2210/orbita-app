@@ -1,0 +1,48 @@
+.nav {
+  position: relative;
+  display: flex;
+  padding: 5px;
+  border-radius: var(--r-pill);
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(16px) saturate(1.5);
+  backdrop-filter: blur(16px) saturate(1.5);
+  box-shadow:
+    inset 0 0 0 1px var(--line),
+    inset 0 1px 0 var(--shine),
+    0 10px 40px -10px rgb(0 0 0 / 0.5);
+}
+
+.marker {
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  left: 0;
+  border-radius: var(--r-pill);
+  background: linear-gradient(180deg, var(--light), var(--light-2) 140%);
+  box-shadow: 0 0 24px -4px var(--accent-glow);
+  transition:
+    transform var(--normal) var(--ease),
+    width var(--normal) var(--ease);
+}
+
+.item {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 38px;
+  padding: 0 16px;
+  border-radius: var(--r-pill);
+  font-size: var(--t-sm);
+  font-weight: 550;
+  color: var(--text-2);
+  transition: color var(--fast);
+}
+
+.item:hover {
+  color: var(--text);
+}
+
+.item[aria-current='page'] {
+  color: var(--on-light);
+}
