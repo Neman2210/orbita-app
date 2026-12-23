@@ -1,0 +1,14 @@
+/* Элемент остаётся небольшим на вид, а зона касания 44px. */
+@media (pointer: coarse), (max-width: 767px) {
+  .tap {
+    position: relative;
+  }
+  .tap::after {
+    content: '';
+    position: absolute;
+    inset: 50% auto auto 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+  }
+}

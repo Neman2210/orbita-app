@@ -1,0 +1,32 @@
+.weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+}
+
+.weekdays label {
+  position: relative;
+  cursor: pointer;
+}
+
+.weekdays label span {
+  display: grid;
+  place-items: center;
+  height: var(--control);
+  border-radius: var(--r-md);
+  font-size: var(--t-sm);
+  color: var(--text-2);
+  background: var(--field);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.weekdays input:checked + span {
+  color: var(--on-light);
+  background: var(--light);
+}
+
+.weekdays input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

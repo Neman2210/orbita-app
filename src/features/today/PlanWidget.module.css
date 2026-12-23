@@ -1,0 +1,106 @@
+.body {
+  position: relative;
+  container-type: inline-size;
+}
+
+.count {
+  font-size: 0.75rem;
+  white-space: nowrap;
+  color: var(--text-2);
+}
+
+.next {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--r-xs);
+  text-align: left;
+}
+
+.next strong {
+  font: 700 1.375rem / 1.15 var(--font);
+  color: var(--accent);
+}
+
+.title {
+  display: -webkit-box;
+  margin-top: 5px;
+  overflow: hidden;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.detail {
+  margin-top: 3px;
+  overflow: hidden;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-2);
+}
+
+.away {
+  flex: none;
+  margin-bottom: 6px;
+  font-size: 0.75rem;
+  color: var(--text-3);
+}
+
+.scroll,
+.side {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.grid {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.grid[data-empty] {
+  margin-top: var(--s-3);
+}
+
+.strip:not(:empty) {
+  flex: none;
+  margin-bottom: var(--s-2);
+}
+
+/* Пустой день: старые дела идут сразу под подписью. */
+.scroll > ul:first-child:empty {
+  display: none;
+}
+
+.old {
+  padding: 0 8px;
+}
+
+/* Широкая карточка: слева список, справа часы. Узкая: только часы. */
+.side {
+  display: none;
+}
+
+@container (min-width: 620px) {
+  .side {
+    display: block;
+    position: absolute;
+    inset: 0 calc(50% + var(--s-3)) 0 0;
+  }
+  /* Старые дела уже видны в списке слева. */
+  .stripWide {
+    display: none;
+  }
+  .side + .grid {
+    margin-left: calc(50% + var(--s-3));
+  }
+}

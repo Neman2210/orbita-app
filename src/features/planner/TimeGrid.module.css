@@ -1,0 +1,421 @@
+.scroller {
+  --hour: 52px;
+  --gutter: 46px;
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  /* Строка «весь день» дочитывается позже: место прокрутки от этого не сдвигается. */
+  overflow-anchor: none;
+  scrollbar-width: thin;
+  border-radius: var(--r-md);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.scroller:focus-visible {
+  outline-offset: -2px;
+}
+
+.head {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--solid);
+  border-bottom: 1px solid var(--line);
+}
+
+.days,
+.wholeDay,
+.body {
+  display: grid;
+  grid-template-columns: var(--gutter) repeat(var(--days), minmax(0, 1fr));
+}
+
+.dayHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 9px 4px;
+  border-radius: var(--r-md);
+  color: var(--text-2);
+}
+
+.dayHead span {
+  font-size: var(--t-sm);
+}
+
+.dayHead strong {
+  font: 680 1.25rem / 1.1 var(--font);
+}
+
+.dayHead.today {
+  color: var(--text);
+  background: linear-gradient(180deg, var(--accent-soft), transparent);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+
+@media (hover: hover) {
+  .dayHead:hover {
+    color: var(--accent);
+  }
+}
+
+.wholeDay {
+  min-height: 32px;
+  padding: 3px 0;
+}
+
+.wholeDay > span {
+  padding-left: 5px;
+  align-self: center;
+  font-size: 0.6875rem;
+  line-height: 1.1;
+  color: var(--text-3);
+}
+
+.cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 0 2px;
+  border-radius: var(--r-xs);
+}
+
+.body {
+  position: relative;
+  height: calc(24 * var(--hour));
+}
+
+.hours {
+  position: relative;
+}
+
+/* Цифры шрифта разной ширины: линии начинаются ровно только при постоянной колонке. */
+.hours span {
+  position: absolute;
+  top: calc(var(--at) * var(--hour));
+  left: 2px;
+  font-size: 0.6875rem;
+  line-height: 1;
+  color: var(--text-3);
+  transform: translateY(-50%);
+}
+
+.column {
+  position: relative;
+  border-left: 1px solid var(--line);
+  background: repeating-linear-gradient(var(--line) 0 1px, transparent 1px var(--hour));
+}
+
+.column.today {
+  background:
+    repeating-linear-gradient(var(--line) 0 1px, transparent 1px var(--hour)),
+    linear-gradient(var(--hover), var(--hover));
+}
+
+/* Карточки лежат поверх линии: по тексту она выглядела бы зачёркиванием. */
+.now {
+  position: absolute;
+  top: calc(var(--at) / 60 * var(--hour));
+  right: 0;
+  left: 0;
+  height: 2px;
+  margin-top: -1px;
+  background: var(--accent);
+  box-shadow: 0 0 10px var(--accent-glow);
+  pointer-events: none;
+}
+
+.now::before {
+  content: '';
+  position: absolute;
+  top: -3px;
+  left: -4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.block {
+  position: absolute;
+  top: calc(var(--from) / 60 * var(--hour) + 1px);
+  left: calc(var(--lane) / var(--lanes) * 100% + 2px);
+  width: calc(100% / var(--lanes) - 4px);
+  height: calc((var(--to) - var(--from)) / 60 * var(--hour) - 2px);
+  container-type: inline-size;
+  scroll-margin: 120px 0 40px;
+}
+
+/* Дело залито цветом, пара или срок только обведены: их нельзя сдвинуть. */
+.block,
+.chip {
+  --fill: 26%;
+  border-radius: var(--r-xs);
+  background: color-mix(in oklab, var(--tone) var(--fill), var(--solid));
+  box-shadow: inset 3px 0 0 var(--tone);
+}
+
+.fixed {
+  --fill: 9%;
+  box-shadow:
+    inset 3px 0 0 var(--tone),
+    inset 0 0 0 1px color-mix(in oklab, var(--tone) 45%, transparent);
+}
+
+.done,
+.past {
+  --fill: 10%;
+}
+
+.chip {
+  position: relative;
+  min-height: 26px;
+}
+
+/* Строка, которой не хватило высоты, уходит в соседнюю колонку за краем и не режется пополам. */
+.open {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-flow: column wrap;
+  align-items: flex-start;
+  align-content: flex-start;
+  column-gap: var(--s-3);
+  padding: 4px 4px 2px 9px;
+  border-radius: inherit;
+  overflow: hidden;
+  text-align: left;
+  font-size: 0.75rem;
+  line-height: 1.25;
+}
+
+.chip .open {
+  position: static;
+  flex-flow: row nowrap;
+  align-items: center;
+  width: 100%;
+  min-height: 26px;
+}
+
+.movable .open {
+  cursor: grab;
+}
+
+.checked .open {
+  padding-left: 32px;
+}
+
+.open:focus-visible {
+  outline-offset: 0;
+}
+
+.title {
+  display: -webkit-box;
+  flex: none;
+  width: 100%;
+  overflow: hidden;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--lines);
+}
+
+/* В невысокой карточке одна строка с многоточием, время рядом. */
+.short .open {
+  flex-flow: row nowrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  padding-block: 0;
+}
+
+.short .title,
+.chip .title {
+  display: block;
+  flex: 0 1 auto;
+  width: auto;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.time {
+  flex: none;
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 0.6875rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-2);
+}
+
+.short .time {
+  flex: 0 100 auto;
+  min-width: 0;
+}
+
+.done .title {
+  font-weight: 450;
+  color: var(--text-2);
+  text-decoration: line-through;
+}
+
+.past:not(.done) .title {
+  font-weight: 500;
+}
+
+.warn {
+  position: absolute;
+  right: 4px;
+  bottom: 5px;
+  color: var(--warning);
+}
+
+/* Знак стоит справа, текст под него не заходит. */
+.block:not(.short):has(.warn) .time {
+  max-width: calc(100% - 17px);
+}
+
+.short:has(.warn) .open {
+  padding-right: 21px;
+}
+
+.check {
+  position: absolute;
+  z-index: 1;
+  top: 3px;
+  left: 7px;
+}
+
+.check > span:nth-child(2) {
+  width: 19px;
+  height: 19px;
+}
+
+.short .check,
+.chip .check {
+  top: calc(50% - 9.5px);
+}
+
+.resize {
+  position: absolute;
+  z-index: 1;
+  right: 0;
+  bottom: -3px;
+  left: 0;
+  height: 9px;
+  cursor: ns-resize;
+}
+
+.resize::after {
+  content: '';
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  width: 22px;
+  height: 3px;
+  border-radius: var(--r-pill);
+  background: var(--tone);
+  opacity: 0;
+  transform: translateX(-50%);
+}
+
+.block:hover .resize::after {
+  opacity: 1;
+}
+
+/* Узко: только название целыми словами. Время слышит диктор и видно по нажатию. */
+@container (max-width: 90px) {
+  .open {
+    padding: 3px 3px 2px 7px;
+  }
+  .title {
+    font-size: 0.6875rem;
+    overflow-wrap: normal;
+    hyphens: none;
+  }
+  .block .time {
+    display: none;
+  }
+}
+
+/* На телефоне «+3» занимает узкую полоску, остальное достаётся карточке. */
+.besideMore {
+  width: calc(100% - 36px);
+}
+
+.held {
+  opacity: 0.35;
+}
+
+.ghost {
+  z-index: 4;
+  pointer-events: none;
+  box-shadow:
+    inset 0 0 0 2px var(--accent),
+    0 14px 40px -8px rgb(0 0 0 / 0.7);
+}
+
+.more {
+  position: absolute;
+  top: calc(var(--from) / 60 * var(--hour) + 1px);
+  right: 2px;
+  width: calc(100% / var(--lanes) - 4px);
+  height: calc((var(--to) - var(--from)) / 60 * var(--hour) - 2px);
+  border-radius: var(--r-xs);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--accent);
+  background: color-mix(in oklab, var(--vivid) 14%, var(--solid));
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+
+.more.moreSlim {
+  width: 30px;
+}
+
+.moreSlim::after {
+  content: '';
+  position: absolute;
+  inset: 50% 0 auto auto;
+  width: 44px;
+  height: max(100%, 44px);
+  transform: translateY(-50%);
+}
+
+.moreChip {
+  padding: 2px 4px;
+  border-radius: var(--r-xs);
+  font-size: 0.75rem;
+  text-align: left;
+  color: var(--accent);
+}
+
+@media (pointer: coarse), (max-width: 767px) {
+  .scroller {
+    --hour: 56px;
+    --gutter: 40px;
+  }
+  /* Полоску снизу видно всегда, захват шире. */
+  .resize {
+    bottom: -8px;
+    height: 18px;
+  }
+  .resize::after {
+    bottom: 10px;
+    opacity: 0.8;
+  }
+  .chip,
+  .chip .open,
+  .moreChip {
+    min-height: 44px;
+  }
+}
