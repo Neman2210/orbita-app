@@ -155,6 +155,27 @@ test('всё доступно с клавиатуры: место, размер,
   expect(await order(page)).toEqual(before);
 });
 
+test('быстрые нажатия подряд складываются и переживают перезагрузку', async ({ page }) => {
+  await openApp(page);
+  const before = await order(page);
+  await startEditing(page);
+  // Три шага и скрытие, не дожидаясь перерисовки: так бывает, когда стрелку держат нажатой.
+  await page.evaluate(() => {
+    const top3 = document.querySelector('[data-widget="today-top3"]');
+    const grip = top3?.querySelector('[data-grip]');
+    for (let press = 0; press < 3; press++) {
+      grip?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+    }
+    document.querySelector<HTMLElement>('button[aria-label="Скрыть «Заметки»"]')?.click();
+  });
+  const expected = before.filter((id) => id !== 'today-top3' && id !== 'notes-recent');
+  expected.splice(4, 0, 'today-top3');
+  await expect.poll(() => order(page)).toEqual(expected);
+  await page.reload();
+  await expect(slot(page, 'today-date')).toBeVisible();
+  expect(await order(page)).toEqual(expected);
+});
+
 test('сброс возвращает исходный вид, и его можно отменить', async ({ page }) => {
   await openApp(page);
   const before = await order(page);

@@ -26,7 +26,7 @@ export function WidgetGrid() {
 const steps: Partial<Record<string, number>> = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 };
 
 function DeviceGrid({ device }: { device: LayoutDevice }) {
-  const { layout, change, replace } = useWidgetLayout(device);
+  const { layout, change, replace, step: stepBy } = useWidgetLayout(device);
   const isNarrow = useMediaQuery('(max-width: 1099px)');
   const { columns, cells: cellOf } = grids[device === 'phone' ? 'phone' : isNarrow ? 'narrow' : 'wide'];
 
@@ -63,16 +63,17 @@ function DeviceGrid({ device }: { device: LayoutDevice }) {
 
   const titleOf = (id: string) => visible?.find(({ widget }) => widget.id === id)?.widget.title ?? '';
 
+  const announcePlace = (id: string, place: number) =>
+    setAnnouncement(`${titleOf(id)}: место ${place} из ${ids.length}`);
+
   const move = (id: string, targetId: string) => {
-    setAnnouncement(`${titleOf(id)}: место ${ids.indexOf(targetId) + 1} из ${ids.length}`);
+    announcePlace(id, ids.indexOf(targetId) + 1);
     void change((items) => moveTo(items, id, targetId));
   };
 
   const step = (id: string, delta: number) => {
-    const target = ids[ids.indexOf(id) + delta];
-    if (!target) return;
     focusAfter.current = id;
-    move(id, target);
+    void stepBy(id, delta).then((place) => announcePlace(id, place));
   };
 
   const onPreview = useCallback(

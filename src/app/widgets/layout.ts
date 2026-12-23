@@ -70,5 +70,17 @@ export function moveTo<T extends { id: string }>(items: readonly T[], id: string
   return next;
 }
 
+/** Сдвигает `id` на `delta` мест среди видимых: скрытые и незнакомые виджеты шагом не считаются. */
+export function moveBy(
+  items: readonly LayoutItem[],
+  widgets: readonly WidgetDefinition[],
+  id: string,
+  delta: number,
+): LayoutItem[] {
+  const visible = visibleWidgets(items, widgets).map(({ widget }) => widget.id);
+  const target = visible[visible.indexOf(id) + delta];
+  return target && visible.includes(id) ? moveTo(items, id, target) : [...items];
+}
+
 export const patchItem = (items: readonly LayoutItem[], id: string, patch: Partial<LayoutItem>): LayoutItem[] =>
   items.map((item) => (item.id === id ? { ...item, ...patch } : item));

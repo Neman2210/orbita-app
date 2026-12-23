@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { defineSetting, setSetting, updateSetting, useSetting, z } from '@/data';
 import type { LayoutDevice } from '../feature';
 import { widgets } from '../registry';
-import { reconcile, visibleWidgets, type LayoutItem } from './layout';
+import { moveBy, reconcile, visibleWidgets, type LayoutItem } from './layout';
 
 const schema = z.array(z.object({ id: z.string(), size: z.string(), hidden: z.boolean() })).nullable();
 
@@ -28,10 +28,23 @@ export function useWidgetLayout(device: LayoutDevice) {
     };
   }, [saved, device]);
 
+  const change = (edit: (items: LayoutItem[]) => LayoutItem[]) =>
+    updateSetting(setting, (current) => edit(reconcile(current, widgets, device)));
+
   return {
     layout,
-    change: (edit: (items: LayoutItem[]) => LayoutItem[]) =>
-      updateSetting(setting, (current) => edit(reconcile(current, widgets, device))),
+    /** Правка считается от сохранённой раскладки, а не от той, что на экране: быстрые правки складываются. */
+    change,
+    /** Возвращает новое место среди видимых, начиная с единицы. */
+    step: async (id: string, delta: number): Promise<number> => {
+      let place = 0;
+      await change((items) => {
+        const next = moveBy(items, widgets, id, delta);
+        place = visibleWidgets(next, widgets).findIndex(({ widget }) => widget.id === id) + 1;
+        return next;
+      });
+      return place;
+    },
     replace: (next: LayoutItem[] | null) => setSetting(setting, next),
   };
 }
