@@ -17,5 +17,18 @@ export const campusFeature: FeatureModule = {
       order: 50,
       load: () => import('./CampusWidget'),
     },
+    {
+      id: 'campus-tasks',
+      title: 'Задания кампуса',
+      description: 'Что сдать: просроченное, ближайшее и без срока',
+      sizes: ['S', 'M', 'L'],
+      defaultSize: { desktop: 'M', phone: 'M' },
+      order: 55,
+      load: () => import('./TasksWidget'),
+    },
   ],
+  settingsSections: [
+    { id: 'campus', title: 'Кампус', icon: GraduationCap, order: 50, load: () => import('./SettingsSection') },
+  ],
+  onAppStart: async () => (await import('./service')).startCampus(),
 };
