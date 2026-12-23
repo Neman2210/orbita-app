@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { assignmentState, groupAssignments, isLocked, isOverdue } from './assignmentRules';
+import { assignmentState, deadlineTime, groupAssignments, isLocked, isOverdue } from './assignmentRules';
 import { campusSources } from './page';
 import type { Assignment } from './sources/assignments';
 import { demoSite } from './testing/site';
-import { parseMoment } from './time';
+import { asEndOfDay, parseMoment } from './time';
 
 const now = new Date('2026-12-23T06:30:00Z');
 const base: Assignment = {
@@ -37,6 +37,12 @@ it('состояния', () => {
   expect(state({ availableUntil: at('2026-12-23T11:31:00+05:00') })).toBe('open');
   expect(state({ noSubmissionRequired: true, windowClosed: true })).toBe('no-submission');
   expect(state({ noSubmissionRequired: true, submission: 'GRADED' })).toBe('graded');
+  // Выдано не владельцу. Если он всё же сдал или получил оценку, важнее это.
+  const lockReasons = [{ code: 'NOT_IN_LIST', text: null }];
+  expect(state({ lockReasons })).toBe('not-assigned');
+  expect(state({ lockReasons, windowClosed: true, noSubmissionRequired: true })).toBe('not-assigned');
+  expect(state({ lockReasons, submission: 'GRADED' })).toBe('graded');
+  expect(state({ lockReasons: [{ code: 'OTHER', text: null }] })).toBe('open');
   // Незнакомый статус не прячет долг.
   expect(state({ submission: 'IN_REVIEW_V2' })).toBe('open');
 });
@@ -53,9 +59,21 @@ it('просрочка наступает по времени Алматы, а �
   expect(isOverdue({ ...work, submission: 'SUBMITTED' }, new Date('2027-01-01'))).toBe(false);
 });
 
+it('срок в полночь: предыдущий день, «до полуночи», порядок и просрочка', () => {
+  const midnight = parseMoment('2026-12-23T19:00:00Z');
+  const work = { ...base, id: 'полночь', deadline: midnight && asEndOfDay(midnight) };
+  expect(work.deadline?.date).toBe('2026-12-23');
+  expect(work.deadline && deadlineTime(work.deadline)).toBe('до полуночи');
+  const before = { ...base, id: '23:59', deadline: at('2026-12-23T18:59:00Z') };
+  const after = { ...base, id: '08:00', deadline: at('2026-12-24T03:00:00Z') };
+  expect(groupAssignments([after, work, before], now).upcoming.map(({ id }) => id)).toEqual(['23:59', 'полночь', '08:00']);
+  expect(isOverdue(work, Date.UTC(2026, 11, 23, 19))).toBe(false);
+  expect(isOverdue(work, Date.UTC(2026, 11, 23, 19) + 1)).toBe(true);
+});
+
 it('закрытые условием и ещё не открытые', () => {
   expect(isLocked(base, now)).toBe(false);
-  expect(isLocked({ ...base, lockReasons: ['Рано'] }, now)).toBe(true);
+  expect(isLocked({ ...base, lockReasons: [{ code: null, text: 'Рано' }] }, now)).toBe(true);
   expect(isLocked({ ...base, availableFrom: at('2026-12-24') }, now)).toBe(true);
 });
 
@@ -65,7 +83,7 @@ describe('группы', () => {
     if (!result?.ok) throw new Error('Не разобрано');
     const groups = groupAssignments(result.data.assignments, now);
     const ids = Object.fromEntries(Object.entries(groups).map(([name, list]) => [name, (list as Assignment[]).map(({ id }) => id.slice(4)).join()]));
-    expect(ids).toEqual({ overdue: '10', upcoming: '1,7,2,3,11', noDeadline: '4', rest: '9,5,8,6' });
+    expect(ids).toEqual({ overdue: '10', upcoming: '1,7,2,12,3,11', noDeadline: '4', rest: '9,5,8,6', notAssigned: '13' });
   });
 
   it('ничего не теряет', () => {

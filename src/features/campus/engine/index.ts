@@ -6,7 +6,7 @@ export * from './loader';
 export * from './markdown';
 export * from './page';
 export { checkSession, type SessionCheck, type SessionProblem } from './session';
-export type { Assignment, AssignmentsData, Course, Term } from './sources/assignments';
+export type { Assignment, AssignmentsData, Course, LockReason, Term } from './sources/assignments';
 export type { AttendedLesson, CourseAttendance } from './sources/attendance';
 export type { CourseGrade, GradeComponent } from './sources/grades';
 export type { Announcement, AnnouncementsData, Attachment, Observation } from './sources/home';

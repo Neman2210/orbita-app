@@ -1,9 +1,12 @@
 import { z } from '@/data';
 import type { IsoDate } from '@/lib/date';
-import { firstOf, flagField, idField, labelOf, labelsField, optionalId, optionalMoment, optionalText, softMoment, softText, titleField } from '../fields';
+import { firstOf, flagField, idField, labelOf, optionalDeadline, optionalId, optionalText, softMoment, softNumber, softText, titleField } from '../fields';
 import { findList, findNear, isRecord, readList, Report, type Parsed } from '../find';
 import type { FlightPage } from '../flight';
 import type { CampusMoment } from '../time';
+
+/** Причина, по которой задание закрыто. `text`: пояснение сайта, если оно есть. */
+export type LockReason = { code: string | null; text: string | null };
 
 export type Assignment = {
   id: string;
@@ -11,7 +14,7 @@ export type Assignment = {
   title: string;
   /** Состояние самого задания словами сайта. */
   status: string | null;
-  /** `null`: срока нет. Такое задание остаётся в списке. */
+  /** `null`: срока нет, задание остаётся в списке. Полночь это `24:00` предыдущего дня. */
   deadline: CampusMoment | null;
   availableFrom: CampusMoment | null;
   availableUntil: CampusMoment | null;
@@ -19,7 +22,7 @@ export type Assignment = {
   /** `SUBMITTED`, `GRADED`, `null`: ничего не отправлено. */
   submission: string | null;
   noSubmissionRequired: boolean;
-  lockReasons: string[];
+  lockReasons: LockReason[];
   returnComment: string | null;
   returnedAt: CampusMoment | null;
   hasPriorAttempt: boolean;
@@ -38,19 +41,32 @@ export type AssignmentsData = {
   initialTermId: string | null;
 };
 
+const lockReasonsField = z
+  .unknown()
+  .optional()
+  .transform((value): LockReason[] =>
+    (Array.isArray(value) ? (value as unknown[]) : []).flatMap((item) => {
+      const raw = isRecord(item) ? item.code : item;
+      const code = typeof raw === 'string' && /^[A-Z][A-Z\d_]*$/.test(raw) ? raw : null;
+      const label = labelOf(item);
+      const text = label === code ? null : label;
+      return code === null && text === null ? [] : [{ code, text }];
+    }),
+  );
+
 const assignmentSchema = z
   .object({
     id: idField,
     courseId: optionalId,
     title: titleField,
     status: softText,
-    deadline: optionalMoment,
+    deadline: optionalDeadline,
     availableFrom: softMoment,
-    availableUntil: softMoment,
+    availableUntil: optionalDeadline.catch(null),
     windowClosed: flagField,
     mySubmissionStatus: optionalText,
     noSubmissionRequired: flagField,
-    lockReasons: labelsField,
+    lockReasons: lockReasonsField,
     myReturnComment: softText,
     myReturnedAt: softMoment,
     priorAttempt: z.unknown().optional(),
@@ -75,65 +91,13 @@ const courseSchema = z
     return z.NEVER;
   });
 
-/** Период и все имена, под которыми на него ссылаются: `initialTerm` бывает и номером, и кодом. */
-const termSchema = z.preprocess(
-  (value) => (typeof value === 'string' || typeof value === 'number' ? { id: value, title: String(value) } : value),
-  z
-    .looseObject({
-      id: optionalId,
-      key: optionalId,
-      code: optionalId,
-      startDate: softMoment,
-      endDate: softMoment,
-      start: softMoment,
-      end: softMoment,
-    })
-    .transform((raw, context): { term: Term; names: string[] } => {
-      const names = [raw.id, raw.key, raw.code].filter((name) => name !== null);
-      const id = names[0];
-      if (id !== undefined) {
-        const from = firstOf(raw.startDate, raw.start)?.date ?? null;
-        const to = firstOf(raw.endDate, raw.end)?.date ?? null;
-        return { term: { id, title: labelOf(raw) ?? id, from, to }, names };
-      }
-      context.addIssue({ code: 'custom', message: 'Нет id' });
-      return z.NEVER;
-    }),
-);
-
-const idOf = (value: unknown): string | null => {
-  const raw = isRecord(value) ? firstOf(value.id, value.periodId, value.termId, value.key, value.code) : value;
-  return typeof raw === 'number' || (typeof raw === 'string' && raw !== '') ? String(raw) : null;
-};
-const idsOf = (value: unknown): string[] =>
-  (Array.isArray(value) ? value : [value]).map(idOf).filter((id) => id !== null);
-
-/**
- * Связь курсов и периодов. Её форма в описании не названа, поэтому принимаются все разумные:
- * `{курс: период | [периоды]}`, `{период: [курсы]}`, пары Map и записи `{courseId, periodId}`.
- */
-function readCoursePeriods(
-  raw: unknown,
-  isCourse: (id: string) => boolean,
-  isTerm: (id: string) => boolean,
-): [course: string, term: string][] {
-  const pairs: [string, string][] = [];
-  if (Array.isArray(raw)) {
-    for (const item of raw as unknown[]) {
-      if (Array.isArray(item)) idsOf(item[1]).forEach((id) => pairs.push([String(item[0]), id]));
-      else if (isRecord(item)) {
-        const course = idOf(item.courseId);
-        const terms = idsOf(firstOf(item.periodIds, item.periodId, item.termId, item.period));
-        if (course !== null) terms.forEach((id) => pairs.push([course, id]));
-      }
-    }
-  } else if (isRecord(raw)) {
-    for (const [key, value] of Object.entries(raw)) idsOf(value).forEach((id) => pairs.push([key, id]));
-  }
-  const straight = pairs.filter(([course, term]) => isCourse(course) && isTerm(term));
-  const swapped = pairs.filter(([term, course]) => isCourse(course) && isTerm(term));
-  return swapped.length > straight.length ? swapped.map(([term, course]) => [course, term]) : straight;
-}
+/** Период узнаётся по `key` вида `2026-2027~2`: на него ссылаются `initialTerm` и `coursePeriods`. */
+const termSchema = z
+  .looseObject({ key: titleField, academicYear: softText, termNo: softNumber, startDate: softMoment, endDate: softMoment })
+  .transform((raw): Term => {
+    const composed = raw.termNo === null ? raw.key : [`Триместр ${raw.termNo}`, raw.academicYear?.replace('-', '–')].filter(Boolean).join(', ');
+    return { id: raw.key, title: labelOf(raw) ?? composed, from: raw.startDate?.date ?? null, to: raw.endDate?.date ?? null };
+  });
 
 export const assignmentKeys = ['assignments', 'courses', 'periods', 'coursePeriods', 'initialTerm'] as const;
 
@@ -158,21 +122,19 @@ export function parseAssignments(page: FlightPage): Parsed<AssignmentsData> {
   };
   const courses = readList(near('courses', courseSchema), courseSchema, 'courses', report);
   const terms = readList(near('periods', termSchema), termSchema, 'periods', report);
-  const courseById = new Map(courses.map((course) => [course.id, course]));
-  const termByName = new Map(terms.flatMap(({ term, names }) => names.map((name) => [name, term.id] as const)));
+  const termIds = new Set(terms.map(({ id }) => id));
 
-  const links = findNear(page, found.owner, 'coursePeriods', (value) => typeof value === 'object' && value !== null);
-  const pairs = readCoursePeriods(links, (id) => courseById.has(id), (id) => termByName.has(id));
-  if (pairs.length === 0 && courses.length > 0) report.missingField('coursePeriods');
-  for (const [courseId, name] of pairs) {
-    const course = courseById.get(courseId);
-    const termId = termByName.get(name);
-    if (course && termId !== undefined && !course.termIds.includes(termId)) course.termIds.push(termId);
+  // `{ курс: [ключи периодов] }`
+  const links = findNear(page, found.owner, 'coursePeriods', isRecord);
+  if (links === undefined) report.missingField('coursePeriods');
+  for (const course of courses) {
+    const keys = isRecord(links) && Object.hasOwn(links, course.id) ? links[course.id] : [];
+    if (!Array.isArray(keys)) report.note('coursePeriods');
+    else course.termIds = [...new Set(keys as unknown[])].filter((key) => typeof key === 'string').filter((key) => termIds.has(key));
   }
 
-  const initial = idOf(findNear(page, found.owner, 'initialTerm', (value) => idOf(value) !== null));
-  const initialTermId = initial === null ? null : (termByName.get(initial) ?? null);
+  const initial = findNear(page, found.owner, 'initialTerm', (value) => typeof value === 'string');
+  const initialTermId = typeof initial === 'string' && termIds.has(initial) ? initial : null;
   if (initialTermId === null) report.missingField('initialTerm');
-  const data = { assignments: found.items, courses, terms: terms.map(({ term }) => term), initialTermId };
-  return report.done(data, found.items.length);
+  return report.done({ assignments: found.items, courses, terms, initialTermId }, found.items.length);
 }

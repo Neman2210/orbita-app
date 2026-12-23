@@ -19,12 +19,15 @@ export type CourseAttendance = {
 
 export type AttendedLesson = {
   id: string | null;
+  courseId: string | null;
   title: string | null;
   date: IsoDate;
   startTime: string | null;
   endTime: string | null;
   room: string | null;
-  /** Отметка словами сайта: `PRESENT`, `ABSENT`, `LATE`. */
+  /** `null`: сайт не сказал. */
+  online: boolean | null;
+  /** Отметка словами сайта: `PRESENT`, `ABSENT`, `LATE`. `null`: ещё не отмечено. */
   status: string | null;
 };
 
@@ -62,20 +65,24 @@ const attendanceSchema = z
 const lessonSchema = z
   .looseObject({
     id: optionalId,
+    courseId: optionalId,
     date: momentField,
     startTime: softText,
     endTime: softText,
     roomNumber: softText,
     room: z.unknown().optional(),
+    online: z.boolean().nullable().catch(null),
     status: softText,
   })
   .transform((raw): AttendedLesson => ({
     id: raw.id,
+    courseId: raw.courseId,
     title: labelOf(raw),
     date: raw.date.date,
     startTime: raw.startTime === null ? null : parseTimeOfDay(raw.startTime),
     endTime: raw.endTime === null ? null : parseTimeOfDay(raw.endTime),
     room: raw.roomNumber ?? labelOf(raw.room),
+    online: raw.online,
     status: raw.status,
   }));
 

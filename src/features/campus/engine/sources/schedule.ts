@@ -1,14 +1,14 @@
 import { z } from '@/data';
 import type { IsoDate } from '@/lib/date';
-import { firstOf, idField, labelOf, labelsField, linkField, momentField, optionalId, softFlag, softMoment, softText } from '../fields';
+import { firstOf, labelOf, labelsField, linkField, momentField, optionalId, softFlag, softMoment, softText } from '../fields';
 import { findList, findNear, isRecord, readList, Report, type Parsed } from '../find';
 import type { FlightPage } from '../flight';
-import { parseMoment, parseTimeOfDay, parseWeekday } from '../time';
+import { parseTimeOfDay, parseWeekday } from '../time';
 
 export type LessonType = 'lecture' | 'practice' | 'exam' | 'other';
 
 export type Meeting = {
-  /** Стабилен между обновлениями: на нём держится id занятия. */
+  /** Номер занятия в расписании. Стабилен между обновлениями: на нём держится id. */
   key: string;
   /** 1 = понедельник. `null`: день известен только из дат. */
   day: number | null;
@@ -19,20 +19,17 @@ export type Meeting = {
   online: boolean;
   url: string | null;
   type: LessonType;
+  /** Тип словами сайта: `LECTURE`. Нужен для подписи, когда `type` это `other`. */
+  typeName: string | null;
   teachers: string[];
-  /** Даты именно этого занятия. `null`: сайт их не дал. */
+  /** Все даты этого занятия. `null`: сайт их не дал. */
   dates: IsoDate[] | null;
 };
 
 export type Section = {
-  key: string;
   courseId: string | null;
   title: string;
   meetings: Meeting[];
-  /** Даты всей группы занятий. */
-  dates: IsoDate[] | null;
-  from: IsoDate | null;
-  to: IsoDate | null;
 };
 
 export type ScheduleEvent = {
@@ -49,12 +46,11 @@ export type ScheduleEvent = {
 
 export type ScheduleData = {
   sections: Section[];
-  /** Учебные дни для всех групп сразу, если сайт дал их одним списком. */
-  dates: IsoDate[] | null;
+  term: { from: IsoDate | null; to: IsoDate | null };
   events: ScheduleEvent[];
   timeslots: { startTime: string; endTime: string }[];
   /** Следующее занятие по мнению сайта. Своё считает `nextLesson`, это только для сверки. */
-  next: { title: string; date: IsoDate; startTime: string | null } | null;
+  next: { title: string | null; date: IsoDate; startTime: string | null } | null;
 };
 
 function lessonType(raw: string | null): LessonType {
@@ -85,15 +81,7 @@ const placeFields = {
 const meetingSchema = z.looseObject({
   ...placeFields,
   id: optionalId,
-  day: z
-    .union([z.string(), z.number()])
-    .nullish()
-    .transform((value, context): number | null => {
-      if (value === null || value === undefined) return null;
-      const day = parseWeekday(value);
-      if (day === null) context.addIssue({ code: 'custom', message: 'Не день недели' });
-      return day;
-    }),
+  day: z.unknown().optional().transform(parseWeekday),
   startTime: timeField,
   endTime: timeField.nullable().catch(null),
   online: softFlag,
@@ -101,8 +89,6 @@ const meetingSchema = z.looseObject({
   meetingUrl: linkField,
   link: linkField,
   url: linkField,
-  meetingDates: z.unknown().optional(),
-  dates: z.unknown().optional(),
 });
 
 const sectionSchema = z
@@ -114,9 +100,6 @@ const sectionSchema = z
     courseTitle: softText,
     course: z.unknown().optional(),
     meetings: z.array(z.unknown()),
-    meetingDates: z.unknown().optional(),
-    startDate: softMoment,
-    endDate: softMoment,
   })
   .transform((raw, context) => {
     const title = firstOf(raw.courseTitle, labelOf(raw.course), labelOf(raw), labelOf(raw.meetings[0]));
@@ -125,68 +108,28 @@ const sectionSchema = z
     return z.NEVER;
   });
 
-/** Дата занятия и то, к чему она относится. Без ключа она общая для всего, где лежит. */
-interface DateEntry {
-  date: IsoDate;
-  key: string | null;
-}
-
-interface DateTable {
-  entries: DateEntry[];
-  /** Все названные группы и занятия, в том числе с пустым списком дат: у них занятий нет. */
-  keys: Set<string>;
-}
-
-const isCancelled = (item: Record<string, unknown>) =>
-  item.cancelled === true || item.canceled === true || /^CANCELL?ED$/i.test(typeof item.status === 'string' ? item.status : '');
-
-const keyOf = (item: Record<string, unknown>): string | null =>
-  idField.safeParse(firstOf(item.meetingId, item.sectionId, item.scheduleId)).data ?? null;
-
 /**
- * Даты занятий. Их форма в описании не названа, поэтому принимаются список дат, список записей с датой и
- * таблицы `{номер: [даты]}` и `{дата: [номера]}`. `null`: дат нет или форма незнакома.
+ * Таблица `{ номер занятия: ["ГГГГ-ММ-ДД", …] }`. Пустой список значит, что занятий нет. Другая форма даёт
+ * `null`: лучше честно вернуться к дням недели, чем угадывать.
  */
-function readDates(raw: unknown): DateTable | null {
-  if (raw === null || raw === undefined) return null;
-  const entries: DateEntry[] = [];
-  const keys = new Set<string>();
-  let understood = false;
-  const put = (date: IsoDate, key: string | null, cancelled = false) => {
-    understood = true;
-    if (key !== null) keys.add(key);
-    if (!cancelled) entries.push({ date, key });
-  };
-  const add = (value: unknown, key: string | null) => {
-    const item = isRecord(value) ? value : { date: value };
-    const date = typeof item.date === 'string' ? parseMoment(item.date)?.date : undefined;
-    if (date !== undefined) put(date, keyOf(item) ?? key, isCancelled(item));
-  };
-
-  if (Array.isArray(raw)) {
-    if (raw.length === 0) understood = true;
-    (raw as unknown[]).forEach((item) => add(item, null));
-  } else if (isRecord(raw)) {
-    const pairs = Object.entries(raw);
-    if (pairs.length === 0) understood = true;
-    for (const [name, value] of pairs) {
-      const date = parseMoment(name)?.date;
-      if (date !== undefined) {
-        for (const item of (Array.isArray(value) ? value : [value]) as unknown[])
-          put(date, idField.safeParse(isRecord(item) ? firstOf(keyOf(item), item.id) : item).data ?? null, isRecord(item) && isCancelled(item));
-      } else if (Array.isArray(value)) {
-        if (value.length === 0) {
-          understood = true;
-          keys.add(name);
-        }
-        (value as unknown[]).forEach((item) => add(item, name));
-      } else add(value, name);
-    }
+function readDates(raw: unknown, report: Report): Map<string, IsoDate[]> | null {
+  if (!isRecord(raw)) {
+    if (raw === undefined) report.missingField('meetingDates');
+    else report.note('meetingDates');
+    return null;
   }
-  return understood ? { entries, keys } : null;
+  const table = new Map<string, IsoDate[]>();
+  for (const [key, value] of Object.entries(raw)) {
+    if (!Array.isArray(value)) {
+      report.note('meetingDates');
+      continue;
+    }
+    const dates = readList(value as unknown[], momentField, 'meetingDates', report).map(({ date }) => date);
+    // Все даты испорчены: это не «занятий нет».
+    if (dates.length > 0 || value.length === 0) table.set(key, [...new Set(dates)].sort());
+  }
+  return table;
 }
-
-const uniqueDates = (entries: readonly DateEntry[]): IsoDate[] => [...new Set(entries.map(({ date }) => date))].sort();
 
 const eventSchema = z
   .looseObject({
@@ -232,10 +175,10 @@ const eventSchema = z
 const timeslotSchema = z.looseObject({ startTime: timeField, endTime: timeField }).transform(({ startTime, endTime }) => ({ startTime, endTime }));
 
 const nextSchema = z
-  .looseObject({ date: momentField, startTime: timeField.nullable().catch(null) })
-  .transform((raw) => ({ title: labelOf(raw), date: raw.date.date, startTime: raw.startTime }));
+  .looseObject({ startsAt: momentField })
+  .transform((raw) => ({ title: labelOf(raw), date: raw.startsAt.date, startTime: raw.startsAt.time }));
 
-export const scheduleKeys = ['sections', 'meetingDates', 'next', 'timeslots', 'events'] as const;
+export const scheduleKeys = ['sections', 'meetingDates', 'next', 'timeslots', 'events', 'termStart', 'termEnd'] as const;
 
 export function parseSchedule(page: FlightPage): Parsed<ScheduleData> {
   const report = new Report();
@@ -251,70 +194,45 @@ export function parseSchedule(page: FlightPage): Parsed<ScheduleData> {
   // Занятия есть, но ни одно не прочиталось: показывать пустую неделю нельзя.
   if (expected > 0 && rawMeetings.every((list) => list.length === 0)) return report.changed('meetings');
 
-  // Общий список лежит рядом с `sections`. Найденный внутри секции сюда попасть не должен.
-  const shared = Object.hasOwn(found.owner, 'meetingDates') ? page.value(found.owner.meetingDates) : undefined;
-  const table = readDates(shared);
-  if (table === null && shared !== undefined && shared !== null) report.note('meetingDates');
-
-  const sectionKeys = found.items.map((section, index) => section.id ?? section.sectionId ?? `${section.courseId ?? section.title}:${section.activityType ?? index}`);
-  const meetingIds = new Set(rawMeetings.flat().map(({ id }) => id));
-  const keys = [...(table?.keys ?? [])];
-  const bySection = keys.filter((key) => sectionKeys.includes(key)).length;
-  const byMeeting = keys.filter((key) => meetingIds.has(key)).length;
-  // Номера групп и занятий могут совпасть, поэтому решает большинство.
-  const keysAreMeetings = byMeeting > bySection;
-
-  const datesFor = (own: unknown, key: string | null, matches: boolean): IsoDate[] | null => {
-    const mine = readDates(own);
-    if (mine !== null) return uniqueDates(mine.entries);
-    if (own !== null && own !== undefined) report.note('meetingDates');
-    if (!table || !matches || key === null || !table.keys.has(key)) return null;
-    return uniqueDates(table.entries.filter((entry) => entry.key === key));
-  };
-
+  const dates = readDates(findNear(page, found.owner, 'meetingDates', (value) => value !== undefined), report);
   const sections = found.items.map((section, index): Section => {
-    const key = sectionKeys[index] ?? String(index);
+    const sectionKey = section.id ?? section.sectionId ?? `${section.courseId ?? section.title}:${section.activityType ?? index}`;
     const meetings = (rawMeetings[index] ?? []).map((meeting): Meeting => {
-      const type = lessonType(meeting.activityType ?? section.activityType);
-      const room = firstOf(meeting.roomNumber, meeting.room, section.roomNumber, section.room);
+      const typeName = meeting.activityType ?? section.activityType;
       return {
-        key: meeting.id ?? `${meeting.day ?? ''}-${meeting.startTime}`,
+        key: meeting.id ?? `${sectionKey}:${meeting.day ?? ''}-${meeting.startTime}`,
         day: meeting.day,
         startTime: meeting.startTime,
         endTime: meeting.endTime === '00:00' ? '24:00' : meeting.endTime,
-        room,
+        room: firstOf(meeting.roomNumber, meeting.room, section.roomNumber, section.room),
         online: meeting.online,
         url: firstOf(meeting.onlineUrl, meeting.meetingUrl, meeting.link, meeting.url),
-        type,
+        type: lessonType(typeName),
+        typeName,
         teachers: meeting.instructorNames.length > 0 ? meeting.instructorNames : section.instructorNames,
-        dates: datesFor(firstOf(meeting.meetingDates, meeting.dates), meeting.id, keysAreMeetings),
+        dates: dates?.get(meeting.id ?? '') ?? null,
       };
     });
-    return {
-      key,
-      courseId: section.courseId,
-      title: section.title,
-      meetings,
-      dates: datesFor(section.meetingDates, key, !keysAreMeetings),
-      from: section.startDate?.date ?? null,
-      to: section.endDate?.date ?? null,
-    };
+    return { courseId: section.courseId, title: section.title, meetings };
   });
 
-  const common = (table?.entries ?? []).filter(({ key }) => key === null);
+  const termDate = (name: string): IsoDate | null => {
+    const value = softMoment.parse(findNear(page, found.owner, name, (date) => typeof date === 'string'));
+    if (value === null) report.missingField(name);
+    return value?.date ?? null;
+  };
   const near = (name: string): unknown[] => {
     const value = findNear(page, found.owner, name, Array.isArray);
     if (value === undefined) report.missingField(name);
     return (value as unknown[] | undefined) ?? [];
   };
   const next = nextSchema.safeParse(findNear(page, found.owner, 'next', isRecord));
-  const nextTitle = next.data?.title;
   const data: ScheduleData = {
     sections,
-    dates: common.length > 0 ? uniqueDates(common) : null,
+    term: { from: termDate('termStart'), to: termDate('termEnd') },
     events: readList(near('events'), eventSchema, 'events', report),
     timeslots: readList(near('timeslots'), timeslotSchema, 'timeslots', report),
-    next: next.data && nextTitle ? { title: nextTitle, date: next.data.date, startTime: next.data.startTime } : null,
+    next: next.data ?? null,
   };
   return report.done(data, sections.length);
 }

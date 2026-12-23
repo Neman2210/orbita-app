@@ -1,5 +1,6 @@
 import type { IsoDate } from '@/lib/date';
 import type { Assignment, AssignmentsData, Course, Term } from './sources/assignments';
+import type { CampusMoment } from './time';
 
 export type AssignmentState =
   /** Не сдано, сдать можно или скоро будет можно. */
@@ -11,13 +12,18 @@ export type AssignmentState =
   /** Не сдано, и приём закончился. */
   | 'closed'
   /** Ничего отправлять не нужно. */
-  | 'no-submission';
+  | 'no-submission'
+  /** Выдано по списку, в котором владельца нет. Не срок и не долг, видно только под фильтром. */
+  | 'not-assigned';
 
 const submissionStates = new Map<string, AssignmentState>([
   ['GRADED', 'graded'],
   ['SUBMITTED', 'submitted'],
   ['RETURNED', 'returned'],
 ]);
+
+/** Толкование кода наше, сайт его не поясняет. */
+const isNotAssigned = ({ lockReasons }: Assignment) => lockReasons.some(({ code }) => code === 'NOT_IN_LIST');
 
 /**
  * Состояние на момент `now`. Незнакомый статус сдачи считается «не сдано»: лишнее напоминание лучше,
@@ -28,6 +34,7 @@ export function assignmentState(assignment: Assignment, now: Date | number): Ass
   if (known) return known;
   // Возврат сильнее закрытого приёма: про него всё равно нужно узнать.
   if (assignment.returnedAt !== null || assignment.returnComment !== null) return 'returned';
+  if (isNotAssigned(assignment)) return 'not-assigned';
   if (assignment.noSubmissionRequired) return 'no-submission';
   return isWindowClosed(assignment, now) ? 'closed' : 'open';
 }
@@ -53,6 +60,9 @@ export const isOverdue = (assignment: Assignment, now: Date | number): boolean =
 export const byDeadline = (a: Assignment, b: Assignment): number =>
   (a.deadline?.at ?? Infinity) - (b.deadline?.at ?? Infinity) || a.title.localeCompare(b.title, 'ru') || a.id.localeCompare(b.id);
 
+/** Время срока для показа. Дату бери из `deadline.date`: у полуночи это уже предыдущий день. */
+export const deadlineTime = ({ time }: CampusMoment): string | null => (time === '24:00' ? 'до полуночи' : time);
+
 export interface AssignmentGroups {
   overdue: Assignment[];
   upcoming: Assignment[];
@@ -60,12 +70,15 @@ export interface AssignmentGroups {
   noDeadline: Assignment[];
   /** Сдано, оценено, закрыто или сдавать не нужно. Последние сверху. */
   rest: Assignment[];
+  /** Не назначено владельцу. */
+  notAssigned: Assignment[];
 }
 
 export function groupAssignments(assignments: readonly Assignment[], now: Date | number): AssignmentGroups {
-  const groups: AssignmentGroups = { overdue: [], upcoming: [], noDeadline: [], rest: [] };
+  const groups: AssignmentGroups = { overdue: [], upcoming: [], noDeadline: [], rest: [], notAssigned: [] };
   for (const assignment of [...assignments].sort(byDeadline)) {
-    if (!needsAction(assignment, now)) groups.rest.push(assignment);
+    if (assignmentState(assignment, now) === 'not-assigned') groups.notAssigned.push(assignment);
+    else if (!needsAction(assignment, now)) groups.rest.push(assignment);
     else if (assignment.deadline === null) groups.noDeadline.push(assignment);
     else if (isOverdue(assignment, now)) groups.overdue.push(assignment);
     else groups.upcoming.push(assignment);

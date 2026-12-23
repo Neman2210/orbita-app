@@ -1,6 +1,6 @@
 import { z } from '@/data';
 import { campusOrigin } from '@/platform';
-import { parseMoment, type CampusMoment } from './time';
+import { asEndOfDay, parseMoment, type CampusMoment } from './time';
 
 /**
  * Поля ответов сайта. Важное поле с неверным типом отбраковывает запись, и это видно в отчёте:
@@ -35,6 +35,8 @@ export const momentField = z.string().transform((value, context): CampusMoment =
 });
 export const optionalMoment = z.preprocess(empty, momentField.nullable());
 export const softMoment = optionalMoment.catch(null);
+/** Крайний момент: полночь относится к предыдущему дню. */
+export const optionalDeadline = optionalMoment.transform((moment) => moment && asEndOfDay(moment));
 
 const labelKeys = ['title', 'titleRu', 'name', 'nameRu', 'fullName', 'label', 'message', 'messageRu', 'courseTitle', 'code', 'reason'];
 
@@ -55,14 +57,14 @@ export const labelsField = z.unknown().optional().transform((value): string[] =>
   return [...new Set(items.map(labelOf).filter((label) => label !== null))];
 });
 
-/** Полный адрес. Путь от корня считается адресом кампуса. Всё, кроме разрешённых схем, даёт `null`. */
-export function safeUrl(value: unknown, protocols: readonly string[] = ['https:', 'http:']): string | null {
+/** Полный адрес. Путь от корня считается адресом кампуса. Всё, кроме http и https, даёт `null`. */
+export function safeUrl(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const text = value.trim();
   if (!/^[a-z][a-z\d+.-]*:/i.test(text) && !/^\/(?![/\\])/.test(text)) return null;
   try {
     const url = new URL(text, campusOrigin);
-    return protocols.includes(url.protocol) ? url.href : null;
+    return /^https?:$/.test(url.protocol) ? url.href : null;
   } catch {
     return null;
   }

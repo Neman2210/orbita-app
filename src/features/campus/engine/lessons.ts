@@ -1,4 +1,5 @@
 import { addDays, toMinutes, weekdayOf, type IsoDate } from '@/lib/date';
+import type { AttendedLesson } from './sources/attendance';
 import type { LessonType, Meeting, ScheduleData, Section } from './sources/schedule';
 import { almatyClock, almatyTime } from './time';
 
@@ -9,6 +10,8 @@ export type Lesson = {
   courseId: string | null;
   title: string;
   type: LessonType;
+  /** Тип словами сайта, для подписи незнакомого типа. */
+  typeName: string | null;
   date: IsoDate;
   startTime: string;
   endTime: string | null;
@@ -22,14 +25,8 @@ export interface LessonPlan {
   lessons: Lesson[];
   /** `false`: часть занятий поставлена по дням недели, без дат сайта. Чётность и переносы могут не совпасть. */
   exact: boolean;
-  /** Даты сайта, к которым не подошло ни одно занятие группы. */
+  /** Занятия без дат и без дня недели: поставить их некуда. */
   unplaced: number;
-}
-
-export interface LessonOptions {
-  today: IsoDate;
-  /** Границы текущего периода для занятий без дат. Неизвестны: четыре недели от сегодня. */
-  term?: { from: IsoDate | null; to: IsoDate | null } | null;
 }
 
 /** Дольше учебного года повтор не разворачивается, даже если сайт дал странные границы. */
@@ -42,72 +39,88 @@ function weeklyDates(day: number, from: IsoDate, to: IsoDate): IsoDate[] {
   return dates;
 }
 
-const later = (...dates: (IsoDate | null | undefined)[]) => dates.filter((date) => date != null).sort().at(-1);
-const earlier = (...dates: (IsoDate | null | undefined)[]) => dates.filter((date) => date != null).sort()[0];
-
 /** Разворачивает расписание в занятия по датам. Праздники убираются всегда. */
-export function buildLessons(schedule: ScheduleData, { today, term }: LessonOptions): LessonPlan {
-  const holidays = schedule.events.filter(({ kind }) => kind === 'holiday');
+export function buildLessons({ sections, events, term }: ScheduleData, today: IsoDate): LessonPlan {
+  const holidays = events.filter(({ kind }) => kind === 'holiday');
   const isHoliday = (date: IsoDate) => holidays.some(({ from, to }) => date >= from && date <= to);
-  // Пустые списки у всех групп сразу значат, что дат ещё нет, а не что занятий не будет.
-  const hasDates =
-    schedule.dates !== null ||
-    schedule.sections.some(({ dates, meetings }) => dates?.length || meetings.some((meeting) => meeting.dates?.length));
+  // Пустые списки у всех занятий сразу значат, что дат ещё нет, а не что занятий не будет.
+  const hasDates = sections.some(({ meetings }) => meetings.some(({ dates }) => dates?.length));
   const lessons = new Map<string, Lesson>();
   let exact = true;
   let unplaced = 0;
 
   const add = (section: Section, meeting: Meeting, date: IsoDate) => {
     if (isHoliday(date)) return;
-    const base = `lesson:${section.key}:${meeting.key}:${date}`;
+    const base = `lesson:${meeting.key}:${date}`;
     let id = base;
     for (let copy = 2; lessons.has(id); copy += 1) {
       const same = lessons.get(id);
       if (same?.startTime === meeting.startTime && same.room === meeting.room) return;
       id = `${base}:${copy}`;
     }
-    const { startTime, endTime, room, teachers, online, url, type } = meeting;
-    lessons.set(id, { id, courseId: section.courseId, title: section.title, type, date, startTime, endTime, room, teachers, online, url });
+    const { startTime, endTime, room, teachers, online, url, type, typeName } = meeting;
+    const { courseId, title } = section;
+    lessons.set(id, { id, courseId, title, type, typeName, date, startTime, endTime, room, teachers, online, url });
   };
 
-  for (const section of schedule.sections) {
-    const { meetings } = section;
-    const within = (date: IsoDate) => (section.from === null || date >= section.from) && (section.to === null || date <= section.to);
-    // Дни из дат группы, которые достались занятиям по дню недели.
-    const taken = new Set<IsoDate>();
-    for (const meeting of meetings) {
+  for (const section of sections) {
+    for (const meeting of section.meetings) {
       if (hasDates && meeting.dates !== null) {
         meeting.dates.forEach((date) => add(section, meeting, date));
-        meeting.dates.forEach((date) => taken.add(date));
-        continue;
-      }
-      const listed = hasDates ? (section.dates ?? schedule.dates?.filter(within) ?? null) : null;
-      if (listed !== null) {
-        const mine = listed.filter((date) => meeting.day === null ? meetings.length === 1 : weekdayOf(date) === meeting.day);
-        mine.forEach((date) => {
-          add(section, meeting, date);
-          taken.add(date);
-        });
         continue;
       }
       exact = false;
-      if (meeting.day === null) continue;
-      const from = later(section.from, term?.from) ?? today;
-      const to = earlier(section.to, term?.to) ?? addDays(from > today ? from : today, 27);
+      if (meeting.day === null) {
+        unplaced += 1;
+        continue;
+      }
+      // Границ нет: четыре недели от сегодня.
+      const from = term.from ?? today;
+      const to = term.to ?? addDays(from > today ? from : today, 27);
       weeklyDates(meeting.day, from, to).forEach((date) => add(section, meeting, date));
     }
-
-    // Перенос на другой день недели: место ему известно, только если занятие в группе одно.
-    const moved = hasDates ? (section.dates ?? []).filter((date) => !taken.has(date) && !isHoliday(date)) : [];
-    const only = meetings.length === 1 && meetings[0]?.dates === null ? meetings[0] : null;
-    if (only) moved.forEach((date) => add(section, only, date));
-    else unplaced += moved.length;
   }
 
   const sorted = [...lessons.values()].sort(
     (a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime) || a.title.localeCompare(b.title, 'ru'),
   );
   return { lessons: sorted, exact, unplaced };
+}
+
+type Slot = { date: IsoDate; startTime: string | null };
+const slotOf = ({ date, startTime }: Slot) => `${date} ${startTime ?? ''}`;
+
+function groupBySlot<T extends Slot>(items: readonly T[]): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const item of items) {
+    const group = groups.get(slotOf(item));
+    if (group) group.push(item);
+    else groups.set(slotOf(item), [item]);
+  }
+  return groups;
+}
+
+/**
+ * Уточняет аудиторию и «онлайн» по страницам посещаемости: там запись о конкретном дне, а в расписании
+ * одна на весь период. Занятие узнаётся по дню, началу и предмету. Без предмета в записи совпадение
+ * принимается, только если в это время занятие одно.
+ */
+export function applyAttendance(lessons: readonly Lesson[], attended: readonly AttendedLesson[]): Lesson[] {
+  const records = groupBySlot(attended.filter(({ startTime }) => startTime !== null));
+  const slots = groupBySlot(lessons);
+  return lessons.map((lesson) => {
+    const candidates = records.get(slotOf(lesson)) ?? [];
+    const alone = candidates.length === 1 && slots.get(slotOf(lesson))?.length === 1;
+    const record = candidates.find(({ courseId, title }) => {
+      // Номер курса на двух страницах может быть разного рода, поэтому хватает и названия.
+      if (title === lesson.title || (courseId !== null && courseId === lesson.courseId)) return true;
+      return title === null && courseId === null && alone;
+    });
+    if (!record) return lesson;
+    const online = record.online ?? lesson.online;
+    // Аудитория из расписания у онлайн-занятия отправила бы владельца в пустой кабинет.
+    return { ...lesson, online, room: record.room ?? (online ? null : lesson.room) };
+  });
 }
 
 type Timed = { date: IsoDate; startTime: string | null; endTime: string | null };

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { weekdayOf } from '@/lib/date';
-import { buildLessons, lessonLength, nextLesson, type LessonOptions } from './lessons';
+import { applyAttendance, buildLessons, lessonLength, nextLesson } from './lessons';
 import { campusSources } from './page';
 import { buildFlightPage } from './testing/flight';
-import { demoProps } from './testing/site';
+import { demoProps, demoSite } from './testing/site';
 
 const now = new Date('2026-12-23T06:30:00Z');
 const today = '2026-12-23';
@@ -13,25 +13,25 @@ function parse(props: unknown) {
   if (!result?.ok) throw new Error('Расписание не разобрано');
   return result;
 }
-const plan = (props: unknown, options: Partial<LessonOptions> = {}) => buildLessons(parse(props).data, { today, ...options });
+const plan = (props: unknown) => buildLessons(parse(props).data, today);
 
-const meeting = (extra: object = {}) => ({ id: 'm1', day: 'MONDAY', startTime: '09:00', endTime: '09:50', ...extra });
+const meeting = (extra: object = {}) => ({ id: 'm1', day: 'MONDAY', startTime: '09:00:00', endTime: '09:50:00', ...extra });
 const section = (extra: object = {}) => ({ id: 's1', courseTitle: 'Курс', activityType: 'LECTURE', meetings: [meeting()], ...extra });
-const dates = (props: unknown, options?: Partial<LessonOptions>) => plan(props, options).lessons.map(({ date }) => date);
+const dates = (props: unknown) => plan(props).lessons.map(({ date }) => date);
 
 describe('занятия по датам', () => {
-  it('выдуманный семестр: праздник, чётность, преподаватель, аудитория', () => {
+  it('выдуманный триместр: каникулы, чётность, преподаватель, аудитория', () => {
     const { lessons, exact, unplaced } = plan(demoProps(now).schedule);
     expect({ exact, unplaced }).toEqual({ exact: true, unplaced: 0 });
-    // Неделя праздника: 29 и 30 декабря выходные.
     expect(lessons.some(({ date }) => date === '2026-12-29' || date === '2026-12-30')).toBe(false);
-    const practice = lessons.filter(({ title, type }) => title.startsWith('Введение') && type === 'practice');
-    expect(practice.length).toBe(8);
+    // Через неделю: пять дат из десяти недель.
+    expect(lessons.filter(({ id }) => id.startsWith('lesson:mtg-6:'))).toHaveLength(5);
     expect(lessons.find(({ date }) => date === today)).toEqual({
-      id: 'lesson:sec-5:mtg-5:2026-12-23',
+      id: 'lesson:mtg-5:2026-12-23',
       courseId: 'crs-tel',
       title: 'Введение в телескопы 🔭',
       type: 'lecture',
+      typeName: 'LECTURE',
       date: today,
       startTime: '09:00',
       endTime: '10:50',
@@ -43,81 +43,79 @@ describe('занятия по датам', () => {
     expect(new Set(lessons.map(({ id }) => id)).size).toBe(lessons.length);
   });
 
-  it('даты в любом разумном виде дают одно и то же', () => {
-    const expected = ['2026-12-21', '2027-01-11'];
-    const two = section({ id: 's2', courseTitle: 'Другой', meetings: [meeting({ id: 'm2', day: 2 })] });
-    const variants: Record<string, unknown> = {
-      'в группе': { sections: [section({ meetingDates: expected })] },
-      'моменты UTC': { sections: [section({ meetingDates: ['2026-12-20T19:00:00Z', '2027-01-11T00:00:00.000Z'] })] },
-      'в занятии': { sections: [section({ meetings: [meeting({ meetingDates: expected })] })] },
-      'записи с отменой': { sections: [section({ meetingDates: [...expected.map((date) => ({ date })), { date: '2026-12-28', cancelled: true }] })] },
-      'общий список дней': { sections: [section()], meetingDates: ['2026-12-21', '2026-12-22', '2027-01-11'] },
-      'таблица по группам': { sections: [section(), two], meetingDates: { s1: expected, s2: [] } },
-      'таблица по занятиям': { sections: [section(), two], meetingDates: { m1: expected, m2: [] } },
-      'таблица по датам': { sections: [section()], meetingDates: { '2026-12-21': ['s1'], '2027-01-11': [{ meetingId: 's1' }] } },
-      'записи с номером группы': { sections: [section()], meetingDates: expected.map((date) => ({ date, sectionId: 's1' })) },
-    };
-    for (const [name, props] of Object.entries(variants)) {
-      const { lessons, exact } = plan(props);
-      expect(lessons.map(({ title, date }) => [title, date]), name).toEqual(expected.map((date) => ['Курс', date]));
-      expect(exact, name).toBe(true);
-    }
+  it('следующее занятие сайта из момента UTC совпадает со своим расчётом', () => {
+    const { data } = parse(demoProps(now).schedule);
+    // 11:30 в Алматы: идёт практика с 11:10, следующая пара завтра.
+    expect(data.next).toEqual({ title: 'Ғарыш тарихы', date: '2026-12-24', startTime: '14:00' });
+    const { lessons } = buildLessons(data, today);
+    expect(nextLesson(lessons, now)).toMatchObject({ state: 'now', lesson: { startTime: '11:10' } });
+    const early = new Date('2026-12-23T05:55:00Z');
+    const next = parse(demoProps(early).schedule).data.next;
+    expect(next).toMatchObject({ date: today, startTime: '11:10' });
+    expect(nextLesson(lessons, early)).toMatchObject({ state: 'next', minutes: 15, lesson: { title: next?.title } });
   });
 
-  it('перенос на другой день недели', () => {
-    const moved = ['2026-12-21', '2026-12-26'];
-    expect(dates({ sections: [section({ meetingDates: moved })] })).toEqual(moved);
-    const twice = [meeting(), meeting({ id: 'm2', day: 'WEDNESDAY' })];
-    expect(plan({ sections: [section({ meetings: twice, meetingDates: moved })] })).toMatchObject({ lessons: [{ date: '2026-12-21' }], unplaced: 1 });
+  it('даты главнее дня недели, повтор даты не удваивает занятие', () => {
+    const moved = { sections: [section()], meetingDates: { m1: ['2026-12-26', '2026-12-21', '2026-12-21'] } };
+    expect(dates(moved)).toEqual(['2026-12-21', '2026-12-26']);
   });
 
   it('праздник сильнее даты, а незнакомый вид события ни на что не влияет', () => {
-    const props = (type: string) => ({ sections: [section({ meetingDates: ['2026-12-21', '2026-12-28'] })], events: [{ type, title: 'Событие', startDate: '2026-12-27', endDate: '2026-12-31' }] });
+    const props = (type: string) => ({
+      sections: [section()],
+      meetingDates: { m1: ['2026-12-21', '2026-12-28'] },
+      events: [{ type, title: 'Событие', startDate: '2026-12-27', endDate: '2026-12-31' }],
+    });
     expect(dates(props('HOLIDAY'))).toEqual(['2026-12-21']);
     expect(dates(props('OPEN_DAY'))).toEqual(['2026-12-21', '2026-12-28']);
   });
 
-  it('пустые даты у одной группы это нет занятий, у всех сразу это дат ещё нет', () => {
-    const other = section({ id: 's2', courseTitle: 'Другой', meetings: [meeting({ id: 'm2' })], meetingDates: ['2026-12-28'] });
-    expect(plan({ sections: [section({ meetingDates: [] }), other] })).toMatchObject({ exact: true, lessons: [{ title: 'Другой' }] });
-    expect(plan({ sections: [section({ meetingDates: [] })] }).exact).toBe(false);
+  it('пустые даты у одного занятия это нет занятий, у всех сразу это дат ещё нет', () => {
+    const sections = [section(), section({ id: 's2', courseTitle: 'Другой', meetings: [meeting({ id: 'm2' })] })];
+    expect(plan({ sections, meetingDates: { m1: [], m2: ['2026-12-28'] } })).toMatchObject({ exact: true, lessons: [{ title: 'Другой' }] });
+    expect(plan({ sections, meetingDates: { m1: [], m2: [] } }).exact).toBe(false);
   });
 
-  it('незнакомая форма дат отмечается в отчёте, расписание остаётся', () => {
-    const props = { sections: [section({ meetingDates: 'каждый понедельник' })] };
-    expect(parse(props).report.problems).toEqual(['meetingDates']);
-    expect(plan(props)).toMatchObject({ exact: false });
+  it('испорченная дата пропускается, незнакомая форма отмечается, расписание остаётся', () => {
+    const one = parse({ sections: [section()], meetingDates: { m1: ['2026-12-21', 'скоро'] } });
+    expect(one.report).toMatchObject({ skipped: 1, problems: ['meetingDates[]'] });
+    expect(buildLessons(one.data, today)).toMatchObject({ exact: true, lessons: [{ date: '2026-12-21' }] });
+    for (const meetingDates of [['2026-12-21'], 'по понедельникам', { m1: 'скоро' }]) {
+      const props = { sections: [section()], meetingDates };
+      expect(parse(props).report.problems).toEqual(['meetingDates']);
+      expect(plan(props)).toMatchObject({ exact: false, lessons: [{ date: '2026-12-28' }, {}, {}, {}] });
+    }
+    expect(parse({ sections: [section()] }).report.missingFields).toContain('meetingDates');
   });
 });
 
 describe('занятия без дат', () => {
   it('по дню недели в границах периода и без праздников', () => {
-    const props = { sections: [section()], events: [{ type: 'HOLIDAY', title: 'Праздник', date: '2026-12-28' }] };
-    const result = plan(props, { term: { from: '2026-12-16', to: '2027-01-11' } });
-    expect(result.exact).toBe(false);
-    expect(result.lessons.map(({ date }) => date)).toEqual(['2026-12-21', '2027-01-04', '2027-01-11']);
+    const events = [{ type: 'HOLIDAY', title: 'Праздник', date: '2026-12-28' }];
+    const props = { sections: [section()], termStart: '2026-12-16', termEnd: '2027-01-11', events };
+    expect(plan(props).exact).toBe(false);
+    expect(dates(props)).toEqual(['2026-12-21', '2027-01-04', '2027-01-11']);
   });
 
-  it('границы группы сужают период, а без границ берутся четыре недели', () => {
-    expect(dates({ sections: [section({ startDate: '2027-01-01', endDate: '2027-01-05' })] }, { term: { from: '2026-12-01', to: '2027-02-01' } })).toEqual(['2027-01-04']);
+  it('без границ берутся четыре недели, странные границы не дают тысяч занятий', () => {
     expect(dates({ sections: [section()] })).toEqual(['2026-12-28', '2027-01-04', '2027-01-11', '2027-01-18']);
+    expect(dates({ sections: [section()], termStart: '1900-01-01', termEnd: '2999-01-01' }).length).toBeLessThan(60);
+    expect(dates({ sections: [section()], termStart: '2027-01-01', termEnd: '2026-01-01' })).toEqual([]);
   });
 
-  it('странные границы не разворачиваются в тысячи занятий', () => {
-    expect(dates({ sections: [section({ startDate: '1900-01-01', endDate: '2999-01-01' })] }).length).toBeLessThan(60);
-    expect(dates({ sections: [section({ startDate: '2027-01-01', endDate: '2026-01-01' })] })).toEqual([]);
-  });
-
-  it('все дни недели попадают в свой день', () => {
-    const props = { sections: [1, 2, 3, 4, 5, 6, 7].map((day) => section({ id: `s${day}`, meetings: [meeting({ id: `m${day}`, day })] })) };
-    for (const { id, date } of plan(props).lessons) expect(id).toContain(`:m${weekdayOf(date)}:`);
+  it('каждый день недели попадает в свой день, а незнакомый считается непоставленным', () => {
+    const days = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY', 'SOMEDAY'];
+    const { lessons, unplaced } = plan({ sections: days.map((day, index) => section({ meetings: [meeting({ id: `m${index + 1}`, day })] })) });
+    expect(lessons).toHaveLength(28);
+    for (const { id, date } of lessons) expect(id).toBe(`lesson:m${weekdayOf(date)}:${date}`);
+    expect(unplaced).toBe(1);
   });
 });
 
 describe('поля занятия', () => {
   it('одно испорченное занятие не роняет группу, а все сразу это смена формата', () => {
-    const result = parse({ sections: [section({ meetings: [meeting(), meeting({ id: 'm2', startTime: 'утром' }), meeting({ id: 'm3', day: 'когда-нибудь' })] })] });
-    expect(result.report).toMatchObject({ skipped: 2, problems: ['meetings[].startTime', 'meetings[].day'] });
+    const result = parse({ sections: [section({ meetings: [meeting(), meeting({ id: 'm2', startTime: 'утром' })] })] });
+    expect(result.report).toMatchObject({ skipped: 1, problems: ['meetings[].startTime'] });
     expect(result.data.sections[0]?.meetings).toHaveLength(1);
     const broken = campusSources.schedule.parse(buildFlightPage({ sections: [section({ meetings: [{ weekday: 1, from: '09:00' }] })] })).schedule;
     expect(broken).toMatchObject({ ok: false, missing: ['meetings'] });
@@ -127,29 +125,77 @@ describe('поля занятия', () => {
     expect(parse({ sections: [] }).data.sections).toEqual([]);
   });
 
-  it('тип, конец в полночь, онлайн-ссылка, поля от группы', () => {
+  it('незнакомый тип, конец в полночь, онлайн-ссылка, поля от группы', () => {
     const props = {
       sections: [
         section({
-          activityType: 'LAB',
+          activityType: 'STARGAZING',
           instructorNames: 'Лунина А. Б., Кометов В. Г.',
           roomNumber: 101,
-          meetingDates: ['2026-12-21'],
-          meetings: [meeting({ startTime: '1970-01-01T22:10:00.000Z', endTime: '00:00', online: true, meetingUrl: 'https://example.com/room' })],
+          meetings: [meeting({ startTime: '22:10:00', endTime: '00:00:00', online: true, meetingUrl: 'https://example.com/room' })],
         }),
       ],
+      meetingDates: { m1: ['2026-12-21'] },
     };
     const [lesson] = plan(props).lessons;
-    expect(lesson).toMatchObject({ type: 'practice', startTime: '22:10', endTime: '24:00', room: '101', online: true, url: 'https://example.com/room', teachers: ['Лунина А. Б.', 'Кометов В. Г.'] });
+    expect(lesson).toMatchObject({
+      type: 'other',
+      typeName: 'STARGAZING',
+      startTime: '22:10',
+      endTime: '24:00',
+      room: '101',
+      online: true,
+      url: 'https://example.com/room',
+      teachers: ['Лунина А. Б.', 'Кометов В. Г.'],
+    });
     expect(lesson && lessonLength(lesson)).toBe(110);
   });
 
   it('без номеров id всё равно стабильны и не совпадают', () => {
-    const bare = { courseTitle: 'Курс', courseId: 'c1', activityType: 'LECTURE', meetingDates: ['2026-12-21'] };
-    const props = { sections: [{ ...bare, meetings: [{ day: 1, startTime: '09:00' }, { day: 1, startTime: '11:00' }, { day: 1, startTime: '11:00', roomNumber: 'Б' }] }] };
-    const ids = plan(props).lessons.map(({ id }) => id);
-    expect(ids).toEqual(['lesson:c1:LECTURE:1-09:00:2026-12-21', 'lesson:c1:LECTURE:1-11:00:2026-12-21', 'lesson:c1:LECTURE:1-11:00:2026-12-21:2']);
-    expect(plan(props).lessons.map(({ id }) => id)).toEqual(ids);
+    const slot = (startTime: string, roomNumber?: string) => ({ day: 'MONDAY', startTime, roomNumber });
+    const meetings = [slot('09:00:00'), slot('11:00:00'), slot('11:00:00', 'Б')];
+    const props = { sections: [{ courseTitle: 'Курс', courseId: 'c1', activityType: 'LECTURE', meetings }], termStart: '2026-12-21', termEnd: '2026-12-27' };
+    expect(plan(props).lessons.map(({ id }) => id)).toEqual([
+      'lesson:c1:LECTURE:1-09:00:2026-12-21',
+      'lesson:c1:LECTURE:1-11:00:2026-12-21',
+      'lesson:c1:LECTURE:1-11:00:2026-12-21:2',
+    ]);
+  });
+});
+
+describe('уточнение по посещаемости', () => {
+  const [lesson] = plan({ sections: [section({ courseId: 'c1', roomNumber: 'А-1' })], meetingDates: { m1: ['2026-12-21'] } }).lessons;
+  if (!lesson) throw new Error('Нет занятия');
+  const record = { id: null, courseId: null, title: 'Курс', date: '2026-12-21', startTime: '09:00', endTime: null, room: null, online: null, status: null };
+  const apply = (...changes: object[]) => applyAttendance([lesson], changes.map((change) => ({ ...record, ...change })))[0];
+
+  it('аудитория и онлайн берутся из записи о дне', () => {
+    expect(apply({ room: 'Б-2', online: false })).toEqual({ ...lesson, room: 'Б-2' });
+    expect(apply({ online: true })).toEqual({ ...lesson, room: null, online: true });
+    // О чём запись молчит, то остаётся из расписания.
+    expect(apply({ status: 'PRESENT' })).toEqual(lesson);
+  });
+
+  it('чужая запись не подходит', () => {
+    for (const change of [{ date: '2026-12-28' }, { startTime: '10:00' }, { startTime: null }, { title: 'Другой' }, { courseId: 'c2', title: null }])
+      expect(apply({ room: 'Б-2', ...change }), JSON.stringify(change)).toEqual(lesson);
+    expect(apply({ room: 'Б-2', title: 'Кратко', courseId: 'c1' })?.room).toBe('Б-2');
+  });
+
+  it('запись без предмета подходит, только если занятие в это время одно', () => {
+    expect(apply({ room: 'Б-2', title: null })?.room).toBe('Б-2');
+    expect(apply({ room: 'Б-2', title: null }, { room: 'Б-3', title: null })).toEqual(lesson);
+    const twin = { ...lesson, id: 'twin', title: 'Другой', courseId: 'c2' };
+    expect(applyAttendance([lesson, twin], [{ ...record, title: null, room: 'Б-2' }])).toEqual([lesson, twin]);
+  });
+
+  it('выдуманный кампус: занятие в расписании очное, а в посещаемости онлайн', () => {
+    const { attendedLessons } = campusSources.attendance.parse(demoSite({ now })['/ru/attendance']?.body ?? '');
+    if (!attendedLessons?.ok) throw new Error('Не разобрано');
+    const lessons = applyAttendance(plan(demoProps(now).schedule).lessons, attendedLessons.data);
+    expect(lessons.find(({ id }) => id === 'lesson:mtg-5:2026-12-23')).toMatchObject({ online: true, room: null });
+    expect(lessons.find(({ id }) => id === 'lesson:mtg-1:2026-12-21')).toMatchObject({ online: false, room: 'А-105' });
+    expect(lessons.filter(({ online }) => online)).toHaveLength(1);
   });
 });
 

@@ -76,7 +76,7 @@ describe('все источники', () => {
         observations: [{ type: 'NEW', messageRu: 'Т' }],
       }),
       ...fromPage('grades', { courseGrades: [{ courseId: 1, courseTitle: 'Т', componentScores: [{ name: 'Т' }], totalPct: null }] }),
-      ...fromPage('schedule', { sections: [{ courseTitle: 'Т', meetings: [{ day: 1, startTime: '09:00' }] }] }),
+      ...fromPage('schedule', { sections: [{ courseTitle: 'Т', meetings: [{ day: 'MONDAY', startTime: '09:00:00' }] }] }),
       ...fromPage('attendance', { courses: [{ title: 'Т', ratePct: 90 }], lessons: [{ date: '2026-12-23' }] }),
       ...campusSources.notifications.parse(JSON.stringify({ items: [{ id: 1, title: 'Т', createdAt: deadline }] })),
     };
@@ -91,7 +91,7 @@ describe('все источники', () => {
     const body = site['/ru/assignments']?.body ?? '';
     expect(new TextEncoder().encode(body).length).toBeGreaterThan(500_000);
     const started = performance.now();
-    expect(campusSources.assignments.parse(body).assignments).toMatchObject({ ok: true, report: { records: 1211 } });
+    expect(campusSources.assignments.parse(body).assignments).toMatchObject({ ok: true, report: { records: 1213 } });
     // На ПК разработчика около 40 мс. Запас большой: проверки идут параллельно и на слабых машинах.
     expect(performance.now() - started).toBeLessThan(1000);
   });
@@ -106,7 +106,7 @@ describe('все источники', () => {
 describe('задания', () => {
   it('поля, курсы и периоды', () => {
     const { assignments, courses, terms, initialTermId } = data('assignments');
-    expect(assignments).toHaveLength(11);
+    expect(assignments).toHaveLength(13);
     expect(assignments[0]).toEqual({
       id: 'asg-1',
       courseId: 'crs-nav',
@@ -124,9 +124,15 @@ describe('задания', () => {
       hasPriorAttempt: false,
     });
     expect(assignments[3]?.deadline).toBeNull();
-    expect(courses[1]).toEqual({ id: 'crs-his', title: 'Ғарыш тарихы', code: 'HIS 110', termIds: ['term-1'] });
-    expect(terms.map(({ id }) => id)).toEqual(['term-0', 'term-1']);
-    expect(initialTermId).toBe('term-1');
+    expect(courses[1]).toEqual({ id: 'crs-his', title: 'Ғарыш тарихы', code: 'HIS 110', termIds: ['2026-2027~2'] });
+    expect(terms).toEqual([
+      { id: '2026-2027~1', title: 'Триместр 1, 2026–2027', from: null, to: null },
+      { id: '2026-2027~2', title: 'Триместр 2, 2026–2027', from: null, to: null },
+    ]);
+    expect(initialTermId).toBe('2026-2027~2');
+    expect(assignments[10]?.lockReasons).toEqual([{ code: 'NOT_OPEN_YET', text: 'Сначала сдайте «Чистка линзы»' }]);
+    expect(assignments[11]?.deadline).toEqual({ at: Date.UTC(2026, 11, 27, 19), date: '2026-12-27', time: '24:00' });
+    expect(assignments[12]?.lockReasons).toEqual([{ code: 'NOT_IN_LIST', text: null }]);
   });
 
   it('испорченная запись пропускается и считается', () => {
@@ -137,7 +143,7 @@ describe('задания', () => {
     });
     expect(result).toMatchObject({
       ok: true,
-      report: { records: 8, skipped: 3, problems: ['assignments[].deadline', 'assignments[].title', 'assignments[].mySubmissionStatus'] },
+      report: { records: 10, skipped: 3, problems: ['assignments[].deadline', 'assignments[].title', 'assignments[].mySubmissionStatus'] },
     });
   });
 
@@ -171,44 +177,36 @@ describe('задания', () => {
     expect(real['/ru/assignments']?.status).toBe(200);
   });
 
-  it('связь курсов и периодов в любом разумном виде', () => {
-    const shapes: unknown[] = [
-      { 'crs-nav': 'term-0', 'crs-his': ['term-1'] },
-      { 'term-0': ['crs-nav'], 'term-1': ['crs-his'] },
-      [{ courseId: 'crs-nav', periodId: 'term-0' }, { courseId: 'crs-his', periodIds: ['term-1'] }],
-      [['crs-nav', 'term-0'], ['crs-his', { id: 'term-1' }]],
-    ];
-    for (const coursePeriods of shapes) {
-      const all = data('assignments', ({ assignments }) => edit(assignments, { coursePeriods }));
-      expect(all.courses.slice(0, 3).map(({ termIds }) => termIds)).toEqual([['term-0'], ['term-1'], []]);
-      const shown = new Set(assignmentsOfTerm(all, currentTerm(all, '2026-12-23')).map(({ courseId }) => courseId));
-      // Курс без известного периода остаётся на виду.
-      expect([...shown].sort()).toEqual(['crs-his', 'crs-map', 'crs-tel']);
-    }
+  it('курсы раскладываются по периодам, курс без периода остаётся на виду', () => {
+    const all = data('assignments', ({ assignments }) =>
+      edit(assignments, { coursePeriods: { 'crs-nav': ['2026-2027~1'], 'crs-his': ['2026-2027~1', '2026-2027~2'], 'crs-tel': ['нет такого'] } }),
+    );
+    expect(all.courses.map(({ termIds }) => termIds)).toEqual([['2026-2027~1'], ['2026-2027~1', '2026-2027~2'], [], []]);
+    const shown = new Set(assignmentsOfTerm(all, currentTerm(all, '2026-12-23')).map(({ courseId }) => courseId));
+    expect([...shown].sort()).toEqual(['crs-his', 'crs-map', 'crs-tel']);
   });
 
-  it('initialTerm бывает кодом или объектом, а без него период находится по дате', () => {
-    const withCode = data('assignments', ({ assignments }) => {
-      edit(assignments.periods[0] ?? {}, { code: '2026-1' });
-      edit(assignments, { initialTerm: '2026-1' });
+  it('без initialTerm период находится по датам, а без дат показывается всё', () => {
+    const without = part('assignments', ({ assignments }) => edit(assignments, { initialTerm: undefined }));
+    expect(without).toMatchObject({ ok: true, data: { initialTermId: null }, report: { missingFields: ['initialTerm'] } });
+    const dated = data('assignments', ({ assignments }) => {
+      edit(assignments, { initialTerm: 'нет такого' });
+      edit(assignments.periods[1] ?? {}, { startDate: '2026-12-01', endDate: '2027-02-01' });
     });
-    expect(withCode.initialTermId).toBe('term-0');
-    expect(data('assignments', ({ assignments }) => edit(assignments, { initialTerm: { id: 'term-0' } })).initialTermId).toBe('term-0');
-    const without = data('assignments', ({ assignments }) => edit(assignments, { initialTerm: undefined }));
-    expect(currentTerm(without, '2026-12-23')?.id).toBe('term-1');
-    expect(currentTerm(without, '2030-01-01')).toBeNull();
-    expect(assignmentsOfTerm(without, null)).toHaveLength(11);
+    expect(currentTerm(dated, '2026-12-23')?.id).toBe('2026-2027~2');
+    expect(currentTerm(dated, '2030-01-01')).toBeNull();
+    expect(assignmentsOfTerm(dated, null)).toHaveLength(13);
   });
 
   it('ключи прототипа в данных безвредны', () => {
-    const evil = JSON.parse('{"__proto__":"term-1","constructor":"term-1"}') as Record<string, string>;
+    const evil = JSON.parse('{"__proto__":["2026-2027~2"],"constructor":["2026-2027~2"]}') as Record<string, unknown>;
     const all = data('assignments', ({ assignments }) => {
       edit(assignments, { coursePeriods: evil });
       edit(assignments.assignments[0] ?? {}, { courseId: '__proto__' });
     });
-    expect(all.assignments).toHaveLength(11);
-    expect(assignmentsOfTerm(all, currentTerm(all, '2026-12-23'))).toHaveLength(11);
-    expect(({} as Record<string, unknown>)['term-1']).toBeUndefined();
+    expect(all.assignments).toHaveLength(13);
+    expect(assignmentsOfTerm(all, currentTerm(all, '2026-12-23'))).toHaveLength(13);
+    expect(({} as Record<string, unknown>)[0]).toBeUndefined();
   });
 });
 
@@ -279,7 +277,8 @@ describe('посещаемость', () => {
   it('курсы и занятия', () => {
     expect(data('attendance')[2]).toEqual({ courseId: 'crs-tel', title: 'Введение в телескопы 🔭', rate: 72, present: 13, absent: 4, late: 1, threshold: 70, missesLeft: 1 });
     expect(data('attendance')[3]?.rate).toBeNull();
-    expect(data('attendedLessons')[0]).toEqual({ id: 'les-1', title: 'Основы звёздной навигации', date: '2026-12-22', startTime: '09:00', endTime: '10:50', room: 'А-101', status: 'PRESENT' });
+    expect(data('attendedLessons')[2]).toMatchObject({ date: '2026-12-23', room: null, online: true, status: null });
+    expect(data('attendedLessons')[0]).toEqual({ id: 'les-1', courseId: null, title: 'Ғарыш тарихы', date: '2026-12-22', startTime: '10:00', endTime: '11:50', room: 'Б-202', online: false, status: 'PRESENT' });
   });
 });
 

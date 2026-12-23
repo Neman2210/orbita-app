@@ -11,7 +11,7 @@ export type CampusMoment = {
   /** Миллисекунды UTC: для сравнения с «сейчас». */
   at: number;
   date: IsoDate;
-  /** `ЧЧ:ММ`. `null`: сайт дал только дату, тогда `at` это конец дня. */
+  /** `ЧЧ:ММ`, у сроков бывает `24:00`. `null`: сайт дал только дату, тогда `at` это конец дня. */
   time: string | null;
 };
 
@@ -55,26 +55,24 @@ export function parseMoment(value: string): CampusMoment | null {
 }
 
 /**
- * Время занятия `ЧЧ:ММ`. Кроме `09:00` и `9:00:00` бывает дата 1970 года: так базы отдают время без даты,
- * и часы в ней уже местные.
+ * Срок ровно в 00:00 кончается вместе с предыдущим днём: `24:00` того дня. Иначе «24 декабря, 00:00»
+ * читается как «успею 24-го», и владелец опаздывает на сутки. Сам момент не меняется.
  */
+export function asEndOfDay(moment: CampusMoment): CampusMoment {
+  if (moment.time !== '00:00' || moment.at !== almatyTime(moment.date, '00:00')) return moment;
+  return { at: moment.at, date: almatyClock(moment.at - 1).date, time: '24:00' };
+}
+
+/** Время занятия `ЧЧ:ММ` из `09:00:00`, `09:00` или полной даты. */
 export function parseTimeOfDay(value: string): string | null {
-  const plain = /^(\d{1,2}):(\d{2})(?::\d{2}(?:\.\d+)?)?$/.exec(value.trim());
-  if (plain) {
-    const time = `${(plain[1] ?? '').padStart(2, '0')}:${plain[2]}`;
-    return /^([01]\d|2[0-3]):[0-5]\d$/.test(time) ? time : null;
-  }
-  const placeholder = /^1970-01-01T(\d{2}:\d{2})/.exec(value.trim());
-  if (placeholder?.[1]) return parseTimeOfDay(placeholder[1]);
+  const time = /^(\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?$/.exec(value.trim())?.[1];
+  if (time !== undefined) return /^([01]\d|2[0-3]):[0-5]\d$/.test(time) ? time : null;
   return parseMoment(value)?.time ?? null;
 }
 
-const dayNames = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
+const dayNames = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY'];
 
-/** 1 = понедельник, 7 = воскресенье. Понимает номер (0 тоже воскресенье) и английское название. */
-export function parseWeekday(value: string | number): number | null {
-  const number = typeof value === 'number' ? value : /^\d$/.test(value.trim()) ? Number(value) : null;
-  if (number !== null) return Number.isInteger(number) && number >= 0 && number <= 7 ? number || 7 : null;
-  const index = dayNames.indexOf(String(value).trim().slice(0, 3).toUpperCase());
-  return index === -1 ? null : index + 1;
+/** 1 = понедельник, 7 = воскресенье. Сайт пишет день английским словом, числа были бы догадкой. */
+export function parseWeekday(value: unknown): number | null {
+  return typeof value === 'string' ? dayNames.indexOf(value.trim().toUpperCase()) + 1 || null : null;
 }

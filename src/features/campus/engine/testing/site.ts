@@ -1,4 +1,4 @@
-import { addDays, startOfWeek, weekdayOf } from '../../../../lib/date.ts';
+import { addDays, startOfWeek } from '../../../../lib/date.ts';
 import { almatyClock, almatyTime } from '../time.ts';
 import { buildFlightPage, type FlightOptions } from './flight.ts';
 
@@ -15,27 +15,31 @@ export interface DemoOptions extends FlightOptions {
 }
 
 const courses = [
-  { id: 'crs-nav', code: 'NAV 101', title: 'Основы звёздной навигации', teacher: 'Лунина А. Б.', room: 'А-101' },
-  { id: 'crs-his', code: 'HIS 110', title: 'Ғарыш тарихы', teacher: 'Кометов В. Г.', room: 'Б-202' },
-  { id: 'crs-tel', code: 'TEL 205', title: 'Введение в телескопы 🔭', teacher: 'Зорина Д. Е.', room: 'В-303' },
-  { id: 'crs-map', code: 'MAP 120', title: 'Картография Марса', teacher: 'Орбитов Ж. З.', room: null },
+  { id: 'crs-nav', code: 'NAV 101', title: 'Основы звёздной навигации', titleKk: 'Жұлдызды навигация негіздері', titleEn: 'Basics of Star Navigation', teacher: 'Лунина А. Б.', room: 'А-101' },
+  { id: 'crs-his', code: 'HIS 110', title: 'Ғарыш тарихы', titleKk: 'Ғарыш тарихы', titleEn: 'History of Space', teacher: 'Кометов В. Г.', room: 'Б-202' },
+  { id: 'crs-tel', code: 'TEL 205', title: 'Введение в телескопы 🔭', titleKk: 'Телескоптарға кіріспе', titleEn: null, teacher: 'Зорина Д. Е.', room: 'В-303' },
+  { id: 'crs-map', code: 'MAP 120', title: 'Картография Марса', titleKk: null, titleEn: null, teacher: 'Орбитов Ж. З.', room: null },
 ] as const;
 
 const timetable = [
-  { course: 0, type: 'LECTURE', day: 1, start: '09:00', end: '10:50' },
-  { course: 0, type: 'PRACTICE', day: 3, start: '11:00', end: '12:50' },
-  { course: 1, type: 'LECTURE', day: 2, start: '10:00', end: '11:50' },
-  { course: 1, type: 'PRACTICE', day: 4, start: '14:00', end: '14:50' },
-  { course: 2, type: 'LECTURE', day: 3, start: '09:00', end: '10:50' },
-  { course: 2, type: 'PRACTICE', day: 5, start: '13:00', end: '14:50', everyOtherWeek: true },
-  { course: 3, type: 'LECTURE', day: 4, start: '16:00', end: '17:50' },
+  { course: 0, type: 'LECTURE', day: 'MONDAY', start: '09:00:00', end: '10:50:00' },
+  { course: 0, type: 'PRACTICE', day: 'WEDNESDAY', start: '11:10:00', end: '12:50:00' },
+  { course: 1, type: 'LECTURE', day: 'TUESDAY', start: '10:00:00', end: '11:50:00' },
+  { course: 1, type: 'PRACTICE', day: 'THURSDAY', start: '14:00:00', end: '14:50:00' },
+  { course: 2, type: 'LECTURE', day: 'WEDNESDAY', start: '09:00:00', end: '10:50:00' },
+  { course: 2, type: 'PRACTICE', day: 'FRIDAY', start: '13:00:00', end: '14:50:00', everyOtherWeek: true },
+  { course: 3, type: 'LECTURE', day: 'SATURDAY', start: '16:00:00', end: '17:50:00' },
 ] as const;
+
+const weekdays = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'] as const;
+const termKey = (termNo: number) => `2026-2027~${termNo}`;
 
 /** Свойства страниц до упаковки в поток. Меняй их в тесте, чтобы сломать что-то одно. */
 export function demoProps(now: Date) {
   const { at, date: today } = almatyClock(now);
   const monday = startOfWeek(today);
-  const term = { from: addDays(monday, -70), to: addDays(monday, 41) };
+  // Десять недель, как в триместре.
+  const term = { from: addDays(monday, -28), to: addDays(monday, 41) };
   const holiday = { from: addDays(monday, 8), to: addDays(monday, 9) };
   /** Дата и время в Алматы через `days` дней от сегодня. */
   const moment = (days: number, time: string) => new Date(almatyTime(addDays(today, days), time));
@@ -52,7 +56,7 @@ export function demoProps(now: Date) {
     windowClosed: false,
     mySubmissionStatus: null as string | null,
     noSubmissionRequired: false,
-    lockReasons: [] as string[],
+    lockReasons: [] as { code: string; message?: string }[],
     myReturnComment: null as string | null,
     myReturnedAt: null as Date | null,
     priorAttempt: null as object | null,
@@ -62,9 +66,25 @@ export function demoProps(now: Date) {
   const lessonDates = ({ day, ...slot }: (typeof timetable)[number]) => {
     const dates: string[] = [];
     const step = 'everyOtherWeek' in slot ? 14 : 7;
-    for (let date = addDays(term.from, day - weekdayOf(term.from)); date <= term.to; date = addDays(date, step))
+    for (let date = addDays(term.from, weekdays.indexOf(day)); date <= term.to; date = addDays(date, step))
       if (date < holiday.from || date > holiday.to) dates.push(date);
     return dates;
+  };
+
+  const meetingDates = Object.fromEntries(timetable.map((slot, index) => [`mtg-${index + 1}`, lessonDates(slot)]));
+  const upcoming = timetable
+    .flatMap((slot, index) => (meetingDates[`mtg-${index + 1}`] ?? []).map((date) => ({ slot, startsAt: new Date(almatyTime(date, slot.start.slice(0, 5))) })))
+    .filter(({ startsAt }) => startsAt.getTime() > at)
+    .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime())[0];
+  const wednesday = addDays(monday, 2);
+  const next = upcoming && {
+    courseTitle: courses[upcoming.slot.course].title,
+    activityType: upcoming.slot.type,
+    day: upcoming.slot.day,
+    dayOfWeek: upcoming.slot.day,
+    startTime: upcoming.slot.start,
+    endTime: upcoming.slot.end,
+    startsAt: upcoming.startsAt.toISOString(),
   };
 
   return {
@@ -75,7 +95,7 @@ export function demoProps(now: Date) {
         assignment(3, 1, 'Ғарышкерлер туралы баяндама', moment(6, '23:59')),
         assignment(4, 3, 'Рельеф кратера', null),
         assignment(5, 0, 'Расчёт орбиты', moment(-4, '23:59'), { mySubmissionStatus: 'SUBMITTED' }),
-        assignment(6, 1, 'Хронология запусков', moment(-12, '23:59'), { mySubmissionStatus: 'GRADED' }),
+        assignment(6, 1, 'Хронология запусков', moment(-12, '23:59'), { mySubmissionStatus: 'GRADED', windowClosed: true, noSubmissionRequired: true }),
         assignment(7, 2, 'Чистка линзы', moment(2, '12:00'), {
           myReturnComment: 'Добавьте фотографии',
           myReturnedAt: ago(20),
@@ -86,16 +106,20 @@ export function demoProps(now: Date) {
         assignment(10, 1, 'Викторина', moment(-1, '23:59')),
         assignment(11, 2, 'Итоговый проект', moment(20, '23:59'), {
           availableFrom: moment(10, '09:00'),
-          lockReasons: ['Сначала сдайте «Чистка линзы»'],
+          lockReasons: [{ code: 'NOT_OPEN_YET', message: 'Сначала сдайте «Чистка линзы»' }],
         }),
+        // Полночь: срок кончается вместе с предыдущим днём.
+        assignment(12, 3, 'Легенда карты', moment(5, '00:00')),
+        // Выдано по списку, в котором владельца нет.
+        assignment(13, 1, 'Пересдача викторины', moment(1, '23:59'), { lockReasons: [{ code: 'NOT_IN_LIST' }] }),
       ],
-      courses: courses.map(({ id, code, title }) => ({ id, code, title })),
+      courses: courses.map(({ id, code, title, titleKk, titleEn }) => ({ id, code, title, titleKk, titleEn })),
       periods: [
-        { id: 'term-0', title: 'Прошлый триместр', startDate: addDays(term.from, -90), endDate: addDays(term.from, -8) },
-        { id: 'term-1', title: 'Текущий триместр', startDate: term.from, endDate: term.to },
+        { academicYear: '2026-2027', termNo: 1, key: termKey(1) },
+        { academicYear: '2026-2027', termNo: 2, key: termKey(2) },
       ],
-      coursePeriods: Object.fromEntries(courses.map(({ id }) => [id, 'term-1'])),
-      initialTerm: 'term-1',
+      coursePeriods: Object.fromEntries(courses.map(({ id }) => [id, [termKey(2)]])) as Record<string, string[]>,
+      initialTerm: termKey(2),
     },
     home: {
       announcements: {
@@ -150,20 +174,20 @@ export function demoProps(now: Date) {
           activityType: slot.type,
           instructorNames: [teacher],
           meetings: [
-            { id: `mtg-${index + 1}`, day: slot.day, startTime: slot.start, endTime: slot.end, roomNumber: room, online: room === null },
+            { id: `mtg-${index + 1}`, day: slot.day, startTime: slot.start, endTime: slot.end, roomNumber: room, online: false },
           ],
-          meetingDates: lessonDates(slot),
         };
       }),
-      next: null,
+      meetingDates,
+      next: next ?? null,
       timeslots: [
-        { startTime: '09:00', endTime: '10:50' },
-        { startTime: '11:00', endTime: '12:50' },
+        { startTime: '09:00:00', endTime: '10:50:00' },
+        { startTime: '11:10:00', endTime: '12:50:00' },
       ],
-      events: [
-        { id: 'evt-1', type: 'HOLIDAY', title: 'День звездочёта', startDate: holiday.from, endDate: holiday.to },
-        { id: 'evt-2', type: 'EXAM', title: 'Ғарыш тарихы', date: addDays(monday, 18), startTime: '10:00', endTime: '12:00', roomNumber: 'Б-202' },
-      ],
+      // На сайте список пока пуст, форма записей неизвестна. Свои примеры тест добавляет сам.
+      events: [] as object[],
+      termStart: term.from,
+      termEnd: term.to,
     },
     grades: {
       courseGrades: courses.map(({ id, code, title }, index) => ({
@@ -198,8 +222,9 @@ export function demoProps(now: Date) {
         ok: true,
         data: {
           lessons: [
-            { id: 'les-1', courseTitle: courses[0].title, date: addDays(today, -1), startTime: '09:00', endTime: '10:50', roomNumber: 'А-101', status: 'PRESENT' },
-            { id: 'les-2', courseTitle: courses[1].title, date: addDays(today, -2), startTime: '10:00', endTime: '11:50', roomNumber: 'Б-202', status: 'ABSENT' },
+            { id: 'les-1', courseTitle: courses[1].title, date: addDays(monday, 1), startTime: '10:00:00', endTime: '11:50:00', roomNumber: 'Б-202', online: false, status: 'PRESENT' },
+            { id: 'les-2', courseTitle: courses[0].title, date: monday, startTime: '09:00:00', endTime: '10:50:00', roomNumber: 'А-105', online: false, status: 'ABSENT' },
+            { id: 'les-3', courseTitle: courses[2].title, date: wednesday, startTime: '09:00:00', endTime: '10:50:00', roomNumber: null, online: true, status: null },
           ],
         },
       },

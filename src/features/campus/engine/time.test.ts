@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from 'vitest';
 import { campusNow } from '@/lib/date';
-import { almatyClock, almatyTime, parseMoment, parseTimeOfDay, parseWeekday } from './time';
+import { almatyClock, asEndOfDay, almatyTime, parseMoment, parseTimeOfDay, parseWeekday } from './time';
 
 const deviceZone = process.env.TZ;
 afterEach(() => {
@@ -27,6 +27,19 @@ it('срок у полуночи остаётся в своём дне', () => {
   expect(parseMoment('2026-12-22T14:30:00-0500')).toMatchObject({ date: '2026-12-23', time: '00:30' });
 });
 
+it('срок ровно в полночь это конец предыдущего дня, момент прежний', () => {
+  const cases = { '2026-12-23T19:00:00Z': '2026-12-23', '2026-11-30T19:00:00.000Z': '2026-11-30', '2026-12-31T19:00:00Z': '2026-12-31', '2028-02-29T19:00:00Z': '2028-02-29' };
+  for (const [value, date] of Object.entries(cases)) {
+    const moment = parseMoment(value);
+    expect(moment && asEndOfDay(moment), value).toEqual({ at: Date.parse(value), date, time: '24:00' });
+    expect(almatyTime(date, '24:00')).toBe(Date.parse(value));
+  }
+  for (const value of ['2026-12-23T18:59:00Z', '2026-12-23T19:01:00Z', '2026-12-23T19:00:01Z', '2026-12-23']) {
+    const moment = parseMoment(value);
+    expect(moment && asEndOfDay(moment), value).toEqual(moment);
+  }
+});
+
 it('дата без времени действует до конца дня', () => {
   expect(parseMoment('2026-12-23')).toEqual({ at: Date.UTC(2026, 11, 23, 19) - 1, date: '2026-12-23', time: null });
 });
@@ -49,12 +62,11 @@ it('туда и обратно', () => {
 });
 
 it('время занятия', () => {
-  expect(['09:00', '9:00', '09:00:00', '1970-01-01T09:00:00.000Z', '2026-12-23T04:00:00Z'].map(parseTimeOfDay)).toEqual(Array(5).fill('09:00'));
+  expect(['09:00', '09:00:00', '2026-12-23T04:00:00Z'].map(parseTimeOfDay)).toEqual(Array(3).fill('09:00'));
   expect(['', '24:00', '9', '12:60', 'утро'].map(parseTimeOfDay)).toEqual(Array(5).fill(null));
 });
 
 it('день недели', () => {
-  expect([1, '1', 'MONDAY', 'mon', 'Monday'].map(parseWeekday)).toEqual(Array(5).fill(1));
-  expect([0, 7, 'SUNDAY'].map(parseWeekday)).toEqual([7, 7, 7]);
-  expect([8, -1, 1.5, '', 'день'].map(parseWeekday)).toEqual(Array(5).fill(null));
+  expect(['MONDAY', 'SATURDAY', 'Sunday'].map(parseWeekday)).toEqual([1, 6, 7]);
+  expect([1, 0, '', 'день', null].map(parseWeekday)).toEqual(Array(5).fill(null));
 });
