@@ -9,7 +9,7 @@ import { setNote, setStatus } from './marks';
 import { keepValid, publishDates } from './publish';
 import { cancelSearch, combine, needsSearch, prune, refreshList, resetSearchForTests, startSearch } from './search/search';
 import { defaultFilters, sourcesSetting } from './settings';
-import { filterContests, groupContests, leftText, plural, shortError, toContests } from './view';
+import { dueText, filterContests, groupContests, leftText, plural, shortError, toContests } from './view';
 
 const { date: today } = campusNow();
 const all = { from: '0000-01-01', to: '9999-12-31' };
@@ -267,6 +267,10 @@ describe('список на экране', () => {
   it('слова и причины сбоя', () => {
     expect([1, 2, 5, 11, 21, 112].map((count) => plural(count, 'день', 'дня', 'дней'))).toEqual(['1 день', '2 дня', '5 дней', '11 дней', '21 день', '112 дней']);
     expect([-1, 0, 1, 3].map(leftText)).toEqual(['срок прошёл', 'сегодня', 'завтра', '3 дня']);
+    const due = (dueWord: 'подать до' | 'начало' | 'идёт до') => [0, 1, 2, 40].map((left) => dueText({ dueWord, left }));
+    expect(due('подать до')).toEqual(['подать сегодня', 'подать до завтра', 'на подачу 2 дня', 'подать до']);
+    expect(due('начало')).toEqual(['начало сегодня', 'начало завтра', 'начало через 2 дня', 'начало']);
+    expect(due('идёт до')).toEqual(['последний день', 'идёт до завтра', 'идёт ещё 2 дня', 'идёт до']);
     expect(shortError('@а: сбой; @б: сбой; @в: сбой; @г: нет ответа')).toBe('Сбой (3 запроса). @г: нет ответа');
     expect(shortError('сайт ответил кодом 404')).toBe('Сайт ответил кодом 404');
   });

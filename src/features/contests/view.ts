@@ -158,6 +158,15 @@ export function leftText(left: number): string {
   return plural(left, 'день', 'дня', 'дней');
 }
 
+/** Подпись под датой: «на подачу 5 дней», «начало завтра». Далеко: только что это за дата. */
+export function dueText({ dueWord, left }: Pick<Contest, 'dueWord' | 'left'>): string {
+  if (left === null || left < 0 || left > 30) return left !== null && left < 0 ? leftText(left) : dueWord;
+  const days = leftText(left);
+  if (dueWord === 'подать до') return left === 0 ? 'подать сегодня' : left === 1 ? 'подать до завтра' : `на подачу ${days}`;
+  if (dueWord === 'начало') return left > 1 ? `начало через ${days}` : `начало ${days}`;
+  return left === 0 ? 'последний день' : left === 1 ? 'идёт до завтра' : `идёт ещё ${days}`;
+}
+
 const dayFormat = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short' });
 const yearFormat = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short', year: '2-digit' });
 

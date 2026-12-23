@@ -4,7 +4,7 @@ import { Button, IconButton } from '@/design';
 import type { IsoDate } from '@/lib/date';
 import { cx } from '@/lib/cx';
 import { setStatus, type MarkStatus } from '../marks';
-import { geoTitles, leftText, shortDate, type Contest } from '../view';
+import { dueText, geoTitles, shortDate, type Contest } from '../view';
 import styles from './ContestRow.module.css';
 import { linkProps } from './openLink';
 
@@ -24,7 +24,7 @@ export const ContestRow = memo(function ContestRow({
   today: IsoDate;
   onNote: (contest: Contest) => void;
 }) {
-  const { event, mark, marks, gone, due, dueWord, left } = contest;
+  const { event, mark, marks, gone, due, left } = contest;
   const status = mark?.status ?? null;
   const soon = left !== null && left >= 0 && left <= 3;
   const place = event.place && event.place.toLowerCase() !== 'online' ? event.place : geoTitles[event.geo];
@@ -37,9 +37,7 @@ export const ContestRow = memo(function ContestRow({
     <li className={styles.row}>
       <p className={cx(styles.when, soon && styles.soon, left !== null && left < 0 && styles.past)}>
         <strong>{due ? shortDate(due, today) : 'Без даты'}</strong>
-        {due && left !== null && (
-          <span>{left < 0 ? leftText(left) : left <= 30 ? `${dueWord}, ${leftText(left)}` : dueWord}</span>
-        )}
+        {due && <span>{dueText(contest)}</span>}
       </p>
       <div className={styles.body}>
         <h3 className={styles.title}>
