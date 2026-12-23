@@ -8,6 +8,8 @@ export const minInterval = 10 * 60_000;
 export const manualInterval = 60_000;
 /** Расписание нужно виджетам без захода в раздел, но меняется редко. */
 const scheduleInterval = 6 * 60 * 60_000;
+/** Платформа может не завершить запрос совсем. Дольше этого ответа не ждём, иначе встанет вся очередь. */
+export const requestTimeout = 60_000;
 
 /** Время последнего запроса каждого адреса. Храни между запусками, иначе перезапуск обойдёт ограничение. */
 export type RequestLog = Partial<Record<CampusSource, number>>;
@@ -43,9 +45,10 @@ export type LoadResult = { source: CampusSource } & (
 export interface CampusLoaderOptions {
   get: CampusApi['get'];
   log?: RequestLog;
-  /** Новая отметка о запросе: сохрани её. */
+  /** Новая отметка о запросе: сохрани её. Ошибка сохранения загрузке не мешает. */
   onRequest?: (log: RequestLog) => void;
   now?: () => number;
+  timeoutMs?: number;
 }
 
 export interface CampusLoader {
@@ -61,28 +64,64 @@ export interface CampusLoader {
 /** С такими ответами остальные адреса дадут то же самое. Ошибка одной страницы других не касается. */
 const stops: ReadonlySet<SessionProblem> = new Set(['expired', 'queue', 'offline', 'unavailable']);
 
+/** Сайт просит подождать: остальные страницы сейчас только добавят нагрузки. */
+const overloaded: ReadonlySet<number | null> = new Set([429, 503]);
+
 const unsent: ReadonlySet<Failure['reason']> = new Set(['offline', 'unsupported', 'not-implemented']);
 
-export function createCampusLoader({ get, log: saved = {}, onRequest, now = Date.now }: CampusLoaderOptions): CampusLoader {
+type Response = Awaited<ReturnType<CampusApi['get']>>;
+
+function withTimeout(request: Promise<Response>, ms: number): Promise<Response> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve({ ok: false, reason: 'timeout', message: 'Кампус не ответил вовремя' }), ms);
+    const finish = (response: Response) => {
+      clearTimeout(timer);
+      resolve(response);
+    };
+    request.then(finish, () => finish({ ok: false, reason: 'failed', message: 'Не удалось прочитать ответ' }));
+  });
+}
+
+export function createCampusLoader({
+  get,
+  log: saved = {},
+  onRequest,
+  now = Date.now,
+  timeoutMs = requestTimeout,
+}: CampusLoaderOptions): CampusLoader {
   let log: RequestLog = { ...saved };
   let queue: Promise<unknown> = Promise.resolve();
 
   const save = (next: RequestLog) => {
     log = next;
-    onRequest?.({ ...log });
+    try {
+      const result: unknown = onRequest?.({ ...log });
+      if (result instanceof Promise) result.catch(() => undefined);
+    } catch {
+      // Отметка осталась в памяти, до перезапуска ограничение действует.
+    }
   };
 
   async function loadOne(source: CampusSource, interval: number): Promise<LoadResult> {
     const last = log[source];
     if (last !== undefined && isRecent(last, now(), interval)) return { source, status: 'throttled', nextAt: last + interval };
-    const before = log;
-    save({ ...log, [source]: now() });
+    const sentAt = now();
+    save({ ...log, [source]: sentAt });
     const { path, parse } = campusSources[source];
-    const response = await get(path).catch((): Failure => ({ ok: false, reason: 'failed', message: 'Не удалось прочитать ответ' }));
+    const response = await withTimeout(
+      Promise.resolve().then(() => get(path)),
+      timeoutMs,
+    );
     const session = checkSession(response);
     if (session.state !== 'valid') {
       // Без сети сайт запроса не увидел, и ждать после её появления незачем. После таймаута мог увидеть.
-      if (!response.ok && unsent.has(response.reason)) save(before);
+      // Своя отметка могла исчезнуть: пока шёл запрос, владелец вошёл заново.
+      if (!response.ok && unsent.has(response.reason) && log[source] === sentAt) {
+        const restored = { ...log };
+        if (last === undefined) delete restored[source];
+        else restored[source] = last;
+        save(restored);
+      }
       return { source, status: session.state, httpStatus: session.status };
     }
     const started = performance.now();
@@ -100,8 +139,8 @@ export function createCampusLoader({ get, log: saved = {}, onRequest, now = Date
       }
       const result = await loadOne(source, interval);
       results.push(result);
-      const problem = [...stops].find((state) => state === result.status);
-      if (problem !== undefined) stopped = problem;
+      if (!('httpStatus' in result)) continue;
+      if (stops.has(result.status) || overloaded.has(result.httpStatus)) stopped = result.status;
     }
     return results;
   }

@@ -27,8 +27,9 @@ export function checkSession(response: CampusResponse | Failure): SessionCheck {
     return { state: 'server-error', status: null };
   }
   const { status, finalUrl, body } = response;
-  if (!URL.canParse(finalUrl, campusOrigin)) return { state: 'server-error', status };
-  const { origin, pathname } = new URL(finalUrl, campusOrigin);
+  // Без конечного адреса не видно, не страница ли это входа.
+  if (!URL.canParse(finalUrl)) return { state: 'server-error', status };
+  const { origin, pathname } = new URL(finalUrl);
   // Чужой ответ не разбираем, даже если он похож на страницу кампуса.
   if (origin !== campusOrigin) return { state: 'server-error', status };
   if (queuePath.test(pathname)) return { state: 'queue', status };

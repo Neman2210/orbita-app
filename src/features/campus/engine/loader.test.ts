@@ -33,6 +33,8 @@ describe('сессия', () => {
       [answer(`${origin}/ru`, 403), 'server-error'],
       [answer('https://campus.example.edu.evil.example/ru'), 'server-error'],
       [answer('http://['), 'server-error'],
+      [answer(''), 'server-error'],
+      [answer('/ru'), 'server-error'],
       [failure('offline'), 'offline'],
       [failure('timeout'), 'offline'],
       [failure('unsupported'), 'unavailable'],
@@ -120,5 +122,60 @@ describe('план', () => {
   it('переведённые назад часы не запирают загрузку', async () => {
     const { loader } = setup(demoGet(site), { home: start + 86_400_000 });
     expect((await loader.load(['home']))[0]?.status).toBe('loaded');
+  });
+
+  it('вход во время запроса без сети снимает ожидание со всех адресов', async () => {
+    let answerNow: (value: ReturnType<typeof failure>) => void = () => undefined;
+    const { loader, saved } = setup(() => new Promise((resolve) => (answerNow = resolve)), { home: start - 1000, grades: start - minInterval });
+    const loading = loader.load(['grades']);
+    await vi.waitFor(() => expect(saved).toHaveLength(1));
+    loader.resetAfterLogin();
+    answerNow(failure('offline'));
+    await loading;
+    expect(saved.at(-1)).toEqual({});
+  });
+
+  it('без сети возвращается прежняя отметка', async () => {
+    const { loader, saved } = setup(() => Promise.resolve(failure('offline')), { home: start - minInterval, grades: 5 });
+    await loader.load(['home']);
+    expect(saved.at(-1)).toEqual({ home: start - minInterval, grades: 5 });
+  });
+
+  it('ошибка сохранения отметки не мешает загрузке', async () => {
+    const thrown = () => {
+      throw new Error('нет места');
+    };
+    for (const onRequest of [thrown, () => Promise.reject(new Error('нет места')) as never]) {
+      const loader = createCampusLoader({ get: demoGet(site), now: () => start, onRequest });
+      expect((await loader.load(['home']))[0]?.status).toBe('loaded');
+      expect((await loader.load(['home']))[0]?.status).toBe('throttled');
+      expect(() => loader.resetAfterLogin()).not.toThrow();
+    }
+  });
+
+  it('незавершённый запрос не запирает очередь, а исключение вместо ответа это ошибка сайта', async () => {
+    let calls = 0;
+    const get: CampusApi['get'] = (path) => {
+      calls += 1;
+      if (calls === 1) return new Promise(() => undefined);
+      if (calls === 2) throw new Error('сбой');
+      return demoGet(site)(path);
+    };
+    const loader = createCampusLoader({ get, now: () => start, timeoutMs: 20 });
+    expect(await loader.load(['home', 'grades'])).toEqual([
+      { source: 'home', status: 'offline', httpStatus: null },
+      { source: 'grades', status: 'skipped', because: 'offline' },
+    ]);
+    expect((await loader.load(['grades', 'attendance'])).map(({ status }) => status)).toEqual(['server-error', 'loaded']);
+  });
+
+  it('после 429 и 503 остальные страницы не запрашиваются, после 500 запрашиваются', async () => {
+    for (const [code, requests] of [[429, 1], [503, 1], [500, 2]] as const) {
+      const { loader, paths } = setup((path) => Promise.resolve(answer(`https://campus.example.edu${path}`, code)));
+      const [first, second] = await loader.load(['home', 'grades']);
+      expect(first).toEqual({ source: 'home', status: 'server-error', httpStatus: code });
+      expect(second?.status).toBe(code === 500 ? 'server-error' : 'skipped');
+      expect(paths(), String(code)).toHaveLength(requests);
+    }
   });
 });
