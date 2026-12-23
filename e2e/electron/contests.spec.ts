@@ -29,6 +29,8 @@ const finished = async (view: Page) => {
 };
 
 test('поиск через настоящий мост и Worker, кеш и отметки переживают перезапуск', async ({ userData }) => {
+  // Два запуска приложения подряд: на занятом компьютере обычных 30 секунд не хватает.
+  test.slow();
   const first = await launch(userData);
   // Подмена после открытия окна: раньше main ещё не поставил свой обработчик.
   const view = await first.firstWindow();
