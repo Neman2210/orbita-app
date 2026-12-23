@@ -1,11 +1,15 @@
 import type { OrbitaDatabase } from './db';
+import { withoutErasedText } from './erase';
 import { compareVersions } from './repository';
 import type { BaseRecord, OutboxRow, Version } from './schema';
 
 /** Что отправить: строка очереди и запись вместе с `base`, версией, поверх которой сделана правка. */
 export interface Outgoing {
   row: OutboxRow;
-  /** Со всеми полями, включая незнакомые этой версии. Сервер хранит и раздаёт запись целиком. */
+  /**
+   * Со всеми полями, включая незнакомые этой версии. Сервер хранит и раздаёт запись целиком.
+   * У заметки, удалённой навсегда, текста уже нет.
+   */
   record: BaseRecord & { base: Version | null };
 }
 
@@ -51,7 +55,7 @@ export function createOutbox(db: OrbitaDatabase, now: () => number): Outbox {
         const records = await Promise.all(rows.map((row) => db.table<BaseRecord>(row.table).get(row.recordId)));
         return rows.flatMap((row, index) => {
           const record = records[index];
-          return record ? [{ row, record: { ...record, base: row.base } }] : [];
+          return record ? [{ row, record: { ...withoutErasedText(row.table, record), base: row.base } }] : [];
         });
       }),
     count: () => db.outbox.count(),
