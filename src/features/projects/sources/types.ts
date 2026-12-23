@@ -64,12 +64,15 @@ export interface Adapter {
   /** Имя ключа в `secrets` платформы. */
   secret: string;
   needsKey: boolean;
+  /** Сколько источников помещается в часовой лимит без ключа. */
+  perHour?: number;
   metrics: readonly Metric[];
   /** `ref` из ссылки или короткой записи. `null`: это не наш адрес. */
   parse(input: string): string | null;
   /** Адрес страницы, пока источник ни разу не ответил. */
   pageUrl(ref: string): string;
-  load(ref: string, key: string | null): Promise<LoadResult>;
+  /** После `signal` запросов с этим ключом больше нет. */
+  load(ref: string, key: string | null, signal: AbortSignal): Promise<LoadResult>;
 }
 
 export const failure = (kind: ErrorKind, retryAt: number | null = null): { ok: false; error: SourceError } => ({

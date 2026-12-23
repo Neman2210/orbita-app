@@ -14,6 +14,24 @@
   background: linear-gradient(var(--field), var(--field)), var(--solid);
 }
 
+.crowded {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  font-size: var(--t-sm);
+  color: var(--text-2);
+}
+
+.crowded p {
+  flex: 1 1 260px;
+}
+
+.crowded strong {
+  color: var(--text);
+}
+
 .busy svg {
   animation: spin 1s linear infinite;
 }

@@ -2,6 +2,8 @@ import type { ElectronApplication } from '@playwright/test';
 import { demoApi, type DemoApi } from '../../src/features/projects/testing/answers.ts';
 import { expect, launch, test } from './helpers.ts';
 
+/** Ни одно имя не находится: в интернет не уйдёт и то, что тест не подменил. */
+const noNetwork = ['--host-resolver-rules=MAP * ~NOTFOUND'];
 const secret = 'demo-youtube-key-6f7g8h9i0j';
 
 /**
@@ -40,7 +42,7 @@ async function prepare(app: ElectronApplication, api: DemoApi) {
 
 test('цифры через CSP приложения, ключ через мост, кеш переживает перезапуск', async ({ userData }) => {
   test.slow();
-  const first = await launch(userData);
+  const first = await launch(userData, noNetwork);
   const view = await first.firstWindow();
   const problems: string[] = [];
   view.on('console', (message) => {
@@ -65,7 +67,7 @@ test('цифры через CSP приложения, ключ через мос
   expect(asked.some((url) => url.includes(secret))).toBe(false);
   await first.close();
 
-  const second = await launch(userData);
+  const second = await launch(userData, noNetwork);
   const again = await second.firstWindow();
   const later = await prepare(second, {});
   await again.getByRole('link', { name: 'Проекты', exact: true }).click();
@@ -76,13 +78,18 @@ test('цифры через CSP приложения, ключ через мос
   await second.close();
 });
 
-test('хранилища ключей ещё нет: понятный отказ, ключ не показан и не записан', async ({ view }) => {
+test('хранилища ключей ещё нет: понятный отказ, ключ не показан и не записан', async ({ userData }) => {
+  const app = await launch(userData, noNetwork);
+  const view = await app.firstWindow();
   await view.getByRole('link', { name: 'Настройки', exact: true }).click();
   const field = view.getByRole('textbox', { name: 'Ключ YouTube' });
   // Когда desktop подключит safeStorage, отказа не будет и эта проверка станет не нужна.
-  test.skip(await view.evaluate(() => window.orbita?.secrets.isPersistent() ?? false), 'Хранилище уже подключено');
+  const isReady = await view.evaluate(() => window.orbita?.secrets.isPersistent() ?? false);
+  if (isReady) await app.close();
+  test.skip(isReady, 'Хранилище уже подключено');
   await field.fill(secret);
   await field.press('Enter');
   await expect(view.getByText(/Не удалось сохранить ключ: хранилище/)).toBeVisible();
   expect(await view.locator('main').innerText()).not.toContain(secret);
+  await app.close();
 });

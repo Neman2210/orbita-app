@@ -18,10 +18,36 @@ const subscribe = (listener: () => void) => {
   return () => void listeners.delete(listener);
 };
 
-export async function readKey({ id, secret }: Adapter): Promise<string | null> {
+/**
+ * Пока ключ меняется, запросы со старым обрываются, а новые ждут. `keySignal` берут до чтения ключа:
+ * сработал сигнал, значит ключ уже другой, и ответ на него никуда не записывается.
+ */
+const controllers = new Map<AdapterId, AbortController>();
+const changes = new Map<AdapterId, Promise<unknown>>();
+
+export function keySignal({ id }: Adapter): AbortSignal {
+  const known = controllers.get(id) ?? new AbortController();
+  controllers.set(id, known);
+  return known.signal;
+}
+
+function change<T>({ id }: Adapter, run: () => Promise<T>): Promise<T> {
+  controllers.get(id)?.abort();
+  controllers.set(id, new AbortController());
+  const next = (changes.get(id) ?? Promise.resolve()).then(run, run);
+  changes.set(id, next);
+  return next;
+}
+
+export async function readKey(adapter: Adapter): Promise<string | null> {
+  const { id, secret } = adapter;
+  await changes.get(id)?.catch(() => undefined);
+  const signal = keySignal(adapter);
   const key = await getPlatform()
     .secrets.get(secret)
     .catch(() => null);
+  // Ключ сменили, пока хранилище отвечало: прочитанный уже не действует.
+  if (signal.aborted) return null;
   if (presence[id] !== Boolean(key)) publish(id, Boolean(key));
   return key || null;
 }
@@ -44,8 +70,10 @@ export async function saveKey(adapter: Adapter, input: string): Promise<string |
   if (!allowed.test(key)) return 'Это не похоже на ключ: в нём только латинские буквы, цифры и знаки, без пробелов';
   const { secrets } = getPlatform();
   try {
-    await secrets.set(adapter.secret, key);
-    if ((await secrets.get(adapter.secret)) !== key) throw new Error('Ключ не прочитался');
+    await change(adapter, async () => {
+      await secrets.set(adapter.secret, key);
+      if ((await secrets.get(adapter.secret)) !== key) throw new Error('Ключ не прочитался');
+    });
   } catch {
     return 'Не удалось сохранить ключ: хранилище ключей на этом устройстве недоступно';
   }
@@ -55,7 +83,7 @@ export async function saveKey(adapter: Adapter, input: string): Promise<string |
 
 export async function deleteKey(adapter: Adapter): Promise<boolean> {
   try {
-    await getPlatform().secrets.delete(adapter.secret);
+    await change(adapter, () => getPlatform().secrets.delete(adapter.secret));
   } catch {
     return false;
   }

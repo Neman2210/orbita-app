@@ -12,11 +12,19 @@ const timeoutMs = 20_000;
  * Идёт обычным fetch, а не через `platform.http`: тот не пропускает заголовок с ключом и не отдаёт заголовки ответа,
  * а оба API разрешают запросы со страниц.
  */
-export async function getJson(url: string, headers: Record<string, string>): Promise<Reply | null> {
+export async function getJson(
+  url: string,
+  headers: Record<string, string>,
+  signal: AbortSignal,
+  /** `error`: перенаправление с этого адреса не ждём, ключ за ним не уйдёт. */
+  redirect: 'follow' | 'error',
+): Promise<Reply | null> {
   // Без сети запрос не начинаем: браузер записал бы ошибку в консоль.
-  if (!navigator.onLine) return null;
+  if (!navigator.onLine || signal.aborted) return null;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const stop = () => controller.abort();
+  const timer = setTimeout(stop, timeoutMs);
+  signal.addEventListener('abort', stop, { once: true });
   try {
     const response = await fetch(url, {
       headers,
@@ -24,7 +32,10 @@ export async function getJson(url: string, headers: Record<string, string>): Pro
       credentials: 'omit',
       referrerPolicy: 'no-referrer',
       cache: 'no-store',
+      redirect,
     });
+    // На чужой адрес браузер не передаёт authorization, а нам не нужен и сам ответ оттуда.
+    if (response.url && new URL(response.url).origin !== new URL(url).origin) return null;
     const text = await response.text();
     let data: unknown;
     try {
@@ -38,6 +49,7 @@ export async function getJson(url: string, headers: Record<string, string>): Pro
     return null;
   } finally {
     clearTimeout(timer);
+    signal.removeEventListener('abort', stop);
   }
 }
 

@@ -19,11 +19,11 @@ const key = 'demo-key-000000';
 const main = 'api.github.com/repos/sputnik-lab/antenna';
 const loadGithub = (api: DemoApi | null, secret: string | null = null) => {
   const net = fakeFetch(api);
-  return github.load(repo, secret).then((result) => ({ result, ...net }));
+  return github.load(repo, secret, new AbortController().signal).then((result) => ({ result, ...net }));
 };
 const loadYoutube = (api: DemoApi | null, ref = '@orbital-demo') => {
   const net = fakeFetch(api);
-  return youtube.load(ref, key).then((result) => ({ result, ...net }));
+  return youtube.load(ref, key, new AbortController().signal).then((result) => ({ result, ...net }));
 };
 
 describe('адрес источника', () => {
@@ -41,7 +41,7 @@ describe('адрес источника', () => {
   ])('%s', (input, expected) => expect(parseSource(input)).toEqual(expected));
 
   it.each([
-    'https://github.com/sputnik-lab', 'https://example.com/a/b', 'a/b/c', 'a/..', 'просто текст', '100%',
+    'https://github.com/sputnik-lab', 'https://github.com/settings/tokens', 'github.com/orgs/sputnik-lab', '@sputnik/antenna', 'https://example.com/a/b', 'a/b/c', 'a/..', 'просто текст', '100%',
     'https://www.youtube.com/watch?v=demoVid0001', 'https://youtu.be/demoVid0001', 'https://www.youtube.com/c/OldName',
   ])('не подходит: %s', (input) => expect(typeof parseSource(input)).toBe('string'));
 });
@@ -116,6 +116,16 @@ describe('GitHub', () => {
   });
 });
 
+it('ответ с чужого адреса после перенаправления не принимается', async () => {
+  vi.stubGlobal('fetch', () => {
+    const response = new Response(JSON.stringify(githubRepo().body));
+    Object.defineProperty(response, 'url', { value: 'https://example.com/repos/sputnik-lab/antenna' });
+    return Promise.resolve(response);
+  });
+  const result = await github.load(repo, key, new AbortController().signal);
+  expect(result).toMatchObject({ ok: false, error: { kind: 'offline' } });
+});
+
 describe('YouTube', () => {
   it('читает цифры строками и видео от новых к старым, закрытые пропускает', async () => {
     const { result, asked } = await loadYoutube(demoApi());
@@ -172,9 +182,14 @@ describe('YouTube', () => {
     expect((await loadYoutube(api)).result).toMatchObject({ ok: false, error: { kind } });
   });
 
+  it('ключ не уходит по перенаправлению', async () => {
+    const { asked } = await loadYoutube(demoApi());
+    expect(asked.map(({ redirect }) => redirect)).toEqual(['error', 'error']);
+  });
+
   it('без ключа запроса нет', async () => {
     const { asked } = fakeFetch(demoApi());
-    expect(await youtube.load('@orbital-demo', null)).toMatchObject({ ok: false, error: { kind: 'nokey' } });
+    expect(await youtube.load('@orbital-demo', null, new AbortController().signal)).toMatchObject({ ok: false, error: { kind: 'nokey' } });
     expect(asked).toEqual([]);
   });
 });

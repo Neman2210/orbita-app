@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { addDays, type IsoDate } from '@/lib/date';
 import { formatDay, formatNumber, formatShort } from './format';
 import { dayNumber, runsOf, scaleOf, type Point } from './history';
@@ -27,6 +27,17 @@ function geometry(points: readonly Point[], today: IsoDate) {
  */
 export function LineChart({ points, today, label }: { points: readonly Point[]; today: IsoDate; label: string }) {
   const [active, setActive] = useState<number | null>(null);
+  const plot = useRef<HTMLDivElement>(null);
+  const isOpen = active !== null;
+  // Выбранное пальцем остаётся, пока не коснутся другого места.
+  useEffect(() => {
+    if (!isOpen) return;
+    const outside = ({ target }: Event) => {
+      if (!plot.current?.contains(target as Node)) setActive(null);
+    };
+    document.addEventListener('pointerdown', outside);
+    return () => document.removeEventListener('pointerdown', outside);
+  }, [isOpen]);
   const { from, scale, x, y, path } = geometry(points, today);
   const runs = runsOf(points);
   const chosen = active === null ? undefined : points[Math.min(active, points.length - 1)];
@@ -66,13 +77,16 @@ export function LineChart({ points, today, label }: { points: readonly Point[]; 
         <span className={styles.widest}>{ticks.reduce((a, b) => (b.length > a.length ? b : a), '')}</span>
       </div>
       <div
+        ref={plot}
         className={styles.plot}
         role="group"
         tabIndex={0}
         aria-label={`${label}, график. Стрелки влево и вправо выбирают день`}
         onPointerMove={pick}
         onPointerDown={pick}
-        onPointerLeave={() => setActive(null)}
+        onPointerLeave={({ pointerType }) => {
+          if (pointerType === 'mouse') setActive(null);
+        }}
         onKeyDown={step}
         onBlur={() => setActive(null)}
       >

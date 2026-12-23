@@ -12,6 +12,8 @@ export async function saveSnapshots(
   { type, ref }: SourceRef,
   values: Readonly<Record<string, number>>,
   date: IsoDate,
+  /** Дописать только недостающее: цифра с другого устройства может быть свежее нашего кеша. */
+  onlyMissing = false,
 ): Promise<void> {
   await atomically(async () => {
     // Пока шёл запрос, проект могли удалить, а источник убрать.
@@ -22,7 +24,7 @@ export async function saveSnapshots(
       const fields = { projectId: project.id, source: type, ref, metric, date };
       const id = metricSnapshotId(fields);
       const known = await repos.metricSnapshots.get(id);
-      if (known?.deletedAt === null && known.value === value) continue;
+      if (known?.deletedAt === null && (onlyMissing || known.value === value)) continue;
       await repos.metricSnapshots.upsert(id, { ...fields, value });
     }
   });

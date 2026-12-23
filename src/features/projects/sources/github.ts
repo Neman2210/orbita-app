@@ -49,6 +49,13 @@ function limitOf(reply: Reply): number | null {
 const owner = /^[a-z\d](?:[a-z\d-]{0,38})$/i;
 const repo = /^(?!\.{1,2}$)[\w.-]{1,100}$/;
 
+/** Служебные страницы самого GitHub: владельца с таким именем быть не может. */
+const reserved = new Set(
+  `about account apps codespaces collections contact customer-stories dashboard enterprise events explore features issues
+   join login logout marketplace new notifications organizations orgs pricing pulls readme search security sessions settings
+   signup site sponsors stars team topics trending users watching`.split(/\s+/),
+);
+
 function parse(input: string): string | null {
   const path = input
     .trim()
@@ -56,7 +63,7 @@ function parse(input: string): string | null {
     .replace(/^(?:https?:\/\/)?(?:www\.)?github\.com\//i, '');
   const [first = '', second = ''] = path.split(/[?#]/)[0]?.split('/') ?? [];
   const name = second.replace(/\.git$/i, '');
-  if (!owner.test(first) || !repo.test(name)) return null;
+  if (!owner.test(first) || reserved.has(first.toLowerCase()) || !repo.test(name)) return null;
   // Короткая запись это ровно owner/repo: иначе за неё сошёл бы путь с другого сайта.
   if (path === input.trim() && path.split('/').filter(Boolean).length !== 2) return null;
   // GitHub не различает регистр, а история цифр привязана к точной записи.
@@ -68,6 +75,8 @@ export const github: Adapter = {
   title: 'GitHub',
   secret: 'github.token',
   needsKey: false,
+  // 60 запросов в час, по три на репозиторий.
+  perHour: 20,
   metrics: [
     { id: 'stars', title: 'Звёзды', short: 'звёзды' },
     { id: 'forks', title: 'Форки', short: 'форки' },
@@ -80,13 +89,19 @@ export const github: Adapter = {
   ],
   parse,
   pageUrl: (ref) => `${site}/${ref}`,
-  async load(ref, key) {
+  async load(ref, key, signal) {
     const ask = (path: string) =>
-      getJson(`${api}/repos/${ref}${path}`, {
-        accept: 'application/vnd.github+json',
-        'x-github-api-version': '2022-11-28',
-        ...(key ? { authorization: `Bearer ${key}` } : {}),
-      });
+      getJson(
+        `${api}/repos/${ref}${path}`,
+        {
+          accept: 'application/vnd.github+json',
+          'x-github-api-version': '2022-11-28',
+          ...(key ? { authorization: `Bearer ${key}` } : {}),
+        },
+        signal,
+        // Переименованный репозиторий GitHub отдаёт через перенаправление внутри своего адреса.
+        'follow',
+      );
 
     const main = await ask('');
     if (!main) return failure('offline');

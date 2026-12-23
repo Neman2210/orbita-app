@@ -7,6 +7,9 @@ import {
 import { addDays, toIsoDate } from '../src/lib/date.ts';
 import { expect, expectNoSideScroll, goTo, isPhone, openApp, reloadOffline, test } from './helpers.ts';
 
+/** Общий запрет: ни одно имя, кроме своего сервера, не находится, даже если тест забыл подменить ответы. */
+test.use({ launchOptions: { args: ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost'] } });
+
 const shots = 'test-results/projects-screen';
 const device = (page: Page) => (isPhone(page) ? '390' : '1440');
 /** Выдуманные ключи: по ним тест ищет утечку. */
@@ -352,6 +355,8 @@ test('правка, порядок, удаление с последствием
   await page.screenshot({ path: `${shots}/remove-${device(page)}.png` });
   await dialog.getByRole('button', { name: 'Удалить' }).click();
   await expect.poll(titles).toEqual(['Орбитальный трекер']);
+  // Кнопка меню удалённого проекта исчезла: фокус у соседнего, а не в начале страницы.
+  await expect(page.getByRole('button', { name: 'Действия с проектом: Орбитальный трекер' })).toBeFocused();
   expect((await snapshots(page)).filter(({ deletedAt }) => deletedAt === null).length).toBeLessThan(count);
   await page.getByRole('button', { name: 'Вернуть' }).click();
   await expect.poll(titles).toEqual(['Орбитальный трекер', 'Антенна 2']);
@@ -375,7 +380,7 @@ test('доступность, зоны касания и вид в трёх па
           return box.width > 0 && Math.max(box.height, extra) < 43.5 ? [`${target.textContent || target.getAttribute('aria-label')}: ${box.height}`] : [];
         }),
       );
-    expect((await small()).filter((text) => !/^(Неделя|Месяц|3 месяца|Год): 38/.test(text))).toEqual([]);
+    expect(await small()).toEqual([]);
     await page.setViewportSize({ width: 360, height: 780 });
     await expectNoSideScroll(page);
     await page.setViewportSize({ width: 390, height: 844 });
@@ -430,4 +435,64 @@ test('виджет во всех размерах и отдельным окно
     expect(spill).toBe(0);
     await check(page, `виджет ${size}`);
   }
+});
+
+test('палец отпустили, значение на графике осталось, касание мимо его убирает', async ({ page }) => {
+  test.skip(!isPhone(page), 'Только касание');
+  await withApi(page);
+  await openSeeded(page, ['github']);
+  const plot = page.getByRole('group', { name: /Звёзды, график/ });
+  await plot.scrollIntoViewIfNeeded();
+  await plot.tap();
+  await page.waitForTimeout(300);
+  await expect(plot.locator('strong')).toBeVisible();
+  await page.getByText('Ловим сигнал со спутника дома').tap();
+  await expect(plot.locator('strong')).toHaveCount(0);
+});
+
+test('много репозиториев без ключа: раздел объясняет, почему обновятся не все', async ({ page }) => {
+  await withApi(page, { '/releases': { body: [] }, '/commits': { body: [] }, 'api.github.com/repos': githubRepo() });
+  await page.goto('/widget/projects-stats');
+  await expect(page.getByText('Проектов пока нет')).toBeVisible();
+  await seed(page, ['github']);
+  const project = (await dump(page)).projects?.[0];
+  const sources = Array.from({ length: 21 }, (_, index) => ({ type: 'github', ref: `sputnik-lab/repo-${index}` }));
+  await put(page, 'projects', [{ ...project, sources }]);
+  await openApp(page, '/projects');
+  await expect(page.getByText(/около 20 источников в час, а у тебя их 21/)).toBeVisible();
+  await expectNoSideScroll(page);
+  await page.screenshot({ path: `${shots}/crowded-${device(page)}.png` });
+  await page.getByRole('main').getByRole('button', { name: 'Ввести ключ' }).click();
+  await enterKey(page, 'github');
+  await expect(page.getByText(/около 20 источников в час/)).toHaveCount(0);
+});
+
+test('виджет при 30 проектах с годом истории не ждёт чтения всей истории', async ({ page }) => {
+  await withApi(page, { '/releases': { body: [] }, '/commits': { body: [] }, 'api.github.com/repos': githubRepo() });
+  await page.goto('/widget/projects-stats');
+  await expect(page.getByText('Проектов пока нет')).toBeVisible();
+  const projects = Array.from({ length: 30 }, (_, index) => ({
+    ...base, id: uuid(index + 1), title: `Проект ${index}`, description: '', status: 'active', color: null, icon: null, links: [],
+    sources: [{ type: 'github', ref: repo }], order: index,
+  }));
+  await put(page, 'projects', projects);
+  await put(page, 'metricSnapshots', projects.flatMap(({ id: projectId }, project) =>
+    ['stars', 'forks', 'openIssues'].flatMap((name, line) =>
+      Array.from({ length: 365 }, (_, day) => ({
+        ...base, id: uuid(1_000_000 + project * 10_000 + line * 1000 + day), projectId, source: 'github', ref: repo, metric: name,
+        date: addDays(today(), -day), value: 500 - day,
+      })),
+    ),
+  ));
+  await page.addInitScript(() => {
+    new MutationObserver(() => {
+      if (document.querySelector('main li')) document.documentElement.dataset.shown ??= String(performance.now());
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await page.goto('/widget/projects-stats?size=XL');
+  await expect(page.locator('main li').first()).toContainText('500');
+  const shown = Number(await page.locator('html').getAttribute('data-shown'));
+  test.info().annotations.push({ type: 'виджет показан, мс', description: String(Math.round(shown)) });
+  // Запас на загруженный компьютер.
+  expect(shown).toBeLessThan(1200);
 });

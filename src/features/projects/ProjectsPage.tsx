@@ -1,5 +1,5 @@
 import { ChartNoAxesColumn, Plus, RefreshCw } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { repos, useLive, useSetting, type Project } from '@/data';
 import { Button, Card, Dialog, EmptyState, PageHeader, SegmentedControl, showToast } from '@/design';
 import { cx } from '@/lib/cx';
@@ -7,12 +7,13 @@ import { useToday } from '@/lib/useNow';
 import { cacheSetting, periodSetting, type Period } from './cache';
 import { plural } from './format';
 import { KeyForm } from './KeyForm';
+import { useKeyPresence } from './keys';
 import { ProjectCard } from './ProjectCard';
 import { ProjectDialog } from './ProjectDialog';
 import { attempt, listProjects, removeProject } from './projects';
 import styles from './ProjectsPage.module.css';
 import { refresh, useBusy } from './refresh';
-import type { Adapter } from './sources';
+import { adapters, type Adapter } from './sources';
 
 type Opened = { kind: 'edit'; project: Project | null } | { kind: 'remove'; project: Project } | { kind: 'key'; adapter: Adapter };
 
@@ -39,12 +40,25 @@ export default function ProjectsPage() {
   const [opened, setOpened] = useState<Opened | null>(null);
   const close = () => setOpened(null);
 
+  const hasKey = useKeyPresence();
+  const list = useRef<HTMLDivElement>(null);
+  const removed = useRef<{ id: string; index: number } | null>(null);
+
+  useEffect(refreshQuietly, []);
+
+  // Кнопка, открывшая окно, исчезла вместе с проектом: фокус переходит к соседнему.
   useEffect(() => {
-    refreshQuietly();
-    const online = () => void refresh('manual').catch(() => undefined);
-    window.addEventListener('online', online);
-    return () => window.removeEventListener('online', online);
-  }, []);
+    const gone = removed.current;
+    if (!gone || opened || !projects || projects.some(({ id }) => id === gone.id)) return;
+    removed.current = null;
+    const menus = list.current?.querySelectorAll<HTMLElement>('article [aria-haspopup="menu"]') ?? [];
+    (menus[Math.min(gone.index, menus.length - 1)] ?? list.current?.querySelector('button'))?.focus();
+  }, [projects, opened]);
+
+  const crowded = adapters.flatMap((adapter) => {
+    const refs = new Set(projects?.flatMap(({ sources }) => sources.filter(({ type }) => type === adapter.id).map(({ ref }) => ref)));
+    return adapter.perHour && hasKey[adapter.id] === false && refs.size > adapter.perHour ? [{ adapter, count: refs.size }] : [];
+  });
 
   const hasSources = projects?.some(({ sources }) => sources.length > 0) ?? false;
   const add = () => setOpened({ kind: 'edit', project: null });
@@ -75,7 +89,7 @@ export default function ProjectsPage() {
           )
         }
       />
-      <div className={styles.page}>
+      <div ref={list} className={styles.page}>
         {projects?.length === 0 && (
           <Card tone="tinted" className={styles.empty}>
             <EmptyState
@@ -93,6 +107,17 @@ export default function ProjectsPage() {
         {hasSources && period && (
           <SegmentedControl label="Период графиков" options={periodOptions} value={period} onChange={(next) => void setPeriod(next)} className={styles.period} />
         )}
+        {crowded.map(({ adapter, count }) => (
+          <Card key={adapter.id}>
+            <div className={styles.crowded}>
+              <p>
+                <strong>Без ключа {adapter.title} успевает обновить около {adapter.perHour} источников в час, а у тебя их {count}.</strong>{' '}
+                Остальные обновятся по очереди в следующие часы. С ключом хватит на все.
+              </p>
+              <Button onClick={() => setOpened({ kind: 'key', adapter })}>Ввести ключ</Button>
+            </div>
+          </Card>
+        ))}
         {cache &&
           period &&
           projects?.map((project, index) => (
@@ -111,7 +136,13 @@ export default function ProjectsPage() {
           ))}
       </div>
       {opened?.kind === 'edit' && <ProjectDialog project={opened.project} onClose={close} onSaved={refreshQuietly} />}
-      {opened?.kind === 'remove' && <RemoveDialog project={opened.project} onClose={close} />}
+      {opened?.kind === 'remove' && <RemoveDialog
+          project={opened.project}
+          onClose={close}
+          onRemoved={() => {
+            removed.current = { id: opened.project.id, index: projects?.findIndex(({ id }) => id === opened.project.id) ?? 0 };
+          }}
+        />}
       {opened?.kind === 'key' && (
         <Dialog open onClose={close} title={`Ключ ${opened.adapter.title}`}>
           <KeyForm adapter={opened.adapter} onSaved={close} />
@@ -121,7 +152,7 @@ export default function ProjectsPage() {
   );
 }
 
-function RemoveDialog({ project, onClose }: { project: Project; onClose: () => void }) {
+function RemoveDialog({ project, onClose, onRemoved }: { project: Project; onClose: () => void; onRemoved: () => void }) {
   const [isRemoving, setRemoving] = useState(false);
   const days = useLive(async () => {
     const snapshots = await repos.metricSnapshots.list({ where: { field: 'projectId', equals: project.id } });
@@ -133,8 +164,9 @@ function RemoveDialog({ project, onClose }: { project: Project; onClose: () => v
     const undo = await attempt(() => removeProject(project.id));
     setRemoving(false);
     if (!undo) return;
+    onRemoved();
     onClose();
-    showToast({ text: `Удалено: ${project.title}`, action: { label: 'Вернуть', onSelect: () => void attempt(undo) } });
+    showToast({ text: `Удалено: ${project.title}`, action: { label: 'Вернуть', onSelect: () => void attempt(undo).then(refreshQuietly) } });
   };
 
   return (

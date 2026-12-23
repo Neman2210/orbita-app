@@ -1,7 +1,7 @@
 import { ArrowUpRight, ChartNoAxesColumn } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import type { WidgetProps, WidgetSize } from '@/app/feature';
-import { repos, useLive, useSetting, type MetricSnapshot, type Project } from '@/data';
+import { getSetting, repos, useLive, type MetricSnapshot, type Project } from '@/data';
 import { Card, EmptyState, FitList, IconButton } from '@/design';
 import { cx } from '@/lib/cx';
 import { addDays, toIsoDate, type IsoDate } from '@/lib/date';
@@ -17,8 +17,39 @@ import { toneOf } from './view';
 
 const limits: Record<WidgetSize, number> = { S: 2, M: 5, L: 8, XL: 16 };
 
+const shownDays = 30;
+
+/**
+ * Месяц для линии. Всю историю не читаем: за год у десятков проектов это десятки тысяч записей.
+ * Старше берём только там, где иначе не было бы ни одной цифры.
+ */
+async function load(today: IsoDate) {
+  const [projects, cache, recent] = await Promise.all([
+    listProjects(),
+    getSetting(cacheSetting),
+    repos.metricSnapshots.list({ range: { field: 'date', from: addDays(today, 1 - shownDays), to: today } }),
+  ]);
+  const byProject = new Map<string, MetricSnapshot[]>();
+  for (const snapshot of recent) {
+    const own = byProject.get(snapshot.projectId);
+    if (own) own.push(snapshot);
+    else byProject.set(snapshot.projectId, [snapshot]);
+  }
+  for (const { id, status, sources } of projects) {
+    const isKnown = sources.every(
+      (source) =>
+        cache.sources[sourceKey(source)]?.fetchedAt ||
+        byProject.get(id)?.some(({ source: type, ref }) => type === source.type && ref === source.ref),
+    );
+    if (status === 'active' && !isKnown) {
+      byProject.set(id, await repos.metricSnapshots.list({ where: { field: 'projectId', equals: id } }));
+    }
+  }
+  return { projects, cache, byProject };
+}
+
 /** Главная цифра каждого источника. Скрытое число подписчиков уступает место следующему показателю. */
-function rowsOf(projects: readonly Project[], cache: SourcesCache, snapshots: readonly MetricSnapshot[], today: IsoDate) {
+function rowsOf(projects: readonly Project[], cache: SourcesCache, byProject: ReadonlyMap<string, MetricSnapshot[]>, today: IsoDate) {
   return projects
     .filter(({ status }) => status === 'active')
     .flatMap((project) =>
@@ -27,7 +58,7 @@ function rowsOf(projects: readonly Project[], cache: SourcesCache, snapshots: re
         if (!adapter) return [];
         const key = sourceKey(source);
         const state = cache.sources[key];
-        const own = snapshots.filter(({ projectId }) => projectId === project.id);
+        const own = byProject.get(project.id) ?? [];
         const fetchedOn = state?.fetchedAt ? toIsoDate(new Date(state.fetchedAt)) : null;
         const metrics = adapter.metrics.map((metric) => {
           const points = pointsOf(own, source, metric.id);
@@ -36,7 +67,7 @@ function rowsOf(projects: readonly Project[], cache: SourcesCache, snapshots: re
         const main = metrics.find(({ current }) => current.kind === 'value') ?? metrics[0];
         if (!main) return [];
         const value = main.current.kind === 'value' ? main.current.value : null;
-        const points = lastDays(main.points, today, 30);
+        const points = lastDays(main.points, today, shownDays);
         const change = changeOf(lastDays(main.points, today, 8));
         const note = state?.error ? errorWord[state.error.kind] : change ? `${formatChange(change.by, true)} за неделю` : '';
         return [{ id: `${project.id}:${key}`, project, adapter, metric: main.metric, value, points, note, isTrouble: Boolean(state?.error) }];
@@ -47,14 +78,8 @@ function rowsOf(projects: readonly Project[], cache: SourcesCache, snapshots: re
 export default function ProjectsWidget({ size }: WidgetProps) {
   const navigate = useNavigate();
   const today = useToday();
-  const projects = useLive(listProjects, []);
-  const [cache] = useSetting(cacheSetting);
-  // Год нужен, чтобы давняя цифра с другого устройства не пропала.
-  const snapshots = useLive(
-    () => repos.metricSnapshots.list({ range: { field: 'date', from: addDays(today, -365), to: today } }),
-    [today],
-  );
-  const rows = projects && cache && snapshots && rowsOf(projects, cache, snapshots, today);
+  const data = useLive(() => load(today), [today]);
+  const rows = data && rowsOf(data.projects, data.cache, data.byProject, today);
 
   return (
     <Card
@@ -70,7 +95,7 @@ export default function ProjectsWidget({ size }: WidgetProps) {
       {rows?.length === 0 && (
         <EmptyState
           compact
-          title={projects?.length ? 'Цифр пока нет' : 'Проектов пока нет'}
+          title={data?.projects.length ? 'Цифр пока нет' : 'Проектов пока нет'}
           text={size !== 'S' && 'Добавь проект с репозиторием GitHub или каналом YouTube.'}
         />
       )}

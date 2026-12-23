@@ -10,7 +10,8 @@ import { createProject, listProjects, moveProject, removeProject } from './proje
 import { isDue, refresh, refreshAfterKey } from './refresh';
 import { github } from './sources/github';
 import { youtube } from './sources/youtube';
-import { demoApi, githubLimit, githubRepo, youtubeBadKey } from './testing/answers';
+import { start } from './start';
+import { demoApi, githubBadKey, githubLimit, githubRepo, youtubeBadKey, youtubeQuota, type DemoReply } from './testing/answers';
 import { fakeFetch } from './testing/fetch';
 
 const today = toIsoDate(new Date());
@@ -34,6 +35,7 @@ afterEach(async () => {
   await deleteKey(github);
   await deleteKey(youtube);
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe('обновление', () => {
@@ -142,6 +144,176 @@ describe('обновление', () => {
     const everything = JSON.stringify(await Promise.all(store.db.tables.map((table) => table.toArray())));
     expect(everything).toContain('sputnik-lab');
     expect(everything).not.toContain(key);
+  });
+});
+
+/** Ответ, который тест отпускает сам. `asked` сработает, когда запрос уже ушёл. */
+function held() {
+  let release: (reply: DemoReply) => void = () => undefined;
+  let reached: () => void = () => undefined;
+  const reply = new Promise<DemoReply>((resolve) => (release = resolve));
+  const asked = new Promise<void>((resolve) => (reached = resolve));
+  return { asked, release, wait: () => (reached(), reply) };
+}
+const reply = (url: string) => Object.entries(demoApi()).find(([part]) => url.includes(part))?.[1] ?? { status: 404, body: {} };
+
+describe('смена ключа посреди запроса', () => {
+  it.each([
+    [github, repo, 'authorization'],
+    [youtube, channel, 'x-goog-api-key'],
+  ])('удалённый ключ больше не уходит: $id', async (adapter, source, header) => {
+    const gate = held();
+    let isFirst = true;
+    const { asked } = fakeFetch((url) => (isFirst ? ((isFirst = false), gate.wait()) : reply(url)));
+    await saveKey(adapter, key);
+    await createProject({ title: 'Антенна', sources: [source] });
+    const running = refresh('auto');
+    await gate.asked;
+    await deleteKey(adapter);
+    const before = asked.length;
+    gate.release(reply(asked[0]?.url ?? ''));
+    await running;
+    await refreshAfterKey(adapter);
+    expect(asked.slice(before).filter(({ headers }) => header in headers)).toEqual([]);
+  });
+
+  it.each([
+    ['отказ', github, repo, githubBadKey],
+    ['лимит', github, repo, githubLimit(Date.now() + 3_000_000)],
+    ['отказ', youtube, channel, youtubeBadKey],
+    ['квота', youtube, channel, youtubeQuota],
+  ])('поздний %s старому ключу не достаётся новому, %#', async (_name, adapter, source, late) => {
+    const gate = held();
+    const fresh = 'fresh-key-111111';
+    fakeFetch((url, headers) => (Object.values(headers).join().includes(fresh) ? reply(url) : gate.wait()));
+    await saveKey(adapter, key);
+    await createProject({ title: 'Антенна', sources: [source] });
+    const running = refresh('auto');
+    await gate.asked;
+    await saveKey(adapter, fresh);
+    // Сброс прошёл раньше, чем пришёл старый ответ: именно так ошибка возвращалась.
+    const renewed = refreshAfterKey(adapter);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    gate.release(late);
+    await Promise.all([running, renewed]);
+    const cache = await getSetting(cacheSetting);
+    expect(cache.sources[`${source.type}:${source.ref}`]).toMatchObject({ error: null, fetchedAt: expect.any(Number) as number });
+    expect(cache.pauses).toEqual({});
+  });
+
+  it('поздний ответ старому ключу не оставляет следа и без нового запроса', async () => {
+    const gate = held();
+    fakeFetch(() => gate.wait());
+    await saveKey(github, key);
+    await createProject({ title: 'Антенна', sources: [repo] });
+    const running = refresh('auto');
+    await gate.asked;
+    await deleteKey(github);
+    gate.release(githubLimit(Date.now() + 3_000_000));
+    await running;
+    expect(await getSetting(cacheSetting)).toEqual({ sources: {}, pauses: {} });
+  });
+});
+
+describe('удаление посреди обновления', () => {
+  const other = { type: 'github', ref: 'sputnik-lab/tracker' };
+
+  it.each([
+    ['источники убрали', (id: string) => repos.projects.update(id, { sources: [] })],
+    ['проект удалили', (id: string) => removeProject(id)],
+  ])('%s: следующий в очереди не спрашивается, начатый не остаётся в кеше', async (_name, remove) => {
+    const gate = held();
+    const { asked } = fakeFetch((url) => (url.endsWith('/antenna') ? gate.wait() : reply(url)));
+    const project = await createProject({ title: 'а', sources: [repo, other] });
+    const running = refresh('auto');
+    await gate.asked;
+    await remove(project.id);
+    gate.release(githubRepo());
+    await running;
+    expect(asked.filter(({ url }) => url.includes('tracker'))).toEqual([]);
+    expect(await states()).toEqual({});
+    expect(await repos.metricSnapshots.list()).toEqual([]);
+  });
+
+  it('проект, возвращённый после ответа, получает цифры дня без нового запроса', async () => {
+    const gate = held();
+    const { asked } = fakeFetch((url) => (url.endsWith('/antenna') ? gate.wait() : reply(url)));
+    const project = await createProject({ title: 'а', sources: [repo] });
+    await createProject({ title: 'б', sources: [repo] });
+    const running = refresh('auto');
+    await gate.asked;
+    const undo = await removeProject(project.id);
+    gate.release(githubRepo());
+    await running;
+    await undo();
+    const before = asked.length;
+    await refresh('auto');
+    expect(asked).toHaveLength(before);
+    expect(await repos.metricSnapshots.list({ where: { field: 'projectId', equals: project.id } })).toHaveLength(3);
+  });
+});
+
+describe('расписание', () => {
+  it('само обновляет каждый час, а не через раз', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    // Ответ приходит через две секунды после запроса: раньше из-за этого часовое срабатывание пропускалось.
+    const { asked } = fakeFetch((url) => (vi.setSystemTime(Date.now() + 2000), reply(url)));
+    await createProject({ title: 'Антенна', sources: [repo] });
+    await start();
+    expect(asked).toHaveLength(3);
+    vi.advanceTimersByTime(65 * 60_000 + 10_000);
+    await vi.waitFor(() => expect(asked).toHaveLength(6));
+    vi.advanceTimersByTime(30 * 60_000);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(asked).toHaveLength(6);
+  });
+
+  it('сеть вернулась или приложение снова открыли: обновляется без открытого раздела', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    const net = fakeFetch(null);
+    await createProject({ title: 'Антенна', sources: [repo] });
+    await start();
+    expect((await states())['github:sputnik-lab/antenna']?.error?.kind).toBe('offline');
+    net.answer(demoApi());
+    window.dispatchEvent(new Event('online'));
+    await vi.waitFor(async () => expect((await states())['github:sputnik-lab/antenna']?.error).toBeNull());
+    const before = net.asked.length;
+    // Таймеры во сне не идут, часы идут.
+    vi.setSystemTime(Date.now() + 3 * 3_600_000);
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.waitFor(() => expect(net.asked).toHaveLength(before + 3));
+  });
+
+  it('без ключа лимита на всех не хватает, но очередь доходит до каждого', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    let [left, reset] = [60, 0];
+    fakeFetch((url) => {
+      if (Date.now() >= reset) [left, reset] = [60, Date.now() + 3_600_000];
+      if (left === 0) return githubLimit(reset);
+      left--;
+      const answer = url.includes('/releases') || url.includes('/commits') ? reply(url) : githubRepo();
+      return { ...answer, headers: { 'x-ratelimit-remaining': String(left), 'x-ratelimit-reset': String(Math.ceil(reset / 1000)) } };
+    });
+    const sources = Array.from({ length: 25 }, (_, index) => ({ type: 'github', ref: `sputnik-lab/repo-${index}` }));
+    await createProject({ title: 'Много', sources });
+    const started = Date.now();
+    for (let hour = 0; hour < 5; hour++) {
+      vi.setSystemTime(started + hour * 65 * 60_000);
+      await refresh('auto');
+      if (hour === 1) expect(Object.values(await states()).filter(({ fetchedAt }) => fetchedAt === null)).toEqual([]);
+    }
+    const oldest = Math.min(...Object.values(await states()).map(({ fetchedAt }) => fetchedAt ?? 0));
+    expect(Date.now() - oldest).toBeLessThan(3 * 3_600_000);
+  });
+
+  it('второй проект со свежим источником получает цифры дня сразу', async () => {
+    const { asked } = fakeFetch(demoApi());
+    await createProject({ title: 'а', sources: [repo] });
+    await refresh('auto');
+    const second = await createProject({ title: 'б', sources: [repo] });
+    await refresh('auto');
+    expect(asked).toHaveLength(3);
+    expect(await repos.metricSnapshots.list({ where: { field: 'projectId', equals: second.id } })).toHaveLength(3);
   });
 });
 

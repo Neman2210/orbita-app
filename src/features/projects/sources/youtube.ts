@@ -88,7 +88,8 @@ function parse(input: string): string | null {
   const path = text.replace(/^(?:https?:\/\/)?(?:www\.|m\.)?youtube\.com\//i, '').split(/[?#]/)[0] ?? '';
   const isLink = path !== text;
   const [first = '', second = ''] = path.split('/');
-  if (handle.test(first)) return first.toLowerCase();
+  // `@scope/pkg` это пакет npm, а не канал.
+  if (handle.test(first) && (isLink || !second)) return first.toLowerCase();
   if (channelId.test(first)) return first;
   if (isLink && first === 'channel' && channelId.test(second)) return second;
   if (isLink && first === 'user' && /^[\w-]{1,60}$/.test(second)) return `user/${second.toLowerCase()}`;
@@ -115,10 +116,10 @@ export const youtube: Adapter = {
   ],
   parse,
   pageUrl: (ref) => (channelId.test(ref) ? `${site}/channel/${ref}` : `${site}/${ref}`),
-  async load(ref, key) {
+  async load(ref, key, signal) {
     if (!key) return failure('nokey');
     const ask = (method: string, query: Record<string, string>) =>
-      getJson(`${api}/${method}?${new URLSearchParams(query).toString()}`, { 'x-goog-api-key': key });
+      getJson(`${api}/${method}?${new URLSearchParams(query).toString()}`, { 'x-goog-api-key': key }, signal, 'error');
 
     const [name, value] = selector(ref);
     const reply = await ask('channels', { part: 'snippet,statistics,contentDetails', [name]: value });
