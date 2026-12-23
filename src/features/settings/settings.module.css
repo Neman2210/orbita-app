@@ -44,7 +44,7 @@
   height: 62px;
   border-radius: var(--r-sm);
   background:
-    radial-gradient(circle at 50% 152%, var(--from) 0 56%, transparent 57%),
+    radial-gradient(circle at 50% calc(100% + 28px), var(--from) 61px, transparent 62px),
     radial-gradient(circle at 50% 120%, var(--to), transparent 78%),
     var(--base);
 }

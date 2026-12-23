@@ -41,8 +41,8 @@ export function themeColors(base: Oklch) {
 
     glow: color(0.5, c * 0.85, 0.5),
     'glow-soft': color(0.42, c * 0.7, 0.34),
-    /** Кромка планеты: только фон, текста на ней нет. */
-    'glow-edge': color(clamp(l, 0.66, 0.86), c * 0.8, 0.5),
+    /** Кромка планеты. Карточки с текстом проходят над ней, поэтому яркость ограничена. */
+    'glow-edge': color(clamp(l, 0.62, 0.72), c * 0.9, 0.37),
 
     'card-top': color(0.31, c * 0.3, 0.58),
     'card-bottom': color(0.19, c * 0.18, 0.62),

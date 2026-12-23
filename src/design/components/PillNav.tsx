@@ -28,10 +28,15 @@ export function PillNav({ label, items, className }: { label: string; items: rea
       target.style.transform = `translateX(${active.offsetLeft}px)`;
     };
     place();
+    // Первая расстановка мгновенная, дальше метка переезжает.
+    const frame = requestAnimationFrame(() => target.classList.add(styles.moving ?? ''));
     // Ширина меняется, когда догрузился шрифт.
     const observer = new ResizeObserver(place);
     observer.observe(nav);
-    return () => observer.disconnect();
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
   }, [pathname]);
 
   return (

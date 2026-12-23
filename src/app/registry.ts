@@ -50,3 +50,8 @@ export function runStartHooks(): void {
       .catch((error: unknown) => console.error('Ошибка запуска раздела', error));
   }
 }
+
+/** Подгружает страницы, пока владелец смотрит на первую: переходы становятся мгновенными. */
+export function warmPages(): void {
+  for (const { page } of features) void page().catch(() => undefined);
+}

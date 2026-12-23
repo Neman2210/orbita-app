@@ -13,6 +13,7 @@ export function MobileNav() {
 
   return (
     <>
+      <div className={styles.fade} aria-hidden />
       <nav aria-label="Разделы" className={styles.nav}>
         {mobileMain.map(({ id, path, title, icon: Icon }) => (
           <NavLink key={id} to={path} className={styles.item}>

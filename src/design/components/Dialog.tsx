@@ -1,5 +1,5 @@
 import { X } from 'lucide-react';
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { cx } from '@/lib/cx';
 import { IconButton } from './Button';
 import styles from './Dialog.module.css';
@@ -18,18 +18,22 @@ export interface DialogProps {
  * Окно на нативном <dialog>: фокус остаётся внутри, Escape закрывает.
  * На телефоне превращается в лист снизу. Содержимое монтируется только пока окно открыто.
  */
-export function Dialog({ open, onClose, title, footer, children, className }: DialogProps) {
+export function Dialog({ open, ...props }: DialogProps) {
+  return open ? <OpenDialog {...props} /> : null;
+}
+
+function OpenDialog({ onClose, title, footer, children, className }: Omit<DialogProps, 'open'>) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
 
-  useEffect(() => {
+  // Layout-эффект закрывает окно, пока оно ещё в документе: тогда браузер возвращает фокус на кнопку.
+  useLayoutEffect(() => {
     const dialog = ref.current;
-    if (!dialog || !open) return;
+    if (!dialog) return;
     if (!dialog.open) dialog.showModal();
     return () => dialog.close();
-  }, [open]);
+  }, []);
 
-  if (!open) return null;
   return (
     // Клик по подложке: удобство для мыши, с клавиатуры окно закрывают Escape и кнопка.
     <dialog

@@ -20,6 +20,9 @@
   border-radius: var(--r-pill);
   background: linear-gradient(180deg, var(--light), var(--light-2) 140%);
   box-shadow: 0 0 24px -4px var(--accent-glow);
+}
+
+.moving {
   transition:
     transform var(--normal) var(--ease),
     width var(--normal) var(--ease);

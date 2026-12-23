@@ -8,6 +8,7 @@ function backgrounds(base: Oklch) {
   const bg = toRgb(colors.bg);
   const glow = compositeRgb(colors['glow-soft'], compositeRgb(colors.glow, bg));
   const card = (token: ThemeToken) => compositeRgb(colors[token], glow);
+  const rim = compositeRgb(colors['card-top'], compositeRgb(colors['glow-edge'], glow));
   return {
     'фон': bg,
     'свечение': glow,
@@ -16,6 +17,7 @@ function backgrounds(base: Oklch) {
     'тонированная': card('tinted-bottom'),
     'яркая, верх': card('vivid-top'),
     'яркая, низ': card('vivid-bottom'),
+    'карточка над кромкой планеты': rim,
     'строка под курсором': compositeRgb(colors.hover, card('card-top')),
     'поле': compositeRgb(colors.field, card('card-top')),
     'окно': compositeRgb(colors['glass-raised'], glow),

@@ -30,7 +30,8 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     caches
       .open(cacheName)
-      .then((cache) => cache.match(key))
+      // Запрос модуля несёт заголовок Origin, а сервер может ответить `Vary: Origin`: файл один и тот же.
+      .then((cache) => cache.match(key, { ignoreVary: true }))
       .then((cached) => cached ?? fetch(request)),
   );
 });
