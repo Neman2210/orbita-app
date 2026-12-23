@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createDatabase } from './db';
 import { deriveId, habitLogId, newId, taskOccurrenceId } from './ids';
-import { compareVersions, RecordDeletedError, RecordNotFoundError } from './repository';
+import { compareVersions, RecordDeletedError, RecordNotFoundError, RecordOutdatedError } from './repository';
 import type { InputOf, Note } from './schema';
 import { createSettings, defineSetting } from './settings';
 import { createDataStore, type DataStore } from './store';
@@ -180,9 +180,23 @@ describe('outbox', () => {
     expect(await store.outbox.outgoing()).toHaveLength(6);
     const key = first[0]?.row.key ?? '';
     await store.outbox.fail(key, 'снова');
-    expect(await store.db.outbox.get(key)).toMatchObject({ attempts: 2, nextAttemptAt: clock + 10_000 });
+    clock += 9_999;
+    expect(await store.outbox.outgoing()).toHaveLength(5);
+    clock += 1;
+    expect(await store.outbox.outgoing()).toHaveLength(6);
+    await store.outbox.fail(key, 'снова');
     await store.outbox.retryNow();
     expect(await store.outbox.outgoing()).toHaveLength(6);
+  });
+
+  it('часы, переведённые назад, не задерживают ни новые строки, ни строки с ошибкой', async () => {
+    const store = open();
+    clock = 10_000_000;
+    const fresh = await store.repos.tasks.create({ title: 'новая' });
+    const failed = await store.repos.tasks.create({ title: 'с ошибкой' });
+    await store.outbox.fail(`tasks:${failed.id}`, 'отклонено');
+    clock = 5_000;
+    expect((await store.outbox.outgoing()).map(({ record }) => record.id).sort()).toEqual([fresh.id, failed.id].sort());
   });
 
   it('новая правка снимает паузу своей записи', async () => {
@@ -299,6 +313,35 @@ it('правка поверх нашей отправленной версии �
   expect(await a.repos.notes.get(note.id)).not.toHaveProperty('base');
 });
 
+it('после потерянного ответа отправка раньше приёма не создаёт лишнюю копию', async () => {
+  const history = new Set<string>();
+  let current: (Note & { base?: unknown }) | undefined;
+  /** Договор с сервером: уже виденную версию подтверждает ещё раз, хотя сейчас хранит новее. */
+  const push = async (store: DataStore, answerArrives = true) => {
+    for (const { row, record } of await store.outbox.outgoing()) {
+      history.add(`${record.updatedAt}:${record.deviceId}`);
+      if (!current || compareVersions(record, current) > 0) current = record as unknown as Note;
+      if (answerArrives) await store.outbox.ack(row.key, record);
+    }
+  };
+  const pull = (store: DataStore) => store.applyRemote('notes', current ? [current] : []);
+
+  const [a, b] = [open(), open()];
+  const note = await a.repos.notes.create({ title: 'А', content: doc('1') });
+  await push(a, false);
+  await pull(b);
+  for (const text of ['1 2', '1 2 3']) {
+    clock += 1_000;
+    await b.repos.notes.update(note.id, { content: doc(text) });
+    // Две отправки: у последней `base` уже не наша версия.
+    await push(b);
+  }
+  await push(a);
+  expect((await pull(a)).conflicts).toEqual([]);
+  expect(await a.repos.notes.list()).toMatchObject([{ content: doc('1 2 3') }]);
+  expect(history.size).toBe(3);
+});
+
 it('отметки повторов, сделанные без сети на двух устройствах, сходятся на обоих', async () => {
   const [a, b] = [open(), open()];
   const gym = await a.repos.tasks.create({ title: 'Зал', date: '2026-12-21', recurrence: { freq: 'daily' } });
@@ -371,6 +414,49 @@ describe('данные от версии новее', () => {
     await store.applyRemote('notes', [{ ...good, id, updatedAt: 2_500 }]);
     expect(await store.db.quarantine.count()).toBe(1);
     await store.applyRemote('notes', [{ ...good, id, updatedAt: 4_000 }]);
+    expect(await store.db.quarantine.count()).toBe(0);
+  });
+
+  /** Запись, которую эта версия приложения не понимает, новее местной. */
+  async function outdated(edit?: InputOf<'notes'>) {
+    const [a, b] = [open(), open()];
+    const note = await a.repos.notes.create({ title: 'Общая', content: doc('0') });
+    await b.repos.notes.applyRemote([note]);
+    clock = 2_000;
+    if (edit) await b.repos.notes.update(note.id, edit);
+    clock = 3_000;
+    const strange = { ...note, updatedAt: 2_500, title: 'Из новой версии', color: 'ultraviolet' };
+    await b.applyRemote('notes', [strange]);
+    return { b, note, strange };
+  }
+
+  it('правка старой версии не побеждает молча запись из карантина', async () => {
+    const { b, note } = await outdated();
+    await expect(b.repos.notes.update(note.id, { title: 'Поверх' })).rejects.toBeInstanceOf(RecordOutdatedError);
+    await expect(b.repos.notes.softDelete(note.id)).rejects.toBeInstanceOf(RecordOutdatedError);
+    await expect(b.repos.notes.upsert(note.id, { title: 'Поверх' })).rejects.toBeInstanceOf(RecordOutdatedError);
+    expect((await b.repos.notes.get(note.id))?.title).toBe('Общая');
+    expect(await b.outbox.count()).toBe(0);
+  });
+
+  it('правка, сделанная до прихода такой записи, ждёт обновления, и обе версии сохраняются', async () => {
+    const { b, note, strange } = await outdated({ content: doc('моё') });
+    expect(await b.outbox.outgoing()).toEqual([]);
+    expect(await b.outbox.count()).toBe(1);
+
+    await b.db.quarantine.update(`notes:${note.id}`, { raw: { ...strange, color: 'violet' } });
+    await b.retryQuarantine();
+    const notes = await b.repos.notes.list();
+    expect(notes.map(({ title }) => title).sort()).toEqual(['Из новой версии', 'Общая (копия из-за конфликта)']);
+    expect(await b.outbox.outgoing()).toHaveLength(1);
+  });
+
+  it('старая непонятная версия не мешает работать с новой', async () => {
+    const store = open();
+    const note = await store.repos.notes.create({ title: 'А' });
+    await store.applyRemote('notes', [{ ...note, updatedAt: 500, color: 'ultraviolet' }]);
+    clock = 2_000;
+    expect(await store.repos.notes.update(note.id, { title: 'Б' })).toMatchObject({ title: 'Б' });
     expect(await store.db.quarantine.count()).toBe(0);
   });
 

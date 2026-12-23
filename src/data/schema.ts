@@ -296,8 +296,8 @@ export interface OutboxRow extends Version {
   base: Version | null;
   queuedAt: number;
   attempts: number;
-  /** Раньше этого времени не отправлять: после ошибки пауза растёт. */
-  nextAttemptAt: number;
+  /** Когда сервер отклонил запись в последний раз. `null`: ошибок не было. */
+  failedAt: number | null;
   lastError: string | null;
 }
 

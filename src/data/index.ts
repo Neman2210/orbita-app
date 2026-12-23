@@ -17,7 +17,7 @@ export type { ExternalEventQuery } from './externalEvents';
 export { contestMarkId, deriveId, habitLogId, metricSnapshotId, newId, taskOccurrenceId } from './ids';
 export { useLive } from './live';
 export { byOrder, orderBetween } from './order';
-export { RecordDeletedError, RecordNotFoundError, type ListQuery } from './repository';
+export { RecordDeletedError, RecordNotFoundError, RecordOutdatedError, type ListQuery } from './repository';
 export * from './schema';
 export { defineSetting, type SettingDefinition } from './settings';
 export { z } from './zod';
