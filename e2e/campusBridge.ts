@@ -52,7 +52,7 @@ export async function useFakeCampus(page: Page): Promise<FakeCampus> {
         listInstalled: () => Promise.resolve([]),
         bindInstalled: () => Promise.reject(new Error('В тесте нет')),
         getCloseToTray: () => Promise.resolve(null),
-        setCloseToTray: ok,
+        setCloseToTray: nothing,
         pickProgram: () => Promise.resolve(null),
         listPrograms: () => Promise.resolve([]),
         forgetProgram: nothing,
