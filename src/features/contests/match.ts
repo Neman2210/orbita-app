@@ -59,12 +59,17 @@ export function isDirect(event: Marked, mark: ContestMark): boolean {
   return ownSigns(mark).some((sign) => known.has(sign));
 }
 
-const dateOf = ({ deadline, start }: { deadline: IsoDate | null; start: IsoDate | null }) => deadline ?? start;
+/** Срок сравнивается со сроком, начало с началом: от срока подачи до начала бывает больше полугода. */
+function sameDates(event: Marked, mark: ContestMark): [IsoDate | null, IsoDate | null] {
+  if (event.deadline && mark.deadline) return [event.deadline, mark.deadline];
+  if (event.start && mark.start) return [event.start, mark.start];
+  return [event.deadline ?? event.start, mark.deadline ?? mark.start];
+}
 const nextEdition = 180 * 86_400_000;
 
 /** Ежегодное событие вернулось с тем же названием: прошлогодняя отметка к нему не относится. */
 export function isNextEdition(event: Marked, mark: ContestMark): boolean {
-  const [now, then] = [dateOf(event), dateOf(mark)];
+  const [now, then] = sameDates(event, mark);
   return now !== null && then !== null && parseIsoDate(now).getTime() - parseIsoDate(then).getTime() > nextEdition;
 }
 

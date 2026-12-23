@@ -144,6 +144,13 @@ describe('даты и заметки отметки', () => {
     expect(toContests(list({ ...base, deadline: null }), await marksNow(), today)).toMatchObject([{ due: base.deadline, dueWord: 'подать до' }]);
   });
 
+  it('срок подачи пропал, а начало далеко: это то же событие, а не следующий выпуск', async () => {
+    const far = { ...base, deadline: addDays(today, 5), start: addDays(today, 200) };
+    await setStatus(first(list(far)), [], 'saved');
+    const contests = toContests(list({ ...far, deadline: null }), await marksNow(), today);
+    expect(contests.map(({ gone, mark: own }) => [gone, own?.status])).toEqual([[false, 'saved']]);
+  });
+
   it('событие без срока подачи исчезло: дата начала остаётся', async () => {
     const start = addDays(today, 8);
     await setStatus(first(list({ ...base, deadline: null, start })), [], 'saved');
