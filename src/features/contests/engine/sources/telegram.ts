@@ -7,7 +7,7 @@ import { unescapeAttribute } from '../entities';
 import { makeEvent, type ContestEvent, type Geo } from '../event';
 import { pattern } from '../pattern';
 import { eachPage, isEvent, pageCount, type ParseContext, type Source } from '../source';
-import { between, head, inside, textOf } from '../text';
+import { between, head, inside, textOf, trimChars } from '../text';
 
 const upper = 'А-ЯЁA-Z';
 /** Шапка поста «▞ ХАКАТОН · ОНЛАЙН»: сначала тип, потом место. */
@@ -79,7 +79,7 @@ function parsePost(block: string, channel: string, { config, today }: ParseConte
     deadline,
     start,
     end,
-    prize: /\d|подар/iu.test(prize) ? prize.replace(/^[ —–-]+|[ —–-]+$/g, '') : '',
+    prize: /\d|подар/iu.test(prize) ? trimChars(prize, ' —–-') : '',
     type: classify(head(body, 200)),
   });
   // После пометки о возрасте, как в исходном скрипте.

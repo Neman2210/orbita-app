@@ -2,6 +2,7 @@ import { addDays, type IsoDate } from '@/lib/date';
 import type { ContestConfig } from './config';
 import type { ContestEvent, Geo } from './event';
 import { escapePattern, pattern } from './pattern';
+import { trimChars } from './text';
 
 /** 1 онлайн, 2 Казахстан, 3 масштабное за рубежом, 4 условия не ясны, 5 остальное за рубежом. */
 export type Priority = 1 | 2 | 3 | 4 | 5;
@@ -91,7 +92,7 @@ export function merge(events: readonly ContestEvent[]): MergedEvent[] {
 
   for (const event of events) {
     const key = dedupKey(event.title);
-    const url = (event.url.split('#', 1)[0] ?? '').replace(/\/+$/, '').toLowerCase();
+    const url = trimChars(event.url.split('#', 1)[0] ?? '', '/').toLowerCase();
     // У всех раундов Codeforces один адрес.
     const known = byKey.get(key) ?? (url.includes('codeforces.com') ? undefined : byUrl.get(url)) ?? sameWords(event);
     if (!known) {
@@ -129,7 +130,7 @@ export function prizeUsd(text: string): number {
   const rate = rates.find(([unit]) => lower.includes(unit))?.[1];
   const number = /\d[\d\s.,]*/.exec(text)?.[0];
   if (!rate || !number) return 0;
-  const whole = number.replace(/[ .,]+$/, '').replace(/[.,]\d{1,2}$/, '');
+  const whole = trimChars(number, ' .,').replace(/[.,]\d{1,2}$/, '');
   return Number(whole.replace(/\D/g, '')) * rate;
 }
 

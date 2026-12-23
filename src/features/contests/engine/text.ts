@@ -84,6 +84,15 @@ export function inside(text: string, mark: string, close: string): string | null
   return end < 0 ? null : text.slice(open + 1, end);
 }
 
+/** Убирает знаки `chars` с обоих концов. Шаблон `[…]+$` на длинной строке из таких знаков квадратичен. */
+export function trimChars(text: string, chars: string): string {
+  let from = 0;
+  let to = text.length;
+  while (from < to && chars.includes(text.charAt(from))) from++;
+  while (to > from && chars.includes(text.charAt(to - 1))) to--;
+  return text.slice(from, to);
+}
+
 /** Первые `count` символов. Эмодзи считается одним и не режется пополам. */
 export function head(text: string, count: number): string {
   if (text.length <= count) return text;

@@ -1,9 +1,10 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
+import { merge, prizeUsd } from './assemble';
 import * as words from './classify';
 import { defaultConfig } from './config';
 import { findDates, findDeadline } from './dates';
-import { makeEvent } from './event';
+import { makeEvent, type ContestEvent } from './event';
 import { sourceNames, sources, type SourceName } from './sources';
 import type { ParseContext } from './source';
 import { parseDrivenData } from './sources/drivendata';
@@ -24,8 +25,11 @@ const hostile = [
   ...['a', 'я', ' ', '\n', '\r', '\u2003', '1', '1 ', '1 января', '1 may ', 'jan ', '- ', '/ · ', ' · ', 'А · '],
   ...['срок', 'submi', 'заяв', 'январ', 'граждан', 'набор ', 'hack', '18', 'от 18 ', 'получили ', 'deadline ', 'до '],
   ...['<', '<a ', '<a href="', '<script', '<svg ', '<!--', '<br ', '</', '&', '&#', '&amp', '"', "'", String.raw`\'`],
+  ...['-', '—', '/', '.', ',', '5 ,', '0'],
   ...['📅', '📍 ', 'href="https://', 'hackathon_kz', '\ud83d'],
 ].map(fill);
+
+const sample = { ...makeEvent({ source: 'x', title: 'Хакатон', url: 'https://a.example' }) } as ContestEvent;
 
 const parsers: Record<string, (text: string) => unknown> = {
   текст: (text) => [textOf(text), oneLine(text, 280), plain(text)],
@@ -38,6 +42,17 @@ const parsers: Record<string, (text: string) => unknown> = {
       'c',
       context,
     ),
+  'приз telegram': (text) =>
+    parseTelegram(
+      `tgme_widget_message_wrap data-post="c/1" js-message_text">Хакатон, регистрация до 5 января\n` +
+        `Призовой фонд: 5 ${text}x</div><time datetime="2026-12-20"`,
+      'c',
+      context,
+    ),
+  'приз и адрес': (text) => [
+    prizeUsd(`$5${text}x`),
+    merge([{ ...sample, url: `https://a.example/${text}x` }]),
+  ],
   stavleak: (text) => parseStavleak(`${text}<a href="https://a.example">data-card-title="true">${text}`, 'kz', context),
   olymphack: (text) =>
     parseOlymphack(`olympiads: [\n  { slug: 'x', title: '${text}', stages: [{ name: 'a' ${text}\n  schools: [`, context),
