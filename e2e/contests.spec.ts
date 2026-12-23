@@ -378,7 +378,8 @@ test('включённый впервые источник предлагают 
   await openApp(page, '/settings');
   await page.getByText('Источники', { exact: true }).click();
   const toggle = page.getByRole('switch', { name: 'Codeforces' });
-  for (const name of (await page.locator('main details label').allTextContents()).filter((title) => title !== 'Hack Club')) {
+  await expect(toggle).toBeVisible();
+  for (const name of (await page.locator('main details label:has([role="switch"])').allTextContents()).filter((title) => title !== 'Hack Club')) {
     await page.locator('main details').getByText(name, { exact: true }).click();
     await expect(page.getByRole('switch', { name })).not.toBeChecked();
   }
