@@ -36,6 +36,10 @@ const test = base.extend<object, { probe: string }>({
 // Невидимое окно рисует около кадра в секунду, поэтому каждое нажатие занимает до двух секунд.
 test.describe.configure({ timeout: 240_000 });
 
+// Приложение выходит за десятки миллисекунд, но процесс ещё ждёт, пока отключится отладчик Playwright:
+// на занятом компьютере бывало больше 12 секунд.
+const exitTimeout = 60_000;
+
 const runs = (program: string) =>
   existsSync(`${program}.log`) ? readFileSync(`${program}.log`, 'utf8').trim().split('\n') : [];
 
@@ -312,7 +316,7 @@ test('«Оставаться в трее» меняется в настройк�
   await expect.poll(() => second.view.evaluate(() => window.orbita?.desktop.getCloseToTray())).toBe(false);
   const child = second.app.process();
   await second.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.close()).catch(() => undefined);
-  await expect.poll(() => child.exitCode).toBe(0);
+  await expect.poll(() => child.exitCode, { timeout: exitTimeout }).toBe(0);
 });
 
 test('крестик прячет в трей, второй экземпляр возвращает, выход настоящий и сохраняет набранное', async ({ userData }) => {
@@ -352,7 +356,7 @@ test('крестик прячет в трей, второй экземпляр �
   );
   const child = app.process();
   await app.evaluate(({ app: main }) => main.quit()).catch(() => undefined);
-  await expect.poll(() => child.exitCode).toBe(0);
+  await expect.poll(() => child.exitCode, { timeout: exitTimeout }).toBe(0);
 
   const again = await open(userData);
   const saved = await again.view.evaluate(
