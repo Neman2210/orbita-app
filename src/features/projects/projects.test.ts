@@ -256,16 +256,25 @@ describe('удаление посреди обновления', () => {
 describe('расписание', () => {
   it('само обновляет каждый час, а не через раз', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
-    // Ответ приходит через две секунды после запроса: раньше из-за этого часовое срабатывание пропускалось.
-    const { asked } = fakeFetch((url) => (vi.setSystemTime(Date.now() + 2000), reply(url)));
+    // Ответ приходит через две секунды после запроса: раньше из-за этого каждое второе срабатывание пропадало.
+    const rounds: number[] = [];
+    fakeFetch((url) => {
+      if (url.endsWith('/antenna')) rounds.push(Date.now());
+      vi.advanceTimersByTime(2000);
+      return reply(url);
+    });
     await createProject({ title: 'Антенна', sources: [repo] });
+    const started = Date.now();
     await start();
-    expect(asked).toHaveLength(3);
-    vi.advanceTimersByTime(65 * 60_000 + 10_000);
-    await vi.waitFor(() => expect(asked).toHaveLength(6));
-    vi.advanceTimersByTime(30 * 60_000);
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(asked).toHaveLength(6);
+    // Часы переводятся ровно на следующее срабатывание, и оно успевает отработать в своё время.
+    while (Date.now() < started + 4 * 3_600_000) {
+      vi.advanceTimersToNextTimer();
+      await new Promise((resolve) => setTimeout(resolve, 15));
+    }
+    const minutes = rounds.slice(1).map((at, index) => Math.round((at - (rounds[index] ?? 0)) / 60_000));
+    expect(minutes.length).toBeGreaterThanOrEqual(3);
+    expect(Math.min(...minutes)).toBeGreaterThanOrEqual(60);
+    expect(Math.max(...minutes)).toBeLessThanOrEqual(65);
   });
 
   it('сеть вернулась или приложение снова открыли: обновляется без открытого раздела', async () => {
