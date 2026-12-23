@@ -1,7 +1,16 @@
 import type { LucideIcon } from 'lucide-react';
 import type { ComponentType } from 'react';
 
-export type FeatureId = 'today' | 'week' | 'goals' | 'notes' | 'campus' | 'projects' | 'launcher' | 'settings';
+export type FeatureId =
+  | 'today'
+  | 'week'
+  | 'goals'
+  | 'notes'
+  | 'campus'
+  | 'contests'
+  | 'projects'
+  | 'launcher'
+  | 'settings';
 
 /** Страницы и виджеты грузятся лениво: `() => import('./NotesPage')` с default-экспортом. */
 export type Lazy<P = object> = () => Promise<{ default: ComponentType<P> }>;

@@ -1,5 +1,5 @@
 import { expect, test as base, type Page } from '@playwright/test';
-import type { CampusEventInput } from '../src/data/schema.ts';
+import type { ExternalEventInput, ExternalSource } from '../src/data/schema.ts';
 
 export const sections = [
   { path: '/today', title: 'Сегодня' },
@@ -7,6 +7,7 @@ export const sections = [
   { path: '/goals', title: 'Цели' },
   { path: '/notes', title: 'Заметки' },
   { path: '/campus', title: 'Кампус' },
+  { path: '/contests', title: 'Конкурсы' },
   { path: '/projects', title: 'Проекты' },
   { path: '/launcher', title: 'Запуск' },
   { path: '/settings', title: 'Настройки' },
@@ -64,10 +65,14 @@ export async function reloadOffline(page: Page): Promise<void> {
 }
 
 /**
- * Кладёт события кампуса прямо в базу и перезагружает страницу. Приложение уже должно быть открыто.
- * Только выдуманные данные: `campusWeek()` из src/test/campusFixture.ts.
+ * Кладёт внешние события прямо в базу и перезагружает страницу. Приложение уже должно быть открыто.
+ * Только выдуманные данные: `campusWeek()` из src/test/externalFixture.ts.
  */
-export async function seedCampusEvents(page: Page, events: readonly CampusEventInput[]): Promise<void> {
+export async function seedExternalEvents(
+  page: Page,
+  events: readonly ExternalEventInput[],
+  source: ExternalSource = 'campus',
+): Promise<void> {
   const records = events.map((event) => ({
     courseId: null,
     startTime: null,
@@ -78,6 +83,8 @@ export async function seedCampusEvents(page: Page, events: readonly CampusEventI
     url: null,
     status: null,
     ...event,
+    id: `${source}:${event.externalId}`,
+    source,
     updatedAt: Date.now(),
   }));
   await page.evaluate(
@@ -86,8 +93,8 @@ export async function seedCampusEvents(page: Page, events: readonly CampusEventI
         const open = indexedDB.open('orbita');
         open.onerror = () => reject(new Error(open.error?.message));
         open.onsuccess = () => {
-          const transaction = open.result.transaction('campusEvents', 'readwrite');
-          rows.forEach((row) => transaction.objectStore('campusEvents').put(row));
+          const transaction = open.result.transaction('externalEvents', 'readwrite');
+          rows.forEach((row) => transaction.objectStore('externalEvents').put(row));
           transaction.oncomplete = () => {
             open.result.close();
             resolve();

@@ -1,7 +1,7 @@
 import { addDays, startOfWeek } from '../lib/date.ts';
-import type { CampusEventInput } from '../data/schema.ts';
+import type { ExternalEventInput } from '../data/schema.ts';
 
-/** Предметы, преподаватели и аудитории выдуманы. Настоящие данные кампуса в тесты не класть. */
+/** Предметы, преподаватели и аудитории выдуманы. Настоящие данные в тесты не класть. */
 const lessons = [
   { day: 0, start: '09:00', end: '09:50', kind: 'lecture', course: 0 },
   { day: 0, start: '10:00', end: '10:50', kind: 'practice', course: 0 },
@@ -19,13 +19,13 @@ const courses = [
 ] as const;
 
 /** Неделя занятий, два дедлайна и экзамен. `date`: любой день нужной недели. */
-export function campusWeek(date: string): CampusEventInput[] {
+export function campusWeek(date: string): ExternalEventInput[] {
   const monday = startOfWeek(date);
   return [
-    ...lessons.map(({ day, start, end, kind, course }): CampusEventInput => {
+    ...lessons.map(({ day, start, end, kind, course }): ExternalEventInput => {
       const { id, title, teacher, room } = courses[course];
       return {
-        id: `lesson:${id}:${day}:${start}`,
+        externalId: `lesson:${id}:${day}:${start}`,
         kind,
         title,
         courseId: id,
@@ -39,16 +39,22 @@ export function campusWeek(date: string): CampusEventInput[] {
       };
     }),
     {
-      id: 'deadline:1',
+      externalId: 'deadline:1',
       kind: 'deadline',
       title: 'Эссе о спутниках Юпитера',
       courseId: 'course-1',
       date: addDays(monday, 4),
       startTime: '23:59',
     },
-    { id: 'deadline:2', kind: 'deadline', title: 'Карта созвездий', courseId: 'course-3', date: addDays(monday, 6) },
     {
-      id: 'exam:1',
+      externalId: 'deadline:2',
+      kind: 'deadline',
+      title: 'Карта созвездий',
+      courseId: 'course-3',
+      date: addDays(monday, 6),
+    },
+    {
+      externalId: 'exam:1',
       kind: 'exam',
       title: 'Ғарыш тарихы',
       courseId: 'course-2',

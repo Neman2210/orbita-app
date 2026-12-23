@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { toIsoDate } from '../src/lib/date.ts';
-import { campusWeek } from '../src/test/campusFixture.ts';
-import { expect, expectNoSideScroll, goTo, isPhone, openApp, reloadOffline, seedCampusEvents, test } from './helpers.ts';
+import { campusWeek } from '../src/test/externalFixture.ts';
+import { expect, expectNoSideScroll, goTo, isPhone, openApp, reloadOffline, seedExternalEvents, test } from './helpers.ts';
 
 const order = (page: Page) =>
   page.locator('main [data-widget]').evaluateAll((slots) => slots.map((slot) => slot.getAttribute('data-widget')));
@@ -180,7 +180,7 @@ test('из настроек открывается правка, после «Г
 test('каждый виджет в каждом размере помещается в свою карточку', async ({ page }) => {
   test.slow();
   await openApp(page);
-  await seedCampusEvents(page, campusWeek(toIsoDate(new Date())));
+  await seedExternalEvents(page, campusWeek(toIsoDate(new Date())));
   await expect(slot(page, 'today-date')).toBeVisible();
   await startEditing(page);
   const titles = ['Маленький', 'Средний', 'Большой', 'Огромный'];
@@ -241,7 +241,7 @@ test.describe('отдельный виджет', () => {
 
   test('заполняет окно любого размера', async ({ page }) => {
     await openApp(page);
-    await seedCampusEvents(page, campusWeek(toIsoDate(new Date())));
+    await seedExternalEvents(page, campusWeek(toIsoDate(new Date())));
     for (const id of ['today-date', 'campus-next', 'launcher-quick', 'today-top3']) {
       for (const [size, width, height] of [
         ['S', 220, 180],
@@ -294,7 +294,7 @@ test.describe('отдельный виджет', () => {
 test('виджет кампуса показывает ближайшее по порядку и только своим размером', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-12-22T19:00:00Z')); // 23 декабря, 00:00 в Алматы
   await openApp(page);
-  await seedCampusEvents(page, campusWeek('2026-12-23'));
+  await seedExternalEvents(page, campusWeek('2026-12-23'));
   await page.setViewportSize({ width: 400, height: 640 });
   await page.goto('/widget/campus-next?size=L');
   const rows = page.locator('main li');

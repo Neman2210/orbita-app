@@ -36,6 +36,9 @@ export const taskOccurrenceId = (taskId: string, date: string) => deriveId('task
 /** id отметки привычки за день. */
 export const habitLogId = (habitId: string, date: string) => deriveId('habitLogs', habitId, date);
 
+/** id отметки конкурса. */
+export const contestMarkId = (eventKey: string) => deriveId('contestMarks', eventKey);
+
 /** id снимка метрики за день. */
 export const metricSnapshotId = (
   snapshot: Readonly<Record<'projectId' | 'source' | 'ref' | 'metric' | 'date', string>>,

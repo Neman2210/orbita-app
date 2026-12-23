@@ -1,5 +1,5 @@
-import { createCampusCache } from './campusCache';
-import { createCampusEvents } from './campusEvents';
+import { createCache } from './cache';
+import { createExternalEvents } from './externalEvents';
 import { createSettings } from './settings';
 import { createDataStore } from './store';
 
@@ -7,11 +7,14 @@ import { createDataStore } from './store';
 export const store = createDataStore();
 export const { repos, atomically, retryQuarantine } = store;
 export const { getSetting, setSetting, updateSetting, useSetting } = createSettings(store);
-export const campusCache = createCampusCache(store.db);
-export const { campusEvents, useCampusEvents } = createCampusEvents(store.db);
+/** Ответы кампуса: `assignments`, `grades`, `announcements`, `notifications`. */
+export const campusCache = createCache(store.db.campusCache);
+/** Найденные конкурсы, даты первой находки, состояние источников. */
+export const contestCache = createCache(store.db.contestCache);
+export const { externalEvents, useExternalEvents } = createExternalEvents(store.db);
 
-export type { CampusEventQuery } from './campusEvents';
-export { deriveId, habitLogId, metricSnapshotId, newId, taskOccurrenceId } from './ids';
+export type { ExternalEventQuery } from './externalEvents';
+export { contestMarkId, deriveId, habitLogId, metricSnapshotId, newId, taskOccurrenceId } from './ids';
 export { useLive } from './live';
 export { byOrder, orderBetween } from './order';
 export { RecordDeletedError, RecordNotFoundError, type ListQuery } from './repository';

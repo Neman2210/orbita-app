@@ -4,15 +4,7 @@ import reactRefresh from 'eslint-plugin-react-refresh';
 import { defineConfig, globalIgnores } from 'eslint/config';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
-
-const noDexie = {
-  group: ['dexie', 'dexie-react-hooks', '@/data/*', '!@/data/index'],
-  message: 'Данные только через репозитории: импортируй из "@/data".',
-};
-const noPlatformInternals = {
-  group: ['electron', '@capacitor/*', '@/platform/*'],
-  message: 'Возможности платформы только через "@/platform".',
-};
+import orbita from './scripts/eslint-boundaries.js';
 
 export default defineConfig(
   globalIgnores([
@@ -47,29 +39,10 @@ export default defineConfig(
     extends: [reactHooks.configs.flat.recommended, reactRefresh.configs.vite],
   },
   {
-    files: ['src/features/**/*.{ts,tsx}', 'src/app/**/*.{ts,tsx}', 'src/design/**/*.{ts,tsx}'],
-    rules: { 'no-restricted-imports': ['error', { patterns: [noDexie, noPlatformInternals] }] },
-  },
-  {
-    // Раздел не лезет внутрь другого раздела: внутри своего пути относительные, к чужому только "@/features/<имя>".
-    files: ['src/features/**/*.{ts,tsx}'],
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          patterns: [
-            noDexie,
-            noPlatformInternals,
-            { group: ['@/features/*/*'], message: 'Импортируй раздел через его index.ts.' },
-            { group: ['../../*'], message: 'Выход из раздела только через алиас "@/".' },
-          ],
-        },
-      ],
-    },
-  },
-  {
-    files: ['**/*.test.{ts,tsx}', 'src/test/**'],
-    rules: { 'no-restricted-imports': 'off' },
+    files: ['src/{features,app,design}/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}'],
+    plugins: { orbita },
+    rules: { 'orbita/boundaries': 'error' },
   },
   {
     files: ['scripts/**/*.{js,mjs}', '*.js'],

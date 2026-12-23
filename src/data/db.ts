@@ -2,8 +2,8 @@ import Dexie, { type Table } from 'dexie';
 import {
   entities,
   syncedTables,
-  type CampusCacheRow,
-  type CampusEvent,
+  type CacheRow,
+  type ExternalEvent,
   type KeyValueRow,
   type OutboxRow,
   type QuarantineRow,
@@ -18,8 +18,9 @@ export type OrbitaDatabase = Dexie &
     outbox: Table<OutboxRow, string>;
     quarantine: Table<QuarantineRow, string>;
     syncState: Table<KeyValueRow, string>;
-    campusCache: Table<CampusCacheRow, string>;
-    campusEvents: Table<CampusEvent, string>;
+    campusCache: Table<CacheRow, string>;
+    contestCache: Table<CacheRow, string>;
+    externalEvents: Table<ExternalEvent, string>;
     deviceSettings: Table<KeyValueRow, string>;
   };
 
@@ -29,7 +30,8 @@ const localStores = {
   quarantine: 'key',
   syncState: 'key',
   campusCache: 'key',
-  campusEvents: 'id, date',
+  contestCache: 'key',
+  externalEvents: 'id, date, source',
   deviceSettings: 'key',
 };
 

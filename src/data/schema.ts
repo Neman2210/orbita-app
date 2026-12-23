@@ -185,36 +185,56 @@ const metricSnapshotFields = record({
 
 const settingFields = record({ key: z.string().min(1), value: json });
 
-export const campusEventKinds = ['lecture', 'practice', 'exam', 'deadline', 'other'] as const;
+export const externalSources = ['campus', 'contests'] as const;
+const externalSource = z.enum(externalSources);
+export type ExternalSource = z.output<typeof externalSource>;
+
+export const externalEventKinds = ['lecture', 'practice', 'exam', 'deadline', 'other'] as const;
 
 /**
- * Занятие, экзамен или дедлайн из кампуса. Только на этом устройстве: не синхронизируется и не попадает в копию.
- * Время: местное время Алматы, как на сайте, без пересчёта в часовой пояс устройства.
+ * Занятие, экзамен или срок из внешнего источника. Только на этом устройстве: не синхронизируется и
+ * не попадает в копию. Каждый источник пишет и удаляет только свои строки.
+ * Время местное, как у источника (Алматы), без пересчёта в часовой пояс устройства.
  */
-export const campusEventSchema = z.object({
-  /** Стабильный id. Уникален среди всех видов: `lesson:<id>:<дата>`, `deadline:<id>`. */
+export const externalEventSchema = z.object({
+  /** `<источник>:<externalId>`, ставится сам. */
   id: z.string().min(1),
-  kind: z.enum(campusEventKinds),
+  source: externalSource,
+  /** Стабильный id внутри источника, одинаковый при каждом обновлении. */
+  externalId: z.string().min(1),
+  kind: z.enum(externalEventKinds),
   title: z.string().min(1),
   courseId: z.string().nullable().default(null),
   date: isoDate,
-  /** `null`: время не указано. У дедлайна это время сдачи. */
+  /** `null`: время не указано. У срока это время сдачи. */
   startTime: timeOfDay.nullable().default(null),
   endTime: endTimeOfDay.nullable().default(null),
   room: z.string().nullable().default(null),
   teachers: z.array(z.string()).default([]),
   online: z.boolean().default(false),
   url: webUrl.nullable().default(null),
-  /** Состояние как в кампусе: `SUBMITTED`, `GRADED`, отмена занятия и т. п. */
+  /** Состояние словами источника: `SUBMITTED`, `applied`, отмена занятия и т. п. */
   status: z.string().nullable().default(null),
-  /** Когда данные получены с сайта. */
+  /** Когда данные получены. */
   updatedAt: timestamp,
 });
 
-export type CampusEvent = z.output<typeof campusEventSchema>;
-export type CampusEventKind = CampusEvent['kind'];
-/** То, что передают в `replaceRange`: `updatedAt` ставится сам. */
-export type CampusEventInput = Omit<z.input<typeof campusEventSchema>, 'updatedAt'>;
+export type ExternalEvent = z.output<typeof externalEventSchema>;
+export type ExternalEventKind = ExternalEvent['kind'];
+/** То, что передают в `replaceRange`: `id`, `source` и `updatedAt` ставятся сами. */
+export type ExternalEventInput = Omit<z.input<typeof externalEventSchema>, 'id' | 'source' | 'updatedAt'>;
+
+const contestMarkFields = record({
+  /** Ключ события из поиска, одинаковый на всех устройствах. */
+  eventKey: z.string().min(1),
+  status: z.enum(['saved', 'applied', 'hidden']),
+  note: z.string().default(''),
+  /** Копия на момент отметки: сохранённое видно на устройстве, где поиска не было. */
+  title: z.string().min(1),
+  url: webUrl,
+  deadline: isoDate.nullable().default(null),
+  source: z.string().default(''),
+});
 
 /** Синхронизируемые таблицы: поля раздела и индексы Dexie. Порядок важен: родители раньше детей. */
 export const entities = {
@@ -229,6 +249,7 @@ export const entities = {
   launcherSets: { fields: launcherSetFields, indexes: 'id, updatedAt' },
   projects: { fields: projectFields, indexes: 'id, updatedAt' },
   metricSnapshots: { fields: metricSnapshotFields, indexes: 'id, projectId, date, updatedAt' },
+  contestMarks: { fields: contestMarkFields, indexes: 'id, updatedAt' },
   settings: { fields: settingFields, indexes: 'id, &key, updatedAt' },
 } as const;
 
@@ -256,6 +277,7 @@ export type LauncherItem = RecordOf<'launcherItems'>;
 export type LauncherSet = RecordOf<'launcherSets'>;
 export type Project = RecordOf<'projects'>;
 export type MetricSnapshot = RecordOf<'metricSnapshots'>;
+export type ContestMark = RecordOf<'contestMarks'>;
 export type SettingRecord = RecordOf<'settings'>;
 
 /** Версия записи. Больший `updatedAt` побеждает, при равенстве больший `deviceId`. */
@@ -297,8 +319,8 @@ export interface KeyValueRow {
   value: JsonValue;
 }
 
-export interface CampusCacheRow {
-  /** Например `assignments`, `grades`, `announcements`, `notifications`. */
+/** Кеш раздела: ответ источника целиком и время, когда он получен. */
+export interface CacheRow {
   key: string;
   fetchedAt: number;
   data: JsonValue;

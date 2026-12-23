@@ -1,12 +1,12 @@
 import { toIsoDate } from '../../src/lib/date.ts';
-import { campusWeek } from '../../src/test/campusFixture.ts';
-import { expect, isPhone, openApp, seedCampusEvents, test } from '../helpers.ts';
+import { campusWeek } from '../../src/test/externalFixture.ts';
+import { expect, isPhone, openApp, seedExternalEvents, test } from '../helpers.ts';
 
 const folder = 'test-results/preview';
 
 test('режим правки', async ({ page }) => {
   await openApp(page);
-  await seedCampusEvents(page, campusWeek(toIsoDate(new Date())));
+  await seedExternalEvents(page, campusWeek(toIsoDate(new Date())));
   await page.getByRole('button', { name: 'Изменить экран' }).click();
   await page.waitForTimeout(500);
   await page.screenshot({ path: `${folder}/edit-${isPhone(page) ? 'mobile' : 'desktop'}-green.png` });
@@ -14,14 +14,14 @@ test('режим правки', async ({ page }) => {
 
 test('весь экран «Сегодня» с занятиями', async ({ page }) => {
   await openApp(page);
-  await seedCampusEvents(page, campusWeek(toIsoDate(new Date())));
+  await seedExternalEvents(page, campusWeek(toIsoDate(new Date())));
   await expect(page.locator('[data-widget="campus-next"] li').first()).toBeAttached();
   await page.screenshot({ path: `${folder}/today-full-${isPhone(page) ? 'mobile' : 'desktop'}.png`, fullPage: true });
 });
 
 test('отдельные окна виджетов', async ({ page }) => {
   await openApp(page);
-  await seedCampusEvents(page, campusWeek(toIsoDate(new Date())));
+  await seedExternalEvents(page, campusWeek(toIsoDate(new Date())));
   const sizes = { S: [240, 190], M: [360, 280], L: [460, 460], XL: [760, 420] } as const;
   const ids = ['today-date', 'campus-next', 'today-top3', 'today-plan', 'projects-stats', 'launcher-quick', 'goals-habits'];
   if (isPhone(page)) {

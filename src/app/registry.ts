@@ -1,4 +1,5 @@
 import { campusFeature } from '@/features/campus';
+import { contestsFeature } from '@/features/contests';
 import { goalsFeature } from '@/features/goals';
 import { launcherFeature } from '@/features/launcher';
 import { notesFeature } from '@/features/notes';
@@ -17,6 +18,7 @@ export const features: readonly FeatureModule[] = [
   goalsFeature,
   notesFeature,
   campusFeature,
+  contestsFeature,
   projectsFeature,
   launcherFeature,
   settingsFeature,

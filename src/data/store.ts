@@ -73,7 +73,10 @@ export function createDataStore(
     if (isKnown(table)) return repos[table].applyRemote(records);
     const error = `Незнакомая таблица ${table}`;
     await db.transaction('rw', db.quarantine, async () => {
-      for (const raw of records) await quarantine(db, table, raw, error, context.now());
+      for (const raw of records) {
+        // Своя вложенная транзакция на шаг: см. `step` в repository.ts.
+        await db.transaction('rw', db.quarantine, () => quarantine(db, table, raw, error, context.now()));
+      }
     });
     return { applied: [], skipped: 0, rejected: records.map((value) => ({ value, error })), conflicts: [] };
   }

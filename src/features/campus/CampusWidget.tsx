@@ -1,12 +1,12 @@
 import { GraduationCap } from 'lucide-react';
 import type { WidgetProps, WidgetSize } from '@/app/feature';
-import { useCampusEvents, type CampusEvent, type CampusEventKind } from '@/data';
+import { useExternalEvents, type ExternalEvent, type ExternalEventKind } from '@/data';
 import { Card, EmptyState, FitList } from '@/design';
 import { addDays, campusNow, formatDayMonth, parseIsoDate, toMinutes } from '@/lib/date';
 import { useNow } from '@/lib/useNow';
 import styles from './CampusWidget.module.css';
 
-const kindTitles: Record<CampusEventKind, string> = {
+const kindTitles: Record<ExternalEventKind, string> = {
   lecture: 'Лекция',
   practice: 'Практика',
   exam: 'Экзамен',
@@ -25,9 +25,9 @@ function dayTitle(date: string, today: string): string {
 /** Ближайшая неделя. Заодно пример виджета: живые данные, четыре размера, гибкая высота. */
 export default function CampusWidget({ size }: WidgetProps) {
   const { date: today, minutes } = campusNow(useNow());
-  const events = useCampusEvents({ from: today, to: addDays(today, 7) });
+  const events = useExternalEvents({ from: today, to: addDays(today, 7), sources: ['campus'] });
 
-  const isAhead = ({ date, startTime, endTime }: CampusEvent) => {
+  const isAhead = ({ date, startTime, endTime }: ExternalEvent) => {
     const end = endTime ?? startTime;
     return date > today || end === null || toMinutes(end) > minutes;
   };
