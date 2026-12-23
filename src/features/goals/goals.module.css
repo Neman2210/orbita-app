@@ -1,0 +1,36 @@
+.page {
+  display: grid;
+  grid-template-columns: 3fr 2fr;
+  gap: var(--gap);
+  min-height: 56vh;
+}
+
+.week {
+  margin-top: var(--s-3);
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+}
+
+.week li {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  max-width: 46px;
+  border-radius: 50%;
+  font-size: var(--t-sm);
+  color: var(--text-2);
+  box-shadow: inset 0 0 0 1.5px var(--track);
+}
+
+.week .today {
+  color: var(--text);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1.5px var(--vivid);
+}
+
+@media (max-width: 767px) {
+  .page {
+    grid-template-columns: 1fr;
+  }
+}

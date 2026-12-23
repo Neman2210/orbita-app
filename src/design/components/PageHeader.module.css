@@ -1,0 +1,34 @@
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--s-3) var(--s-5);
+  margin-bottom: var(--s-5);
+}
+
+.title {
+  font: 680 var(--t-title) / 1.1 var(--font);
+  letter-spacing: -0.012em;
+}
+
+.text {
+  margin-top: 6px;
+  max-width: 62ch;
+  font-size: var(--t-sm);
+  color: var(--text-2);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
+/* Поверх обоев заголовку нужна своя подложка. */
+:global(html[data-background]) .header {
+  padding: var(--s-4) var(--s-5);
+  border-radius: var(--r-card);
+  background: var(--backing-fill);
+  box-shadow: inset 0 0 0 1px var(--line);
+}

@@ -1,0 +1,116 @@
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: var(--control);
+  padding: 0 16px;
+  border-radius: var(--r-pill);
+  font-weight: 600;
+  font-size: var(--t-sm);
+  white-space: nowrap;
+  transition:
+    background-color var(--fast),
+    box-shadow var(--fast),
+    transform var(--fast);
+}
+
+.sm {
+  height: 30px;
+  padding: 0 12px;
+  gap: 6px;
+}
+
+.button:active {
+  transform: scale(0.97);
+}
+
+.button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.primary {
+  color: var(--on-light);
+  background: linear-gradient(180deg, var(--light), var(--light-2));
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.7),
+    0 0 0 1px var(--accent-line),
+    0 6px 26px -4px var(--accent-glow);
+}
+
+.secondary {
+  background: var(--hover);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.ghost {
+  color: var(--text-2);
+}
+
+.danger {
+  color: var(--danger);
+  background: color-mix(in oklab, var(--danger) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--danger) 34%, transparent);
+}
+
+@media (hover: hover) {
+  .primary:hover:enabled {
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.7),
+      0 0 0 1px var(--accent-line),
+      0 8px 36px -2px var(--accent-glow);
+  }
+  .secondary:hover:enabled,
+  .ghost:hover:enabled,
+  .iconButton:hover:enabled {
+    color: var(--text);
+    background: var(--pressed);
+  }
+}
+
+.iconButton {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--control);
+  height: var(--control);
+  border-radius: var(--r-pill);
+  color: var(--text-2);
+  transition:
+    background-color var(--fast),
+    color var(--fast);
+}
+
+.iconSm {
+  width: 30px;
+  height: 30px;
+}
+
+.active {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.iconButton:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Маленькие кнопки остаются маленькими на вид, но зона касания 44px. */
+@media (pointer: coarse), (max-width: 767px) {
+  .sm,
+  .iconSm {
+    position: relative;
+  }
+  .sm::after,
+  .iconSm::after {
+    content: '';
+    position: absolute;
+    inset: 50% auto auto 50%;
+    width: max(100%, 44px);
+    height: 44px;
+    transform: translate(-50%, -50%);
+  }
+}

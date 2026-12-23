@@ -1,0 +1,36 @@
+.slider {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  font-size: var(--t-sm);
+  color: var(--text-2);
+}
+
+.slider output {
+  color: var(--text);
+}
+
+.slider input {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: var(--control);
+  margin: 0;
+  appearance: none;
+  background: none;
+  cursor: pointer;
+}
+
+.slider input::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: var(--r-pill);
+  background: linear-gradient(90deg, var(--vivid) var(--filled), var(--track) var(--filled));
+}
+
+.slider input::-webkit-slider-thumb {
+  width: 22px;
+  height: 22px;
+  margin-top: -8px;
+  appearance: none;
+  border-radius: 50%;
+  background: var(--light);
+  box-shadow: 0 0 14px -2px var(--accent-glow);
+}

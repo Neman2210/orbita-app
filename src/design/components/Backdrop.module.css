@@ -1,0 +1,41 @@
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  contain: strict;
+  background:
+    radial-gradient(64vmax 44vmax at 62% -6%, var(--glow), transparent 74%),
+    radial-gradient(70vmax 60vmax at -6% 108%, var(--glow), transparent 72%),
+    radial-gradient(50vmax 50vmax at 108% 78%, var(--glow-soft), transparent 74%),
+    var(--bg);
+}
+
+/* Рассвет над планетой: тёмный диск в правом верхнем углу со светящейся кромкой. */
+.backdrop::before {
+  content: '';
+  position: absolute;
+  top: -58vmax;
+  right: -26vmax;
+  width: 74vmax;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle closest-side, var(--bg) 78%, transparent 160%);
+  box-shadow:
+    inset 0 0 5vmax 0 var(--glow-soft),
+    inset 0 0 1px 1px var(--glow-edge),
+    0 0 1.4vmax 0 var(--glow-edge),
+    0 0 9vmax 1vmax var(--glow-soft);
+}
+
+.orbits {
+  position: absolute;
+  right: -26vmax;
+  bottom: -46vmax;
+  width: 96vmax;
+  height: 96vmax;
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 0.8;
+  opacity: 0.6;
+}

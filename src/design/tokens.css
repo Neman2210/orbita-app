@@ -1,0 +1,69 @@
+/* Постоянные токены. Цвета темы (--bg, --text, --accent, --card-* …) ставит src/design/theme/theme.ts. */
+:root {
+  color-scheme: dark;
+
+  /* Начертание одно, различие делают размер и насыщенность. */
+  --font: 'Commissioner', system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  --t-caption: 0.6875rem;
+  --t-sm: 0.8125rem;
+  --t-base: 0.9375rem;
+  --t-lg: 1.125rem;
+  --t-xl: 1.625rem;
+  --t-title: 2.125rem;
+
+  --r-xs: 6px;
+  --r-sm: 10px;
+  --r-md: 14px;
+  --r-card: 18px;
+  --r-dialog: 24px;
+  --r-pill: 999px;
+
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 20px;
+  --s-6: 28px;
+  --s-7: 40px;
+
+  /* Плотная сетка: зазор между карточками. */
+  --gap: 14px;
+  --control: 38px;
+
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --fast: 140ms;
+  --normal: 260ms;
+
+  --z-nav: 20;
+  --z-toast: 40;
+
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+
+  /* Состояния. Не зависят от темы, рядом всегда есть текст или иконка. */
+  --danger: oklch(0.76 0.145 22);
+  --warning: oklch(0.85 0.14 85);
+  --success: oklch(0.82 0.16 152);
+
+  /* Цвета пометок для заметок, задач, привычек и ярлыков. Читаются как текст на тёмном. */
+  --swatch-red: oklch(0.77 0.14 22);
+  --swatch-orange: oklch(0.8 0.135 58);
+  --swatch-yellow: oklch(0.88 0.14 95);
+  --swatch-green: oklch(0.82 0.16 150);
+  --swatch-cyan: oklch(0.83 0.115 200);
+  --swatch-blue: oklch(0.79 0.105 250);
+  --swatch-violet: oklch(0.79 0.12 298);
+  --swatch-pink: oklch(0.8 0.13 350);
+  --swatch-gray: oklch(0.8 0.012 260);
+}
+
+/* Палец крупнее курсора. */
+@media (pointer: coarse), (max-width: 767px) {
+  :root {
+    --control: 44px;
+    --gap: 12px;
+  }
+}

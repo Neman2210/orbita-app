@@ -1,0 +1,89 @@
+/* Всё считается от размера карточки: тот же виджет живёт в сетке, на телефоне и в отдельном окне. */
+.body {
+  container-type: size;
+  justify-content: space-between;
+}
+
+.main {
+  --day: min(84cqh, 38cqw);
+  --ring: min(66cqh, 35cqw);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: 1;
+  min-height: 0;
+}
+
+.large {
+  --day: min(74cqh, 40cqw);
+  --ring: min(54cqh, 33cqw);
+}
+
+.small {
+  --day: min(84cqh, 58cqw);
+  --ring: min(84cqh, 40cqw);
+}
+
+.date {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--day) * 0.11);
+}
+
+.day {
+  font-size: var(--day);
+  font-weight: 740;
+  line-height: 0.76;
+}
+
+.month {
+  font-size: max(1rem, calc(var(--day) * 0.21));
+  font-weight: 500;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  color: var(--text-2);
+}
+
+.time {
+  font: 700 calc(var(--ring) * 0.225) / 1 var(--font);
+}
+
+.percent {
+  margin-top: calc(var(--ring) * 0.02);
+  font-size: max(0.625rem, calc(var(--ring) * 0.09));
+  line-height: 1.25;
+  color: var(--text-2);
+}
+
+/* В маленьком кольце помещается только время. */
+.small .percent {
+  display: none;
+}
+
+/* В узком маленьком виджете остаётся только дата. */
+@container (max-aspect-ratio: 19 / 10) {
+  .small .ring {
+    display: none;
+  }
+}
+
+.hours {
+  display: grid;
+  grid-template-columns: repeat(24, 1fr);
+  gap: 4px;
+}
+
+.hours span {
+  height: 14px;
+  border-radius: 3px;
+  background: var(--track);
+}
+
+.hours .past {
+  background: var(--vivid);
+}
+
+.hours .current {
+  background: var(--light);
+  box-shadow: 0 0 16px 1px var(--accent-glow);
+}
