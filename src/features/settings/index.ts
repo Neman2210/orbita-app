@@ -8,7 +8,7 @@ export const settingsFeature: FeatureModule = {
   icon: Settings2,
   page: () => import('./SettingsPage'),
   settingsSections: [
-    { id: 'settings.theme', title: 'Цвет', icon: Palette, order: 10, load: () => import('./ThemeSection') },
+    { id: 'settings.theme', title: 'Оформление', icon: Palette, order: 10, load: () => import('./ThemeSection') },
     {
       id: 'settings.screen',
       title: 'Экран «Сегодня»',
