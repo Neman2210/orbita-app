@@ -50,6 +50,14 @@ describe('collect', () => {
     });
   });
 
+  it('пустой каталог это «найдено 0», а незнакомая страница это сбой', async () => {
+    const catalog = (body: string) => run(() => page(body), { only: ['mlh', 'drivendata'] }).result;
+    const states = async (body: string) => (await catalog(body)).status.map(({ state, found }) => `${state} ${found}`);
+    const empty = '<div data-testid="event-listing-results"></div><div class="row competition-list" id="active"></div>';
+    expect(await states(empty)).toEqual(['done 0', 'done 0']);
+    expect(await states('<h1>Подтвердите, что вы не робот</h1>')).toEqual(['failed 0', 'failed 0']);
+  });
+
   it('упавшие источники видны в статусе и не мешают остальным', async () => {
     const { result } = run(({ url }) => (url.includes('codeforces') ? round('Round 1') : fail('denied')));
     const { bySource, events, status } = await result;
