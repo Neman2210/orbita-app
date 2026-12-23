@@ -75,6 +75,10 @@ test('перенос мышью или пальцем сохраняется, Es
     await page.keyboard.press('Escape');
     await page.mouse.up();
     expect(await order(page)).toEqual(before);
+    // Карточка ещё летит на своё место: пока она в пути, под курсором пусто.
+    await expect
+      .poll(() => slot(page, 'today-top3').evaluate((element) => element.getAnimations({ subtree: true }).length))
+      .toBe(0);
 
     await page.mouse.move(from.x, from.y);
     await page.mouse.down();
