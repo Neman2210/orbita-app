@@ -130,6 +130,8 @@ export interface DesktopApi {
   forgetProgram(itemId: string): Promise<void>;
   /** Обои рабочего стола для фона «Стекло» и «Прозрачный». */
   getBackground(): Promise<BackgroundState>;
+  /** Фон снова обычный: main забывает картинку и перестаёт сообщать о движении окна. */
+  releaseBackground(): Promise<void>;
   /** Окно сдвинули, обои или настройки Windows сменились. Приходит после первого `getBackground`. */
   onBackground: (listener: (state: BackgroundState) => void) => () => void;
   getAutostart(): Promise<boolean>;

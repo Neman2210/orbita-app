@@ -39,6 +39,7 @@ const bridge: OrbitaBridge = {
     listPrograms: () => call('launcher:list-programs'),
     forgetProgram: (itemId) => call('launcher:forget-program', itemId),
     getBackground: () => call('background:get'),
+    releaseBackground: () => call('background:release'),
     onBackground: subscribe(backgroundEvent),
     getAutostart: () => call('launcher:get-autostart'),
     setAutostart: (enabled) => call('launcher:set-autostart', enabled),
