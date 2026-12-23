@@ -1,0 +1,33 @@
+.days {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+}
+
+.days li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 0 12px;
+  border-radius: var(--r-md);
+  color: var(--text-2);
+}
+
+.days span {
+  font-size: var(--t-sm);
+}
+
+.days strong {
+  font: 680 2.25rem / 0.9 var(--font-display);
+}
+
+.days .today {
+  color: var(--text);
+  background: linear-gradient(180deg, var(--accent-soft), transparent);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+
+.empty {
+  min-height: 46vh;
+}

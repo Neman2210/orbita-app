@@ -1,8 +1,8 @@
 import { App } from '@capacitor/app';
 import { Browser } from '@capacitor/browser';
-import type { ActionResult, Platform } from '../types';
+import type { Failure, Platform } from '../types';
 
-const later: ActionResult = {
+const later: Failure = {
   ok: false,
   reason: 'not-implemented',
   message: 'Эта возможность iPhone ещё не подключена.',
@@ -21,7 +21,7 @@ export const iosPlatform: Platform = {
   campus: {
     available: false,
     openLogin: () => Promise.resolve(later),
-    fetchPage: () => Promise.resolve({ status: 'error', message: 'Кампус на iPhone ещё не подключён.' }),
+    get: () => Promise.resolve(later),
     logout: () => Promise.resolve(later),
   },
   async openTarget(target) {

@@ -1,0 +1,82 @@
+.body {
+  justify-content: space-between;
+  gap: var(--s-3);
+}
+
+.main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-4);
+  flex: 1;
+  min-height: 0;
+}
+
+.date {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  min-width: 0;
+  font-family: var(--font-display);
+  line-height: 0.74;
+}
+
+.day {
+  font-size: clamp(9rem, 13.6vw, 13rem);
+  font-weight: 780;
+  letter-spacing: -0.035em;
+}
+
+.month {
+  font-size: clamp(2.25rem, 3.4vw, 3.25rem);
+  font-weight: 520;
+  color: var(--text-2);
+}
+
+.time {
+  font: 680 2.25rem / 0.9 var(--font-display);
+  font-variant-numeric: tabular-nums;
+}
+
+.percent {
+  margin-top: 5px;
+  font-size: 0.6875rem;
+  color: var(--text-2);
+}
+
+.hours {
+  display: grid;
+  grid-template-columns: repeat(24, 1fr);
+  gap: 4px;
+}
+
+.hours span {
+  height: 14px;
+  border-radius: 3px;
+  background: var(--track);
+}
+
+.hours .past {
+  background: var(--vivid);
+}
+
+.hours .current {
+  background: var(--light);
+  box-shadow: 0 0 16px 1px var(--accent-glow);
+}
+
+@media (max-width: 767px) {
+  .day {
+    font-size: 8.75rem;
+  }
+  .month {
+    font-size: 2rem;
+  }
+  .date {
+    flex-direction: column;
+    gap: 22px;
+  }
+  .main {
+    padding-block: 10px 6px;
+  }
+}

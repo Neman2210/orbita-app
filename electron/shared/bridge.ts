@@ -2,8 +2,9 @@ import type {
   ActionResult,
   BoundProgram,
   CampusApi,
-  CampusPage,
+  CampusResponse,
   DesktopApi,
+  Failure,
   SecretsApi,
 } from '../../src/platform/types.ts';
 
@@ -34,7 +35,7 @@ export interface Channels {
   'secrets:set': { args: [key: string, value: string]; result: void };
   'secrets:delete': { args: [key: string]; result: void };
   'campus:open-login': { args: []; result: ActionResult };
-  'campus:fetch-page': { args: [path: string]; result: CampusPage };
+  'campus:get': { args: [path: string]; result: CampusResponse | Failure };
   'campus:logout': { args: []; result: ActionResult };
 }
 

@@ -21,7 +21,7 @@ export const webPlatform: Platform = {
   campus: {
     available: false,
     openLogin: () => Promise.resolve(noCampus),
-    fetchPage: () => Promise.resolve({ status: 'error', message: noCampus.message }),
+    get: () => Promise.resolve(noCampus),
     logout: () => Promise.resolve({ ok: true }),
   },
   openTarget(target) {

@@ -18,7 +18,7 @@ const bridge: OrbitaBridge = {
   },
   campus: {
     openLogin: () => call('campus:open-login'),
-    fetchPage: (path) => call('campus:fetch-page', path),
+    get: (path) => call('campus:get', path),
     logout: () => call('campus:logout'),
   },
   desktop: {

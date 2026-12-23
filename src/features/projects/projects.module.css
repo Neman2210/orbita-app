@@ -1,0 +1,31 @@
+.page {
+  min-height: 56vh;
+}
+
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: var(--s-3);
+  align-items: end;
+  flex: 1;
+  margin: 0;
+}
+
+.metrics div {
+  display: flex;
+  flex-direction: column-reverse;
+  padding-top: var(--s-3);
+  border-top: 1px solid var(--line-strong);
+}
+
+.metrics dd {
+  margin: 0;
+  font: 680 3.25rem / 0.9 var(--font-display);
+  color: var(--text-3);
+}
+
+.metrics dt {
+  margin-top: 6px;
+  font-size: var(--t-sm);
+  color: var(--text-2);
+}

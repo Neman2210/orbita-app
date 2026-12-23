@@ -37,8 +37,12 @@ export const settingsSections: readonly SettingsSectionDefinition[] = [
   ...syncModule.settingsSections,
 ].sort(byOrder);
 
-/** Фоновая работа разделов. Ошибка одного не мешает остальным. */
+let started = false;
+
+/** Фоновая работа разделов, один раз за запуск. Ошибка одного не мешает остальным. */
 export function runStartHooks(): void {
+  if (started) return;
+  started = true;
   for (const start of [...features.map((feature) => feature.onAppStart), syncModule.onAppStart]) {
     if (!start) continue;
     void Promise.resolve()

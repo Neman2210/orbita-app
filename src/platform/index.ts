@@ -1,7 +1,7 @@
 import type { OrbitaBridge } from '../../electron/shared/bridge.ts';
 import type { Platform, PlatformKind } from './types';
 
-export type * from './types';
+export * from './types';
 
 declare global {
   interface Window {

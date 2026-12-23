@@ -1,4 +1,4 @@
-/** Договор между интерфейсом и платформой. Здесь только типы: файл используют и renderer, и main. */
+/** Договор между интерфейсом и платформой. Файл используют и renderer, и main, поэтому здесь нет зависимостей. */
 
 export type PlatformKind = 'electron' | 'ios' | 'web';
 
@@ -21,10 +21,18 @@ export type FailReason =
   /** Нет такого id или приложение не установлено. */
   | 'not-found'
   | 'denied'
+  | 'offline'
   | 'failed';
 
-/** Ошибки ожидаемы, поэтому возвращаются значением. `message` на русском, его можно показать. */
-export type ActionResult = { ok: true } | { ok: false; reason: FailReason; message: string };
+export interface Failure {
+  ok: false;
+  reason: FailReason;
+  /** На русском, можно показать владельцу. */
+  message: string;
+}
+
+/** Ошибки ожидаемы, поэтому возвращаются значением, а не исключением. */
+export type ActionResult = { ok: true } | Failure;
 
 /** Ключи API. ПК: safeStorage. iPhone: Keychain. Веб: только в памяти до перезагрузки. */
 export interface SecretsApi {
@@ -34,20 +42,29 @@ export interface SecretsApi {
   delete(key: string): Promise<void>;
 }
 
-export type CampusPage =
-  | { status: 'ok'; url: string; html: string; fetchedAt: number }
-  | { status: 'login-required' }
-  | { status: 'offline' }
-  | { status: 'error'; message: string };
+export const campusOrigin = 'https://campus.example.edu';
 
-/** Сессия кампуса живёт в хранилище платформы. Cookies и пароль в интерфейс не передаются. */
+/** Ответ кампуса как есть: и JSON, и HTML. Формат описан в docs/CAMPUS.md. */
+export interface CampusResponse {
+  ok: true;
+  status: number;
+  /** Адрес после перенаправлений. Истёкшая сессия: статус 200, а адрес уже страницы входа. */
+  finalUrl: string;
+  contentType: string;
+  body: string;
+}
+
+/**
+ * Сессия кампуса живёт в хранилище платформы. Cookies и пароль в интерфейс не передаются.
+ * Изменяющих запросов нет намеренно.
+ */
 export interface CampusApi {
   /** `false` там, где войти нельзя (веб-версия). */
   readonly available: boolean;
   /** Открывает окно кампуса. Завершается, когда владелец вошёл или закрыл окно. */
   openLogin(): Promise<ActionResult>;
-  /** GET страницы кампуса с сохранённой сессией. `path` от корня сайта: `/ru/...`. */
-  fetchPage(path: string): Promise<CampusPage>;
+  /** Только GET и только `campusOrigin`. `path` от корня сайта: `/ru/assignments`. */
+  get(path: string): Promise<CampusResponse | Failure>;
   /** Удаляет сессию с устройства. */
   logout(): Promise<ActionResult>;
 }

@@ -1,0 +1,101 @@
+.page {
+  columns: 2 420px;
+  column-gap: var(--gap);
+}
+
+.section {
+  break-inside: avoid;
+  margin-bottom: var(--gap);
+}
+
+.palettes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  gap: 10px;
+}
+
+.palette {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 6px 6px 10px;
+  border-radius: var(--r-md);
+  font-size: var(--t-sm);
+  font-weight: 550;
+  text-align: center;
+  cursor: pointer;
+  background: var(--hover);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.palette:has(input:checked) {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.palette:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+/* Маленькая планета в цветах палитры. */
+.preview {
+  height: 62px;
+  border-radius: var(--r-sm);
+  background:
+    radial-gradient(circle at 50% 152%, var(--from) 0 56%, transparent 57%),
+    radial-gradient(circle at 50% 120%, var(--to), transparent 78%),
+    var(--base);
+}
+
+.custom {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  margin-top: var(--s-4);
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.custom input {
+  flex: none;
+  width: 64px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: none;
+  cursor: pointer;
+}
+
+.custom input::-webkit-color-swatch-wrapper {
+  padding: 3px;
+}
+
+.custom input::-webkit-color-swatch {
+  border: 0;
+  border-radius: 7px;
+}
+
+.custom small {
+  display: block;
+  font-size: var(--t-sm);
+  font-weight: 400;
+  color: var(--text-2);
+}
+
+.about {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px var(--s-5);
+  margin: 0;
+}
+
+.about dt {
+  color: var(--text-2);
+}
+
+.about dd {
+  margin: 0;
+}

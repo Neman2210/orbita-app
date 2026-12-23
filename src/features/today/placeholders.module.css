@@ -1,0 +1,49 @@
+.slots {
+  display: grid;
+  grid-auto-rows: 1fr;
+  gap: var(--s-2);
+  flex: 1;
+}
+
+.slots li {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: 52px;
+  padding: 0 14px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-md);
+  font-size: var(--t-sm);
+  color: var(--text-3);
+}
+
+.number {
+  width: 18px;
+  font: 700 1.875rem / 1 var(--font-display);
+  color: var(--accent);
+}
+
+.timeline {
+  display: grid;
+  grid-auto-rows: 1fr;
+  flex: 3;
+  margin-top: var(--s-3);
+}
+
+.timeline li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 34px;
+  font-size: 0.6875rem;
+  line-height: 1;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.timeline li::after {
+  content: '';
+  flex: 1;
+  margin-top: 5px;
+  border-top: 1px solid var(--line);
+}
