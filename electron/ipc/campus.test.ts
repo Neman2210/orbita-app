@@ -86,6 +86,7 @@ test('ответ о входе: да, нет или пока неизвестн�
 test('запрещённый переход называется именем сайта без остального адреса', () => {
   expect(siteName('https://sso.example.com/auth?token=секрет&email=a@b.kz')).toBe('sso.example.com');
   expect(siteName('http://campus.example.edu/ru')).toBe('campus.example.edu без защиты https');
+  expect(siteName('https://campus.example.edu:444/ru')).toBe('campus.example.edu:444, непривычный адрес кампуса');
   expect(siteName('mailto:a@b.kz')).toBe('другую программу');
 });
 

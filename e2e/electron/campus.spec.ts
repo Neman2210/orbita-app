@@ -131,6 +131,20 @@ test('перегруженный сайт: проверка входа повт�
   expect(app.windows()).toHaveLength(1);
 });
 
+test('страница часто меняет адрес: сайту не уходит пачка проверок, вход после этого работает', async ({ app, view, campus }) => {
+  const { login, result } = await openLogin(app, view);
+  await login.evaluate(() => {
+    for (let step = 0; step < 50; step += 1) history.pushState(null, '', `/ru/step/${step}`);
+  });
+  const checks = () => campus.requests.filter((request) => request.endsWith('/api/notifications/count')).length;
+  await expect.poll(checks).toBeGreaterThan(0);
+  await login.waitForTimeout(1_500);
+  expect(checks()).toBeLessThanOrEqual(5);
+  await login.fill('input', demoPassword);
+  await login.click('button');
+  expect(await result).toEqual({ ok: true });
+});
+
 test('вход отправляет на чужой сайт: причина и домен вместо пустого окна', async ({ app, view, campus }) => {
   campus.answer = (request, response) => {
     if (request.url !== '/ru/login') return false;

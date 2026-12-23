@@ -89,12 +89,17 @@ export function createCampusLogin({
       let visit = 0;
       /** Адрес ничего не доказывает: открытые страницы есть и без входа. Спрашиваем сайт с этой сессией. */
       const check = async (own: number, attempt = 0) => {
-        const state = await isSignedIn();
+        // Страница может сменить адрес много раз подряд: сайту уходит по одному запросу, затем один для последнего перехода.
+        if (isChecking) return;
+        isChecking = true;
+        const state = await isSignedIn().finally(() => (isChecking = false));
         if (state === 'yes') return finish({ ok: true });
+        if (!isDone && own !== visit && isPast && !window.isDestroyed()) return void check(visit);
         const pause = retryPauses[attempt];
         if (isDone || state === 'no' || own !== visit || window.isDestroyed() || pause === undefined) return;
         timer = setTimeout(() => void check(own, attempt + 1), pause);
       };
+      let isChecking = false;
       let isPast = false;
       let isShown = false;
       const arrived = (address: string) => {

@@ -46,5 +46,6 @@ export function signInState(answer: CampusResponse | Failure): SignInState {
 export function siteName(address: string): string {
   const url = URL.canParse(address) ? new URL(address) : null;
   if (!url?.hostname) return 'другую программу';
-  return url.hostname === new URL(campusOrigin).hostname ? `${url.hostname} без защиты https` : url.hostname;
+  if (url.hostname !== new URL(campusOrigin).hostname) return url.hostname;
+  return url.protocol === 'https:' ? `${url.host}, непривычный адрес кампуса` : `${url.hostname} без защиты https`;
 }
