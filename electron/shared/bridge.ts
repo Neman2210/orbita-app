@@ -5,6 +5,8 @@ import type {
   CampusResponse,
   DesktopApi,
   Failure,
+  HttpRequest,
+  HttpResponse,
   SecretsApi,
 } from '../../src/platform/types.ts';
 
@@ -16,6 +18,10 @@ export interface OrbitaBridge {
   };
   secrets: SecretsApi;
   campus: Omit<CampusApi, 'available'>;
+  http: {
+    request(id: string, request: Omit<HttpRequest, 'signal'>): Promise<HttpResponse | Failure>;
+    cancel(id: string): Promise<void>;
+  };
   desktop: DesktopApi;
   getAppVersion: () => Promise<string>;
   openSection: (path: string) => Promise<void>;
@@ -47,6 +53,8 @@ export interface Channels {
   'campus:open-login': { args: []; result: ActionResult };
   'campus:get': { args: [path: string]; result: CampusResponse | Failure };
   'campus:logout': { args: []; result: ActionResult };
+  'http:request': { args: [id: string, request: Omit<HttpRequest, 'signal'>]; result: HttpResponse | Failure };
+  'http:cancel': { args: [id: string]; result: void };
 }
 
 export type Channel = keyof Channels;

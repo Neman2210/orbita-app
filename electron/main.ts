@@ -4,6 +4,7 @@ import { app, Menu, net, protocol } from 'electron';
 import { z } from 'zod';
 import { registerCampus } from './ipc/campus.ts';
 import { handle } from './ipc/guard.ts';
+import { registerHttp } from './ipc/http.ts';
 import { registerLauncher } from './ipc/launcher.ts';
 import { registerSecrets } from './ipc/secrets.ts';
 import { appScheme, setDevServer } from './origin.ts';
@@ -58,6 +59,7 @@ if (!app.requestSingleInstanceLock()) {
     registerLauncher();
     registerSecrets();
     registerCampus();
+    registerHttp();
     createWindow();
   });
 }

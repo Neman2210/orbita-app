@@ -24,6 +24,15 @@ export const webPlatform: Platform = {
     get: () => Promise.resolve(noCampus),
     logout: () => Promise.resolve({ ok: true }),
   },
+  http: {
+    available: false,
+    request: () =>
+      Promise.resolve({
+        ok: false,
+        reason: 'unsupported',
+        message: 'Поиск по сайтам работает в приложении для ПК и iPhone.',
+      }),
+  },
   openTarget(target) {
     if (!target.url) {
       return Promise.resolve({

@@ -21,6 +21,10 @@ const bridge: OrbitaBridge = {
     get: (path) => call('campus:get', path),
     logout: () => call('campus:logout'),
   },
+  http: {
+    request: (id, request) => call('http:request', id, request),
+    cancel: (id) => call('http:cancel', id),
+  },
   desktop: {
     pickProgram: (itemId) => call('launcher:pick-program', itemId),
     listPrograms: () => call('launcher:list-programs'),

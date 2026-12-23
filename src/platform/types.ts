@@ -22,6 +22,9 @@ export type FailReason =
   | 'not-found'
   | 'denied'
   | 'offline'
+  | 'timeout'
+  | 'too-large'
+  | 'cancelled'
   | 'failed';
 
 export interface Failure {
@@ -69,6 +72,36 @@ export interface CampusApi {
   logout(): Promise<ActionResult>;
 }
 
+export interface HttpRequest {
+  /** Только https и только открытый интернет: местные адреса отклоняются, в том числе после перенаправлений. */
+  url: string;
+  method: 'GET' | 'POST';
+  /** Разрешены accept, accept-language, content-type, referer, user-agent, if-none-match, if-modified-since. */
+  headers?: Record<string, string>;
+  /** Только для POST, до 100 КБ. */
+  body?: string;
+  /** На всё вместе с перенаправлениями, от 100 мс до минуты. */
+  timeoutMs: number;
+  signal?: AbortSignal;
+}
+
+export interface HttpResponse {
+  ok: true;
+  /** Ответ 404 или 500 это тоже `ok: true`: страница получена. */
+  status: number;
+  finalUrl: string;
+  contentType: string;
+  /** До 5 МБ, уже в Юникоде. */
+  body: string;
+}
+
+/** Открытые страницы без cookies и входа. С сессией кампуса не связано. */
+export interface HttpApi {
+  /** `false` в вебе: чужие сайты закрыты CORS. */
+  readonly available: boolean;
+  request(request: HttpRequest): Promise<HttpResponse | Failure>;
+}
+
 export interface BoundProgram {
   itemId: string;
   /** Имя файла без пути. */
@@ -89,6 +122,7 @@ export interface Platform {
   readonly kind: PlatformKind;
   readonly secrets: SecretsApi;
   readonly campus: CampusApi;
+  readonly http: HttpApi;
   readonly desktop: DesktopApi | null;
   openTarget(target: OpenTarget): Promise<ActionResult>;
   getAppVersion(): Promise<string>;

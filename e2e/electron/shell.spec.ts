@@ -1,5 +1,7 @@
 import { spawnSync } from 'node:child_process';
+import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
+import type { AddressInfo } from 'node:net';
 import { expect, launch, test } from './helpers.ts';
 
 const electronPath = createRequire(import.meta.url)('electron') as unknown as string;
@@ -159,4 +161,31 @@ test('просьба открыть раздел доходит до главн�
     return seen;
   });
   expect(results).toEqual(Array(4).fill('отклонено'));
+});
+
+test('http: до местного сервера запрос не доходит, лишние заголовки отклоняются', async ({ view }) => {
+  let hits = 0;
+  const server = createServer((_, response) => {
+    hits += 1;
+    response.end('секрет');
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as AddressInfo;
+  const results = await view.evaluate(async (localPort) => {
+    const seen: string[] = [];
+    for (const [url, headers] of [
+      [`https://127.0.0.1:${localPort}/`, {}],
+      ['https://127.0.0.1/', {}],
+      ['https://localhost/', {}],
+      [`http://127.0.0.1:${localPort}/`, {}],
+      ['https://127.0.0.1/', { Cookie: 'a=1' }],
+    ] as [string, Record<string, string>][]) {
+      const request = window.orbita?.http.request(crypto.randomUUID(), { url, method: 'GET', headers, timeoutMs: 3000 });
+      seen.push(await (request ?? Promise.resolve(undefined)).then((result) => (result?.ok === false ? result.reason : 'прошло'), () => 'отклонено'));
+    }
+    return seen;
+  }, port);
+  server.close();
+  expect(results).toEqual(['denied', 'denied', 'denied', 'denied', 'отклонено']);
+  expect(hits).toBe(0);
 });

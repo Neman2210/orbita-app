@@ -24,6 +24,8 @@ export const iosPlatform: Platform = {
     get: () => Promise.resolve(later),
     logout: () => Promise.resolve(later),
   },
+  // Нативный запрос добавит задача ios. Требования те же, что в electron/http/client.ts.
+  http: { available: false, request: () => Promise.resolve(later) },
   async openTarget(target) {
     if (!target.url || !/^https?:\/\//.test(target.url)) return later;
     await Browser.open({ url: target.url });
