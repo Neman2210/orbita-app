@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { ElectronApplication } from '@playwright/test';
 import { demoApi, type DemoApi } from '../../src/features/projects/testing/answers.ts';
 import { expect, launch, test } from './helpers.ts';
@@ -7,8 +9,8 @@ const noNetwork = ['--host-resolver-rules=MAP * ~NOTFOUND'];
 const secret = 'demo-youtube-key-6f7g8h9i0j';
 
 /**
- * Настоящие окно, preload и CSP. Сеть отвечает выдуманным, наружу не уходит ничего. Хранилище ключей подменено
- * памятью main: настоящее (safeStorage) делает и проверяет задача desktop.
+ * Настоящие окно, preload и CSP. Сеть отвечает выдуманным, наружу не уходит ничего.
+ * Хранилище ключей настоящее (safeStorage), профиль временный.
  */
 async function prepare(app: ElectronApplication, api: DemoApi) {
   const asked: string[] = [];
@@ -23,19 +25,6 @@ async function prepare(app: ElectronApplication, api: DemoApi) {
       headers: { 'access-control-allow-origin': '*', ...reply.headers },
       body: JSON.stringify(reply.body),
     });
-  });
-  await app.evaluate(({ ipcMain }) => {
-    const memory = new Map<string, string>();
-    const handlers: Record<string, (key: string, value: string) => unknown> = {
-      'secrets:is-persistent': () => true,
-      'secrets:get': (key) => memory.get(key) ?? null,
-      'secrets:set': (key, value) => void memory.set(key, value),
-      'secrets:delete': (key) => void memory.delete(key),
-    };
-    for (const [channel, handler] of Object.entries(handlers)) {
-      ipcMain.removeHandler(channel);
-      ipcMain.handle(channel, (_event, key: string, value: string) => handler(key, value));
-    }
   });
   return asked;
 }
@@ -66,6 +55,9 @@ test('цифры через CSP приложения, ключ через мос
   expect(problems).toEqual([]);
   expect(asked.some((url) => url.includes(secret))).toBe(false);
   await first.close();
+  const stored = readFileSync(join(userData, 'secrets.json'), 'utf8');
+  expect(stored).toContain('youtube');
+  expect(stored).not.toContain(secret);
 
   const second = await launch(userData, noNetwork);
   const again = await second.firstWindow();
@@ -75,21 +67,8 @@ test('цифры через CSP приложения, ключ через мос
   await expect(again.locator('[data-metric="subscribers"]')).toContainText('1\u00a0240');
   // Цифры свежие: запросов нет.
   expect(later).toEqual([]);
+  await again.getByRole('link', { name: 'Настройки', exact: true }).click();
+  await expect(again.getByRole('button', { name: 'Удалить ключ YouTube' })).toBeVisible();
+  expect(await again.locator('main').innerText()).not.toContain(secret);
   await second.close();
-});
-
-test('хранилища ключей ещё нет: понятный отказ, ключ не показан и не записан', async ({ userData }) => {
-  const app = await launch(userData, noNetwork);
-  const view = await app.firstWindow();
-  await view.getByRole('link', { name: 'Настройки', exact: true }).click();
-  const field = view.getByRole('textbox', { name: 'Ключ YouTube' });
-  // Когда desktop подключит safeStorage, отказа не будет и эта проверка станет не нужна.
-  const isReady = await view.evaluate(() => window.orbita?.secrets.isPersistent() ?? false);
-  if (isReady) await app.close();
-  test.skip(isReady, 'Хранилище уже подключено');
-  await field.fill(secret);
-  await field.press('Enter');
-  await expect(view.getByText(/Не удалось сохранить ключ: хранилище/)).toBeVisible();
-  expect(await view.locator('main').innerText()).not.toContain(secret);
-  await app.close();
 });
