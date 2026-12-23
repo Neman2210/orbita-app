@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { CampusApi, FailReason } from '@/platform';
-import { createCampusLoader, minInterval, startupSources, type RequestLog } from './loader';
+import { createCampusLoader, manualInterval, minInterval, startupSources, type RequestLog } from './loader';
 import { campusSources } from './page';
 import { checkSession } from './session';
 import { demoGet, demoSite, expiredResponse, queueResponse, unauthorizedResponse } from './testing/site';
@@ -72,6 +72,19 @@ describe('план', () => {
     expect((await restarted.loader.load(['home']))[0]?.status).toBe('throttled');
     wait(1);
     expect((await loader.load(['home']))[0]?.status).toBe('loaded');
+    expect(paths()).toHaveLength(2);
+  });
+
+  it('кнопка обходит десять минут, но не чаще раза в минуту', async () => {
+    const { loader, paths, wait } = setup();
+    await loader.load(['home']);
+    wait(manualInterval - 1);
+    expect(await loader.load(['home'], { manual: true })).toEqual([{ source: 'home', status: 'throttled', nextAt: start + manualInterval }]);
+    wait(1);
+    expect((await loader.load(['home'], { manual: true }))[0]?.status).toBe('loaded');
+    // Ручной запрос отодвигает и следующий автоматический.
+    wait(minInterval - 1);
+    expect((await loader.load(['home']))[0]?.status).toBe('throttled');
     expect(paths()).toHaveLength(2);
   });
 

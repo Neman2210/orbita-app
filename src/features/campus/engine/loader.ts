@@ -2,8 +2,10 @@ import type { CampusApi, Failure } from '@/platform';
 import { campusSources, type CampusSource, type ParsedParts } from './page';
 import { checkSession, type SessionProblem } from './session';
 
-/** Не чаще этого запрашивается один адрес, чем бы ни был вызван запрос. */
+/** Не чаще этого приложение само запрашивает один адрес. */
 export const minInterval = 10 * 60_000;
+/** Кнопка «Обновить» ждать десять минут не заставляет, но и дёргать сайт чаще раза в минуту не даёт. */
+export const manualInterval = 60_000;
 /** Расписание нужно виджетам без захода в раздел, но меняется редко. */
 const scheduleInterval = 6 * 60 * 60_000;
 
@@ -31,7 +33,7 @@ export type LoadResult = { source: CampusSource } & (
       /** Сколько разбор занимал поток интерфейса. */
       parseMs: number;
     }
-  /** Запрос был меньше десяти минут назад. `nextAt`: когда можно снова. */
+  /** Запрос был недавно. `nextAt`: когда можно снова тем же способом. */
   | { status: 'throttled'; nextAt: number }
   | { status: SessionProblem; httpStatus: number | null }
   /** Не запрашивался: предыдущий ответ показал, что сейчас это бесполезно. */
@@ -47,9 +49,12 @@ export interface CampusLoaderOptions {
 }
 
 export interface CampusLoader {
-  /** Читает по очереди, чтобы не нагружать сайт. Одновременные вызовы выполняются друг за другом. */
-  load(sources: readonly CampusSource[]): Promise<LoadResult[]>;
-  /** После успешного входа прошлые отказы не должны держать владельца десять минут. */
+  /**
+   * Читает по очереди, чтобы не нагружать сайт. Одновременные вызовы выполняются друг за другом.
+   * `manual`: владелец нажал кнопку.
+   */
+  load(sources: readonly CampusSource[], options?: { manual?: boolean }): Promise<LoadResult[]>;
+  /** После успешного входа прошлые отказы не должны держать владельца. */
   resetAfterLogin(): void;
 }
 
@@ -67,9 +72,9 @@ export function createCampusLoader({ get, log: saved = {}, onRequest, now = Date
     onRequest?.({ ...log });
   };
 
-  async function loadOne(source: CampusSource): Promise<LoadResult> {
+  async function loadOne(source: CampusSource, interval: number): Promise<LoadResult> {
     const last = log[source];
-    if (last !== undefined && isRecent(last, now(), minInterval)) return { source, status: 'throttled', nextAt: last + minInterval };
+    if (last !== undefined && isRecent(last, now(), interval)) return { source, status: 'throttled', nextAt: last + interval };
     const before = log;
     save({ ...log, [source]: now() });
     const { path, parse } = campusSources[source];
@@ -85,7 +90,7 @@ export function createCampusLoader({ get, log: saved = {}, onRequest, now = Date
     return { source, status: 'loaded', at: now(), parts, parseMs: performance.now() - started };
   }
 
-  async function loadAll(sources: readonly CampusSource[]): Promise<LoadResult[]> {
+  async function loadAll(sources: readonly CampusSource[], interval: number): Promise<LoadResult[]> {
     const results: LoadResult[] = [];
     let stopped: SessionProblem | null = null;
     for (const source of new Set(sources)) {
@@ -93,7 +98,7 @@ export function createCampusLoader({ get, log: saved = {}, onRequest, now = Date
         results.push({ source, status: 'skipped', because: stopped });
         continue;
       }
-      const result = await loadOne(source);
+      const result = await loadOne(source, interval);
       results.push(result);
       const problem = [...stops].find((state) => state === result.status);
       if (problem !== undefined) stopped = problem;
@@ -102,8 +107,8 @@ export function createCampusLoader({ get, log: saved = {}, onRequest, now = Date
   }
 
   return {
-    load(sources) {
-      const result = queue.then(() => loadAll(sources));
+    load(sources, { manual = false } = {}) {
+      const result = queue.then(() => loadAll(sources, manual ? manualInterval : minInterval));
       queue = result.catch(() => undefined);
       return result;
     },
