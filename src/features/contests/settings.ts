@@ -108,21 +108,21 @@ export const listKey = ({ disabledSources, majorEvents, majorPrizeUsd }: Contest
 export const searchKey = ({ telegramChannels, kzChannels, feeds, searchQueries }: ContestConfig): string =>
   JSON.stringify([telegramChannels, kzChannels, feeds, searchQueries]);
 
-const choice = <const T extends readonly [string, ...string[]]>(values: T) => z.enum(values);
+const filtersSchema = z.object({
+  geo: z.enum(['any', 'mine', 'kz', 'online', 'abroad']),
+  /** Вид события словами движка, пусто: любой. */
+  type: z.string(),
+  who: z.enum(['any', 'школьники', 'студенты']),
+  show: z.enum(['all', 'new', 'week', 'saved', 'applied', 'hidden']),
+  order: z.enum(['priority', 'date']),
+});
+export type Filters = z.output<typeof filtersSchema>;
+export const defaultFilters: Filters = { geo: 'any', type: '', who: 'any', show: 'all', order: 'priority' };
 
 /** Выбранные фильтры помнит каждое устройство отдельно. Слова поиска не хранятся. */
-export const filtersSetting = defineSetting({
+export const filtersSetting = defineSetting<Filters>({
   key: 'contests.filters',
-  schema: z.object({
-    geo: choice(['any', 'mine', 'kz', 'online', 'abroad']),
-    /** Вид события словами движка, пусто: любой. */
-    type: z.string(),
-    who: choice(['any', 'школьники', 'студенты']),
-    show: choice(['all', 'new', 'week', 'saved', 'applied', 'hidden']),
-    order: choice(['priority', 'date']),
-  }),
-  fallback: { geo: 'any', type: '', who: 'any', show: 'all', order: 'priority' },
+  schema: filtersSchema,
+  fallback: defaultFilters,
   scope: 'device',
 });
-export type Filters = ValueOf<typeof filtersSetting>;
-export const defaultFilters: Filters = filtersSetting.fallback;

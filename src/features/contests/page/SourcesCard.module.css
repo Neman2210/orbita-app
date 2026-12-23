@@ -1,0 +1,111 @@
+.total {
+  font-size: var(--t-sm);
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.up {
+  rotate: 180deg;
+}
+
+.list[hidden] {
+  display: none;
+}
+
+.list li {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  font-size: var(--t-sm);
+}
+
+.list svg {
+  margin-top: 2px;
+  color: var(--text-3);
+}
+
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 var(--s-3);
+}
+
+.line strong {
+  font-weight: 600;
+}
+
+.line span {
+  color: var(--text-2);
+}
+
+.error {
+  margin-top: 2px;
+  font-size: 0.75rem;
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+
+.list .done svg {
+  color: var(--success);
+}
+
+.list .partial svg {
+  color: var(--warning);
+}
+
+.list .failed svg {
+  color: var(--danger);
+}
+
+.list .running svg {
+  color: var(--accent);
+  animation: spin 1.2s linear infinite;
+}
+
+.off strong {
+  color: var(--text-3);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-4);
+  padding-top: var(--s-3);
+}
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  font-size: var(--t-sm);
+  color: var(--accent);
+  border-radius: var(--r-xs);
+}
+
+.link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@keyframes spin {
+  to {
+    rotate: 1turn;
+  }
+}
+
+@media (max-width: 767px) {
+  .link,
+  .actions button {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 1199px) {
+  .card > header:only-of-type:not(:has(+ div > ul:not([hidden]))) {
+    margin-bottom: 0;
+  }
+}

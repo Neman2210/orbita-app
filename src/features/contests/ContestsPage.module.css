@@ -1,3 +1,51 @@
-.page {
-  min-height: 56vh;
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  align-items: start;
+  gap: var(--gap);
+}
+
+.main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  min-width: 0;
+}
+
+.status:empty {
+  display: none;
+}
+
+.progress {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: var(--t-sm);
+}
+
+.empty {
+  min-height: 48vh;
+}
+
+.jump {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.found {
+  margin-right: var(--s-2);
+  font-size: var(--t-sm);
+  color: var(--text-2);
+}
+
+@media (max-width: 1199px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* Список длинный: состояние источников стоит перед ним. */
+  .aside {
+    order: -1;
+  }
 }

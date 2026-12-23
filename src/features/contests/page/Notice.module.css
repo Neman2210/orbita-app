@@ -1,0 +1,26 @@
+.body {
+  flex-flow: row wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+}
+
+.icon {
+  flex: none;
+  color: var(--accent);
+}
+
+.warning {
+  color: var(--warning);
+}
+
+.text {
+  flex: 1 1 200px;
+  font-size: var(--t-sm);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.title {
+  font-weight: 600;
+  color: var(--text);
+}

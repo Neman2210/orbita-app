@@ -1,0 +1,22 @@
+.group {
+  border-radius: var(--r-card);
+  /* Под шапкой ПК. */
+  scroll-margin-top: 84px;
+}
+
+.count {
+  font-size: var(--t-sm);
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.hint {
+  margin: -6px 0 var(--s-3);
+  font-size: var(--t-sm);
+  color: var(--text-3);
+}
+
+.more {
+  align-self: center;
+  margin-top: var(--s-2);
+}
