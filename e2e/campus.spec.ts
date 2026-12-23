@@ -270,3 +270,70 @@ test('виджеты в отдельном окне: содержимое не �
     }
   }
 });
+
+test('маленький виджет: время и подпись видны целиком', async ({ page }) => {
+  await signIn(page);
+  await page.setViewportSize({ width: 172, height: 176 });
+  // 09:30 идёт лекция, 10:51 до практики 19 минут, вечером остаётся срок, ночью завтрашняя пара.
+  for (const [time, text] of [['04:30', 'уже идёт'], ['05:51', 'через 19 мин'], ['08:00', 'Сегодня']] as const) {
+    await page.clock.setFixedTime(new Date(`2026-12-23T${time}:00Z`));
+    await page.goto('/widget/campus-next?size=S');
+    const row = page.locator('main li');
+    await expect(row).toContainText(text);
+    const cut = await row.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      return [...element.querySelectorAll('span, strong')]
+        .filter((part) => {
+          const own = part.getBoundingClientRect();
+          return own.right > box.right + 0.5 || own.bottom > box.bottom + 0.5;
+        })
+        .map((part) => part.textContent);
+    });
+    expect({ text, cut }).toEqual({ text, cut: [] });
+  }
+});
+
+test('слово без пробелов не растягивает страницу ни на одной вкладке', async ({ page }) => {
+  const word = 'Сверхдлинноеслово'.repeat(12);
+  const campus = await useFakeCampus(page);
+  campus.change((props) => {
+    for (const section of props.schedule.sections) Object.assign(section, { courseTitle: word, instructorNames: [word] });
+    for (const grade of props.grades.courseGrades) Object.assign(grade, { courseTitle: word });
+    for (const course of props.attendance.courses) Object.assign(course, { courseTitle: word });
+    for (const task of props.assignments.assignments) task.title = word;
+    for (const item of props.notifications.items) Object.assign(item, { title: word, message: word });
+    for (const item of props.home.announcements.items) Object.assign(item, { title: word, body: word });
+  });
+  await openApp(page, '/campus');
+  await page.getByRole('button', { name: 'Войти' }).click();
+  await expect(refresh(page)).toBeEnabled();
+  for (const name of ['Занятия', 'Задания', 'Оценки', 'Новости']) {
+    await tab(page, name).click();
+    await expect(page.locator('main section').getByText(word).first()).toBeVisible();
+    const outside = await page.locator('main section').evaluateAll((cards) =>
+      cards.flatMap((card) => {
+        const { right } = card.getBoundingClientRect();
+        return [...card.querySelectorAll('*')].filter((part) => part.getBoundingClientRect().right > right + 1).map((part) => part.className);
+      }),
+    );
+    expect({ name, outside }).toEqual({ name, outside: [] });
+    await expectNoSideScroll(page);
+  }
+});
+
+test('очередь на расписании: после обновления причина остаётся в карточке', async ({ page }) => {
+  const campus = await useFakeCampus(page);
+  const schedule = campus.site['/ru/schedule'];
+  if (!schedule) throw new Error('Нет расписания');
+  const { finalUrl } = schedule;
+  schedule.finalUrl = 'https://campus.example.edu/__queue?next=/ru/schedule';
+  await openApp(page, '/campus');
+  await page.getByRole('button', { name: 'Войти' }).click();
+  // Оценки открытый раздел спрашивает отдельно, и с их ответом общее пояснение исчезает.
+  await expect(page.getByText('Обновлено сегодня в 09:30')).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Кампус поставил в очередь' })).toHaveCount(0);
+  await expect(region(page, 'Сегодня')).toContainText('Не обновлено: кампус поставил в очередь');
+  schedule.finalUrl = finalUrl;
+  await refreshLater(page);
+  await expect(region(page, 'Сегодня').getByRole('listitem')).toHaveCount(2);
+});
