@@ -146,7 +146,7 @@ function parseInline(source: string, style: Style = { bold: false, href: null })
     if ((char === 'h' || char === 'H') && style.href === null && !isWord(source[position - 1]) && /^https?:\/\//i.test(rest)) {
       const found = /^https?:\/\/[^\s<>[\]"*]+/i.exec(source.slice(position, position + maxUrl))?.[0] ?? '';
       // Точка и скобка в конце принадлежат предложению, а не адресу.
-      const url = found.replace(found.includes('(') ? /[.,;:!?']+$/ : /[.,;:!?')]+$/, '');
+      const url = trimEndOf(found, found.includes('(') ? ".,;:!?'" : ".,;:!?')");
       const href = safeUrl(url);
       if (href !== null) {
         flush();
@@ -163,6 +163,19 @@ function parseInline(source: string, style: Style = { bold: false, href: null })
   return result;
 }
 
+/** Убирает с конца знаки из набора. Регулярное выражение с `+$` на длинных повторах работает квадратично. */
+function trimEndOf(text: string, chars: string): string {
+  let end = text.length;
+  while (end > 0 && chars.includes(text[end - 1] ?? '')) end -= 1;
+  return text.slice(0, end);
+}
+
+/** Всё до подсказки: первой кавычки, перед которой стоит пробел. */
+function withoutHint(text: string): string {
+  const quote = /\s["']/.exec(text);
+  return quote ? text.slice(0, quote.index).trimEnd() : text;
+}
+
 /** Адрес из `(адрес "подсказка")`: учитывает скобки внутри. `length` вместе с закрывающей скобкой. */
 function readTarget(source: string): { url: string; length: number } | null {
   let depth = 0;
@@ -173,15 +186,25 @@ function readTarget(source: string): { url: string; length: number } | null {
     if (char === '(') depth += 1;
     if (char === ')') {
       if (depth > 0) depth -= 1;
-      else return { url: source.slice(0, index).trim().replace(/\s+["'].*$/, '').replace(/^<(.*)>$/, '$1'), length: index + 1 };
+      else return { url: withoutHint(source.slice(0, index).trim()).replace(/^<(.*)>$/, '$1'), length: index + 1 };
     }
   }
   return null;
 }
 
 const listItem = /^([ \t]*)(?:([-*+•])|(\d{1,9})[.)])[ \t]+(\S.*)$/;
-const heading = /^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/;
+const headingStart = /^ {0,3}#{1,6}[ \t]+/;
 const rule = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
+
+/** Текст заголовка без решёток по краям. `null`: это не заголовок. */
+function readHeading(line: string): string | null {
+  const start = headingStart.exec(line)?.[0].length;
+  if (start === undefined) return null;
+  const text = trimEndOf(line.slice(start), ' \t');
+  const bare = trimEndOf(text, '#');
+  // Решётки в конце это разметка, только если перед ними пробел: `C#` остаётся как есть.
+  return bare !== text && /[ \t]$/.test(bare.slice(-1)) ? trimEndOf(bare, ' \t') : text;
+}
 
 export function parseMarkdown(source: string): Block[] {
   const blocks: Block[] = [];
@@ -217,8 +240,8 @@ export function parseMarkdown(source: string): Block[] {
       closeAll();
       continue;
     }
-    const title = heading.exec(line)?.[1];
-    if (title !== undefined) {
+    const title = readHeading(line);
+    if (title !== null) {
       closeAll();
       const content = parseInline(title);
       if (content.length > 0) blocks.push({ type: 'heading', content });

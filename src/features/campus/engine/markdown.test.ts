@@ -111,3 +111,24 @@ it('незнакомый формат показывается как обычн
   ]);
   expect(parseBody('**а**', 'markdown')).toEqual([{ type: 'paragraph', content: [text('а', true)] }]);
 });
+
+it('заголовок: решётки и пробелы по краям', () => {
+  const titles = { '## а ##': 'а', '# C#': 'C#', '# #': '#', '#   а \t ': 'а', '# а ## #': 'а ##', '   ###### а #': 'а' };
+  for (const [source, title] of Object.entries(titles)) expect(parseMarkdown(source), source).toEqual([{ type: 'heading', content: [text(title)] }]);
+  for (const source of ['#а', '####### а', '#']) expect(parseMarkdown(source)[0]?.type, source).toBe('paragraph');
+});
+
+it('длинные повторы в любой строке разбираются за линейное время', () => {
+  const long = 49_000;
+  const starts = ['# a', '# ', '- ', '1. ', '---', '> ', '[а](x', '[а](https://e.com/', 'https://e.com/', '<https://e.com/', '**', ''];
+  const fills = [' ', '\t', '#', ' #', '-', '- ', '.', ')', '(', '*', '"', ' "', '\u2028', '&', '_ '];
+  const ends = ['b', '\u2028', ')'];
+  for (const start of starts)
+    for (const fill of fills)
+      for (const end of ends) {
+        const started = performance.now();
+        parseMarkdown(start + fill.repeat(long / fill.length) + end);
+        // Обычно до 50 мс. Прежнее выражение тратило больше двух секунд уже на первом наборе.
+        expect(performance.now() - started, JSON.stringify([start, fill, end])).toBeLessThan(1500);
+      }
+}, 120_000);
