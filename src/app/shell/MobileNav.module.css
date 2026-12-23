@@ -50,6 +50,7 @@
 .item[aria-current='page'],
 .active {
   color: var(--on-light);
+  transition: none;
   background: linear-gradient(180deg, var(--light), var(--light-2) 150%);
   box-shadow: 0 0 22px -6px var(--accent-glow);
 }

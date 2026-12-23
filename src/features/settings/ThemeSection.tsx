@@ -1,4 +1,5 @@
 import { useId, type CSSProperties } from 'react';
+import { BackgroundControls } from '@/app/background/BackgroundControls';
 import { useTheme } from '@/app/theme/useTheme';
 import { buildTheme, presetNames, presets, type ThemeChoice } from '@/design/theme/theme';
 import styles from './settings.module.css';
@@ -48,6 +49,7 @@ export default function ThemeSection() {
           </span>
         </label>
       )}
+      <BackgroundControls />
     </>
   );
 }

@@ -82,6 +82,19 @@ export function themeColors(base: Oklch) {
   } satisfies Record<string, Oklch>;
 }
 
+/**
+ * Фон «Стекло» и «Прозрачный»: под страницей обои рабочего стола, хоть белые, хоть чёрные.
+ * Проценты непрозрачности. Меньшие значения не проходят проверку контраста 4.5:1 в theme.test.ts.
+ */
+export const openSurfaces = {
+  /** Слой цвета темы поверх обоев. Текста прямо на нём нет, поэтому нижняя граница невелика. */
+  strength: { min: 15, max: 85, initial: 40 },
+  /** Подложка карточек, заголовка страницы и названия. */
+  backing: 68,
+  glass: 88,
+  raised: 94,
+} as const;
+
 export type ThemeToken = keyof ReturnType<typeof themeColors>;
 
 export const buildTheme = (choice: ThemeChoice): Record<`--${ThemeToken}`, string> =>

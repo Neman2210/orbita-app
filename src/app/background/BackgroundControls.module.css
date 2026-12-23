@@ -1,0 +1,16 @@
+.controls {
+  display: grid;
+  gap: var(--s-3);
+  margin-top: var(--s-5);
+  padding-top: var(--s-4);
+  border-top: 1px solid var(--line);
+}
+
+.title {
+  font-weight: 600;
+}
+
+.problem {
+  font-size: var(--t-sm);
+  color: var(--warning);
+}

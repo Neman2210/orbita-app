@@ -10,5 +10,6 @@ export { Menu, type MenuItem, type MenuTriggerProps } from './components/Menu';
 export { PageHeader } from './components/PageHeader';
 export { PillNav, type PillNavItem } from './components/PillNav';
 export { ProgressBar, ProgressRing } from './components/Progress';
+export { Slider } from './components/Slider';
 export { showToast, type ToastOptions } from './components/toast';
 export { Toaster } from './components/Toaster';

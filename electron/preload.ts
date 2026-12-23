@@ -1,8 +1,17 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import { sectionEvent, type Channel, type Channels, type OrbitaBridge } from './shared/bridge.ts';
+import { backgroundEvent, sectionEvent, type Channel, type Channels, type OrbitaBridge } from './shared/bridge.ts';
 
 const call = <C extends Channel>(channel: C, ...args: Channels[C]['args']) =>
   ipcRenderer.invoke(channel, ...args) as Promise<Channels[C]['result']>;
+
+/** Подписка на сообщения main. Событие Electron странице не отдаём, только данные. */
+const subscribe =
+  <T>(channel: string) =>
+  (listener: (value: T) => void) => {
+    const forward = (_event: unknown, value: T) => listener(value);
+    ipcRenderer.on(channel, forward);
+    return () => void ipcRenderer.off(channel, forward);
+  };
 
 // Каждая функция перечислена явно: сам ipcRenderer страница не получает.
 const bridge: OrbitaBridge = {
@@ -29,16 +38,14 @@ const bridge: OrbitaBridge = {
     pickProgram: (itemId) => call('launcher:pick-program', itemId),
     listPrograms: () => call('launcher:list-programs'),
     forgetProgram: (itemId) => call('launcher:forget-program', itemId),
+    getBackground: () => call('background:get'),
+    onBackground: subscribe(backgroundEvent),
     getAutostart: () => call('launcher:get-autostart'),
     setAutostart: (enabled) => call('launcher:set-autostart', enabled),
   },
   getAppVersion: () => call('app:version'),
   openSection: (path) => call('app:open-section', path),
-  onOpenSection: (listener) => {
-    const forward = (_event: unknown, path: string) => listener(path);
-    ipcRenderer.on(sectionEvent, forward);
-    return () => ipcRenderer.off(sectionEvent, forward);
-  },
+  onOpenSection: subscribe(sectionEvent),
 };
 
 contextBridge.exposeInMainWorld('orbita', bridge);

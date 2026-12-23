@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { app, BrowserWindow, shell } from 'electron';
+import { trackWindow } from './ipc/background.ts';
 import { appUrl, isAppUrl } from './origin.ts';
 import { sectionEvent } from './shared/bridge.ts';
 
@@ -53,10 +54,13 @@ export function createWindow(path = '/'): BrowserWindow {
   window.on('closed', () => {
     if (mainWindow === window) mainWindow = null;
   });
+  trackWindow(window);
   void window.loadURL(appUrl(path));
   mainWindow = window;
   return window;
 }
+
+export const getMainWindow = (): BrowserWindow | null => mainWindow;
 
 /** Поднимает главное окно, при необходимости создаёт его заново, и открывает в нём раздел. */
 export function showMainWindow(path?: string): void {

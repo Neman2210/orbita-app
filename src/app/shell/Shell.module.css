@@ -66,14 +66,27 @@
   font: 650 1.75rem / 1 var(--font-display);
 }
 
+/* Поверх обоев название стоит на своей «пилюле», как меню. */
+:global(html[data-background]) .brand {
+  padding: 8px 18px 8px 12px;
+  border-radius: var(--r-pill);
+  background: var(--glass);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
 .brand svg {
   color: var(--accent);
 }
 
-.settings {
+.tools {
+  display: flex;
+  gap: var(--s-2);
+  justify-self: end;
+}
+
+.tool {
   display: grid;
   place-items: center;
-  justify-self: end;
   width: 48px;
   height: 48px;
   border-radius: 50%;
@@ -85,12 +98,13 @@
   transition: color var(--fast);
 }
 
-.settings:hover {
+.tool:hover {
   color: var(--text);
 }
 
-.settings[aria-current='page'] {
+.tool[aria-current='page'] {
   color: var(--on-light);
+  transition: none;
   background: linear-gradient(180deg, var(--light), var(--light-2) 140%);
 }
 
@@ -122,13 +136,13 @@
 }
 
 /* Восемь разделов: сначала уходят значки, потом у неактивных пунктов остаются только значки. */
-@media (min-width: 1100px) and (max-width: 1339px) {
+@media (min-width: 1240px) and (max-width: 1419px) {
   .nav svg {
     display: none;
   }
 }
 
-@media (max-width: 1099px) {
+@media (max-width: 1239px) {
   .nav a {
     padding-inline: 13px;
   }
@@ -168,6 +182,6 @@
   -webkit-app-region: no-drag;
 }
 
-:global([data-platform='electron']) .settings {
+:global([data-platform='electron']) .tools {
   margin-right: max(0px, calc(100vw - env(titlebar-area-width, 100vw) - var(--s-3)));
 }

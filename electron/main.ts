@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { app, Menu, net, protocol } from 'electron';
 import { z } from 'zod';
+import { registerBackground, wallpaperFile, wallpaperPath } from './ipc/background.ts';
 import { registerCampus } from './ipc/campus.ts';
 import { handle } from './ipc/guard.ts';
 import { registerHttp } from './ipc/http.ts';
@@ -10,7 +11,7 @@ import { registerSecrets } from './ipc/secrets.ts';
 import { appScheme, setDevServer } from './origin.ts';
 import { resolveAsset } from './resolveAsset.ts';
 import { contentSecurityPolicy } from './shared/csp.ts';
-import { createWindow, showMainWindow } from './window.ts';
+import { createWindow, getMainWindow, showMainWindow } from './window.ts';
 
 const dist = join(__dirname, '..', 'dist');
 
@@ -27,13 +28,15 @@ protocol.registerSchemesAsPrivileged([
 
 function serveApp(): void {
   protocol.handle(appScheme, async ({ url, method }) => {
-    const file = method === 'GET' ? resolveAsset(dist, new URL(url).pathname) : null;
+    const { pathname } = new URL(url);
+    const file = method !== 'GET' ? null : pathname === wallpaperPath ? wallpaperFile() : resolveAsset(dist, pathname);
     if (!file) return new Response(null, { status: 404 });
     try {
       const response = await net.fetch(pathToFileURL(file).toString());
       const headers = new Headers(response.headers);
       headers.set('Content-Security-Policy', `${contentSecurityPolicy}; frame-ancestors 'none'`);
-      headers.set('X-Content-Type-Options', 'nosniff');
+      // У копии обоев Windows нет расширения, тип картинки браузер определяет сам.
+      if (pathname !== wallpaperPath) headers.set('X-Content-Type-Options', 'nosniff');
       return new Response(response.body, { status: response.status, headers });
     } catch {
       return new Response(null, { status: 404 });
@@ -60,6 +63,7 @@ if (!app.requestSingleInstanceLock()) {
     registerSecrets();
     registerCampus();
     registerHttp();
+    registerBackground(getMainWindow);
     createWindow();
   });
 }

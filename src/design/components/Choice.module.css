@@ -150,6 +150,7 @@
 
 .segment input:checked + span {
   color: var(--on-light);
+  transition: none;
   background: var(--light);
 }
 

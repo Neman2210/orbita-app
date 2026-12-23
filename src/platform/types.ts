@@ -108,12 +108,30 @@ export interface BoundProgram {
   name: string;
 }
 
+/** Положение обоев, как в параметрах Windows. */
+export type WallpaperFit = 'fill' | 'fit' | 'stretch' | 'center' | 'tile' | 'span';
+
+export interface BackgroundState {
+  /** `false`: в Windows выключены эффекты прозрачности. */
+  available: boolean;
+  /** Адрес картинки обоев внутри приложения. `null`: на рабочем столе сплошной цвет `color`. */
+  image: string | null;
+  fit: WallpaperFit;
+  color: string;
+  /** Экран, на котором стоит окно, относительно левого верхнего угла страницы. */
+  display: { x: number; y: number; width: number; height: number };
+}
+
 /** Есть только в Electron. */
 export interface DesktopApi {
   /** Системный диалог выбора программы для ярлыка. `null`: владелец передумал. */
   pickProgram(itemId: string): Promise<BoundProgram | null>;
   listPrograms(): Promise<BoundProgram[]>;
   forgetProgram(itemId: string): Promise<void>;
+  /** Обои рабочего стола для фона «Стекло» и «Прозрачный». */
+  getBackground(): Promise<BackgroundState>;
+  /** Окно сдвинули, обои или настройки Windows сменились. Приходит после первого `getBackground`. */
+  onBackground: (listener: (state: BackgroundState) => void) => () => void;
   getAutostart(): Promise<boolean>;
   setAutostart(enabled: boolean): Promise<void>;
 }

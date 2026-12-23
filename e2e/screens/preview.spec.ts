@@ -7,7 +7,7 @@ for (const [name, title] of Object.entries(palettes)) {
     const device = isPhone(page) ? 'mobile' : 'desktop';
     await openApp(page, '/settings');
     await page.getByText(title, { exact: true }).click();
-    const paths = name === 'green' ? ['settings', 'today', 'week', 'goals', 'notes', 'campus', 'projects', 'launcher'] : ['settings', 'today'];
+    const paths = name === 'green' ? ['settings', 'today', 'week', 'goals', 'notes', 'campus', 'contests', 'projects', 'launcher'] : ['settings', 'today'];
     for (const section of paths) {
       await openApp(page, `/${section}`);
       await page.waitForTimeout(400);

@@ -29,6 +29,13 @@ test('меню стоит сверху на ПК и снизу на телефо
   else expect(box.y).toBeLessThan(40);
 });
 
+test('фон с обоями предлагается только на ПК', async ({ page }) => {
+  await openApp(page, '/settings');
+  await expect(page.getByRole('radiogroup', { name: 'Палитра' })).toBeVisible();
+  await expect(page.getByText('Фон окна')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Фон окна/ })).toHaveCount(0);
+});
+
 test('палитра и свой цвет сохраняются после перезагрузки', async ({ page }) => {
   const accent = () => page.evaluate(() => document.documentElement.style.getPropertyValue('--vivid'));
   await openApp(page, '/settings');
@@ -168,6 +175,24 @@ test('прокрученное содержимое уходит под шапк
   expect(brightest).toBeLessThan(90);
 });
 
+test('активный пункт меню читается с первого кадра, а не когда доедет метка', async ({ page }) => {
+  test.skip(isPhone(page), 'Метка есть только в верхнем меню');
+  await openApp(page, '/launcher');
+  // Сразу после перехода метка ещё едет, а новый пункт уже светлый с тёмным текстом.
+  const looks = await page.evaluate(async () => {
+    const read = () => {
+      const link = document.querySelector('nav a[aria-current="page"]');
+      const { color, backgroundImage } = getComputedStyle(link ?? document.body);
+      return { name: link?.textContent, color, light: backgroundImage.includes('gradient') };
+    };
+    const before = read();
+    document.querySelector<HTMLElement>('nav a[href="/week"]')?.click();
+    while (read().name === before.name) await new Promise(requestAnimationFrame);
+    return [before, read()];
+  });
+  expect(looks[1]).toEqual({ name: 'Неделя', color: looks[0]?.color, light: true });
+});
+
 test('доступность: разметка, имена и контраст по axe', async ({ page }) => {
   test.slow();
   for (const { path } of sections) {
@@ -226,5 +251,5 @@ test('уменьшенная прозрачность убирает размы�
   await openApp(page);
   const nav = page.getByRole('navigation', { name: 'Разделы' });
   expect(await nav.evaluate((element) => getComputedStyle(element).backdropFilter)).toBe('none');
-  expect(await nav.locator('a').first().evaluate((element) => getComputedStyle(element).transitionDuration)).toMatch(/^(1e-05s|0\.00001s)/);
+  expect(await nav.locator('a').first().evaluate((element) => getComputedStyle(element).transitionProperty)).toBe('none');
 });

@@ -48,5 +48,7 @@
 
 .item[aria-current='page'] {
   color: var(--on-light);
+  /* Без перехода: иначе светлый текст мгновение лежал бы на светлом. */
+  transition: none;
   background: linear-gradient(180deg, var(--light), var(--light-2) 140%);
 }

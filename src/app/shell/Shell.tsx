@@ -3,7 +3,9 @@ import { Suspense, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { ErrorBoundary } from '@/app/ErrorBoundary';
 import { features } from '@/app/registry';
-import { Backdrop, PillNav, Toaster } from '@/design';
+import { BackgroundButton } from '@/app/background/BackgroundButton';
+import { WindowBackground } from '@/app/background/WindowBackground';
+import { PillNav, Toaster } from '@/design';
 import { useIsPhone } from '@/lib/useMediaQuery';
 import { getPlatform } from '@/platform';
 import { MobileNav } from './MobileNav';
@@ -44,7 +46,7 @@ export function Shell() {
 
   return (
     <div className={styles.shell}>
-      <Backdrop />
+      <WindowBackground />
       <div ref={topEdge} className={styles.topEdge} aria-hidden />
       <a href="#content" className={styles.skip}>
         К содержанию
@@ -56,9 +58,12 @@ export function Shell() {
             <span>Орбита</span>
           </Link>
           <PillNav label="Разделы" items={mainItems} className={styles.nav} />
-          <NavLink to="/settings" className={styles.settings} aria-label="Настройки" title="Настройки">
-            <Settings2 size={19} aria-hidden />
-          </NavLink>
+          <div className={styles.tools}>
+            <BackgroundButton className={styles.tool} />
+            <NavLink to="/settings" className={styles.tool} aria-label="Настройки" title="Настройки">
+              <Settings2 size={19} aria-hidden />
+            </NavLink>
+          </div>
         </header>
       )}
       <main ref={main} id="content" tabIndex={-1} className={styles.main}>

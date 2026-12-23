@@ -7,8 +7,19 @@ import { _electron, expect, test as base, type ElectronApplication, type Page } 
 
 export { expect };
 
-export const launch = (userData: string, args: string[] = []): Promise<ElectronApplication> =>
-  _electron.launch({ args: [noCampus, ...args, '.'], env: { ...process.env, ORBITA_USER_DATA: userData, ORBITA_HIDDEN: '1' } });
+/**
+ * Настоящее приложение для тестов: невидимое окно, свой профиль, без кампуса и без обоев владельца
+ * (`ORBITA_WALLPAPER` пустой или путь к придуманной картинке).
+ */
+export const launch = (
+  userData: string,
+  args: string[] = [],
+  env: Record<string, string> = {},
+): Promise<ElectronApplication> =>
+  _electron.launch({
+    args: [noCampus, ...args, '.'],
+    env: { ...process.env, ORBITA_USER_DATA: userData, ORBITA_HIDDEN: '1', ORBITA_WALLPAPER: '', ...env },
+  });
 
 /** Приложение с пустым временным профилем: данные владельца не затрагиваются. */
 export const test = base.extend<{ userData: string; app: ElectronApplication; view: Page }>({

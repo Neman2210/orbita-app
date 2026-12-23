@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { compositeRgb, contrastRatio, hexToOklch, toHex, toRgb, type Oklch } from './color';
-import { baseColor, buildTheme, defaultTheme, presetNames, themeColors, type ThemeChoice, type ThemeToken } from './theme';
+import {
+  baseColor,
+  buildTheme,
+  defaultTheme,
+  openSurfaces,
+  presetNames,
+  themeColors,
+  type ThemeChoice,
+  type ThemeToken,
+} from './theme';
 
 /** Самые светлые фоны, на которых встречается текст: свечение под карточкой и стекло над белым. */
 function backgrounds(base: Oklch) {
@@ -64,6 +73,43 @@ describe('контраст темы', () => {
         }),
       ),
     );
+    expect(problems).toEqual([]);
+  });
+});
+
+describe('фон с обоями рабочего стола', () => {
+  const samples: Oklch[] = [
+    ...presetNames.map((preset) => baseColor({ ...defaultTheme, preset })),
+    ...['#000000', '#ffffff', '#ff0000', '#00ff00', '#0000ff', '#ffff00', '#00ffff', '#ff00ff'].map(hexToOklch),
+  ];
+  const wallpapers = { белые: [1, 1, 1], чёрные: [0, 0, 0] } as const;
+
+  it.each(Object.entries(wallpapers))('%s обои, самое слабое затемнение: текст не ниже 4.5:1', (_name, wallpaper) => {
+    const problems = samples.flatMap((base) => {
+      const colors = themeColors(base);
+      const veil = (token: 'bg' | 'solid', percent: number) => ({ ...colors[token], alpha: percent / 100 });
+      const scrim = compositeRgb(
+        colors['glow-soft'],
+        compositeRgb(veil('bg', openSurfaces.strength.min), wallpaper),
+      );
+      const backing = compositeRgb(veil('bg', openSurfaces.backing), scrim);
+      const surfaces = {
+        заголовок: backing,
+        карточка: compositeRgb(colors['card-top'], backing),
+        'карточка, низ': compositeRgb(colors['card-bottom'], backing),
+        тонированная: compositeRgb(colors['tinted-bottom'], backing),
+        яркая: compositeRgb(colors['vivid-top'], backing),
+        'строка под курсором': compositeRgb(colors.hover, compositeRgb(colors['card-top'], backing)),
+        меню: compositeRgb(veil('solid', openSurfaces.glass), scrim),
+        окно: compositeRgb(veil('solid', openSurfaces.raised), scrim),
+      };
+      return Object.entries(surfaces).flatMap(([surface, background]) =>
+        (['text', 'text-2', 'text-3', 'accent'] as const).flatMap((token) => {
+          const ratio = contrastRatio(toRgb(colors[token]), background);
+          return ratio < 4.5 ? [`${toHex(base)} ${token} на «${surface}»: ${ratio.toFixed(2)}`] : [];
+        }),
+      );
+    });
     expect(problems).toEqual([]);
   });
 });
