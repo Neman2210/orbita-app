@@ -81,7 +81,10 @@ const taskFields = record({
   done: z.boolean().default(false),
   doneAt: timestamp.nullable().default(null),
   /** Место в топ-3 дня `date`. */
-  top3Slot: z.union([z.literal(1), z.literal(2), z.literal(3)]).nullable().default(null),
+  top3Slot: z
+    .union([z.literal(1), z.literal(2), z.literal(3)])
+    .nullable()
+    .default(null),
   recurrence: recurrenceSchema.nullable().default(null),
   /** У задачи, вынесенной из повторов: id исходной. */
   seriesId: z.uuid().nullable().default(null),
@@ -233,7 +236,10 @@ const contestMarkFields = record({
   title: z.string().min(1),
   url: webUrl,
   deadline: isoDate.nullable().default(null),
+  start: isoDate.nullable().default(null),
   source: z.string().default(''),
+  /** Ключи и адреса события во всех источниках: отметка находит его, когда главный источник пропал. */
+  aliases: z.array(record({ key: z.string(), url: z.string() })).default([]),
 });
 
 /** Синхронизируемые таблицы: поля раздела и индексы Dexie. Порядок важен: родители раньше детей. */

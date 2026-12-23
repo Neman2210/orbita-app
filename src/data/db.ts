@@ -38,7 +38,16 @@ const localStores = {
 export function createDatabase(name = 'orbita'): OrbitaDatabase {
   const db = new Dexie(name) as OrbitaDatabase;
   const syncedStores = Object.fromEntries(syncedTables.map((table) => [table, entities[table].indexes]));
-  // Меняя индексы или форму данных, добавь version(2) с upgrade, а эту строку не трогай.
+  // Меняя индексы или форму данных, добавь следующую version с upgrade, а прежние строки не трогай.
   db.version(1).stores({ ...syncedStores, ...localStores });
+  db.version(2).upgrade((tx) =>
+    tx
+      .table<Record<string, unknown>>('contestMarks')
+      .toCollection()
+      .modify((mark) => {
+        mark['start'] ??= null;
+        mark['aliases'] ??= [];
+      }),
+  );
   return db;
 }
