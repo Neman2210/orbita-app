@@ -2,9 +2,16 @@ import { lookup } from 'node:dns/promises';
 import http, { type IncomingMessage } from 'node:http';
 import https from 'node:https';
 import { isIP, type LookupFunction } from 'node:net';
+import type { Duplex } from 'node:stream';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
-import type { Failure, FailReason, HttpRequest, HttpResponse } from '../../src/platform/types.ts';
-import { isPublicAddress } from './address.ts';
+import {
+  campusOrigin,
+  type Failure,
+  type FailReason,
+  type HttpRequest,
+  type HttpResponse,
+} from '../../src/platform/types.ts';
+import { isPublicAddress, isSubstitutedAddress } from './address.ts';
 
 export interface HttpClientOptions {
   /** Все адреса имени. */
@@ -36,13 +43,21 @@ class HttpFailure extends Error {
 }
 
 const redirectStatuses = [301, 302, 303, 307, 308];
-const decoders = { gzip: createGunzip, 'x-gzip': createGunzip, br: createBrotliDecompress, deflate: createInflate };
+/** Map, а не объект: имя сжатия присылает сайт, и `constructor` нашёлся бы в любом объекте. */
+const decoders = new Map<string, () => Duplex>([
+  ['gzip', createGunzip],
+  ['x-gzip', createGunzip],
+  ['br', createBrotliDecompress],
+  ['deflate', createInflate],
+]);
+const campusHost = new URL(campusOrigin).hostname;
+const ignore = () => undefined;
 
 /**
  * Запросы к открытым страницам. Cookies нет вообще, с сессиями приложения и кампуса ничего общего.
  * Имя разрешаем сами, проверяем все адреса и подключаемся ровно к проверенным: сайт не может
  * ответить на проверку публичным адресом, а на соединение домашним. Каждое перенаправление проходит
- * тот же путь заново.
+ * тот же путь заново. Срок общий: DNS, соединение, заголовки, тело и любые странные ответы сервера.
  */
 export function createHttpClient(overrides: Partial<HttpClientOptions> = {}) {
   const options = { ...defaults, ...overrides };
@@ -57,23 +72,30 @@ export function createHttpClient(overrides: Partial<HttpClientOptions> = {}) {
     if (url.protocol !== 'https:') throw new HttpFailure('denied', 'Разрешены только адреса https.');
     if (url.username || url.password) throw new HttpFailure('denied', 'Адрес с логином запрещён.');
     if (url.port && Number(url.port) !== options.port) throw new HttpFailure('denied', 'Нестандартный порт запрещён.');
+    // У кампуса своя сессия и свой список адресов. Точка в конце имени это то же имя.
+    if (url.hostname.replace(/\.$/, '') === campusHost) {
+      throw new HttpFailure('denied', 'Кампус читается только через раздел «Кампус».');
+    }
     return url;
   }
+
+  /** Какие из ответов DNS годятся. Имя могло вернуть и местный, и открытый адрес: местный просто не используем. */
+  const isUsable = (address: string) =>
+    options.isAllowedAddress(address) || (options.tls && options.port === 443 && isSubstitutedAddress(address));
 
   async function addressesOf(url: URL) {
     const hostname = url.hostname.replace(/^\[|\]$/g, '');
     const version = isIP(hostname);
-    const addresses = version ? [{ address: hostname, family: version }] : await options.resolve(hostname);
-    if (addresses.length === 0) throw new HttpFailure('not-found', 'Сайт не найден.');
-    // Хватит одного закрытого адреса из нескольких, чтобы не доверять всему ответу.
-    if (!addresses.every(({ address }) => options.isAllowedAddress(address))) {
-      throw new HttpFailure('denied', 'Адрес ведёт в местную сеть, запрос не отправлен.');
-    }
-    return addresses;
+    const found = version ? [{ address: hostname, family: version }] : await options.resolve(hostname);
+    if (found.length === 0) throw new HttpFailure('not-found', 'Сайт не найден.');
+    const usable = found.filter(({ address }) => (version ? options.isAllowedAddress(address) : isUsable(address)));
+    if (usable.length === 0) throw new HttpFailure('denied', 'Адрес ведёт в местную сеть, запрос не отправлен.');
+    return usable;
   }
 
   async function send(url: URL, { method, headers, body }: HttpRequest, signal: AbortSignal): Promise<IncomingMessage> {
-    const addresses = await abortable(addressesOf(url), signal);
+    const addresses = await addressesOf(url);
+    signal.throwIfAborted();
     const pinned: LookupFunction = (_hostname, { all }, callback) => {
       const [first] = addresses;
       if (all) callback(null, addresses);
@@ -98,10 +120,23 @@ export function createHttpClient(overrides: Partial<HttpClientOptions> = {}) {
           // Новое соединение на каждый запрос: чужое, уже открытое, не подхватывается.
           agent: false,
           signal,
+          // Явно, чтобы переменная NODE_TLS_REJECT_UNAUTHORIZED не могла отключить проверку.
+          rejectUnauthorized: true,
         },
-        resolve,
+        (response) => {
+          // Ответ могут бросить на полпути: ошибка потока без слушателя уронила бы весь процесс.
+          response.on('error', ignore);
+          resolve(response);
+        },
       );
       request.on('error', reject);
+      // «101 Switching Protocols»: обычного ответа после него не будет.
+      request.on('upgrade', (_response, socket) => {
+        socket.on('error', ignore);
+        socket.destroy();
+        reject(new HttpFailure('failed', 'Сайт ответил не страницей.'));
+      });
+      request.on('close', () => reject(new Error('Соединение закрыто без ответа')));
       request.end(body);
     });
   }
@@ -112,7 +147,7 @@ export function createHttpClient(overrides: Partial<HttpClientOptions> = {}) {
     if (Number(response.headers['content-length']) > options.maxBytes) throw tooLarge();
 
     const encoding = response.headers['content-encoding']?.trim().toLowerCase() ?? 'identity';
-    const unpack = encoding === 'identity' ? null : decoders[encoding as keyof typeof decoders];
+    const unpack = encoding === '' || encoding === 'identity' ? null : decoders.get(encoding);
     if (unpack === undefined) throw new HttpFailure('failed', 'Сайт ответил в неизвестном сжатии.');
 
     let received = 0;
@@ -123,7 +158,8 @@ export function createHttpClient(overrides: Partial<HttpClientOptions> = {}) {
     const stream = unpack ? response.pipe(unpack()) : response;
     // Обрыв исходного потока pipe сам дальше не передаёт.
     if (stream !== response) response.on('error', (error) => stream.destroy(error));
-    signal.addEventListener('abort', () => stream.destroy(new Error('aborted')), { once: true });
+    stream.on('error', ignore);
+    signal.addEventListener('abort', () => stream.destroy(), { once: true });
 
     const chunks: Buffer[] = [];
     let size = 0;
@@ -135,40 +171,57 @@ export function createHttpClient(overrides: Partial<HttpClientOptions> = {}) {
     return Buffer.concat(chunks);
   }
 
-  return async function request(input: HttpRequest): Promise<HttpResponse | Failure> {
-    const timeout = AbortSignal.timeout(input.timeoutMs);
-    const signal = input.signal ? AbortSignal.any([timeout, input.signal]) : timeout;
-    let response: IncomingMessage | undefined;
-    try {
-      let url = parseTarget(input.url);
-      let current = input;
-      for (let hop = 0; ; hop++) {
-        signal.throwIfAborted();
-        response = await send(url, current, signal);
+  async function follow(input: HttpRequest, signal: AbortSignal): Promise<HttpResponse> {
+    let url = parseTarget(input.url);
+    let current = input;
+    for (let hop = 0; ; hop++) {
+      const response = await send(url, current, signal);
+      try {
         const status = response.statusCode ?? 0;
         const { location } = response.headers;
         if (!redirectStatuses.includes(status) || !location) {
           const contentType = response.headers['content-type'] ?? '';
-          const body = decode(await read(response, signal), contentType);
-          return { ok: true, status, finalUrl: url.href, contentType, body };
+          return { ok: true, status, finalUrl: url.href, contentType, body: decode(await read(response, signal), contentType) };
         }
-        response.destroy();
         if (hop >= options.maxRedirects) throw new HttpFailure('failed', 'Слишком много перенаправлений.');
         url = parseTarget(location, url.href);
         // Как в браузере: после 303, а для POST и после 301 и 302 дальше идёт GET без тела.
         if (status === 303 || (current.method === 'POST' && status < 303)) {
           current = { ...current, method: 'GET', body: undefined, headers: withoutContentType(current.headers) };
         }
+      } finally {
+        response.destroy();
       }
+    }
+  }
+
+  return async function request(input: HttpRequest): Promise<HttpResponse | Failure> {
+    if (input.signal?.aborted) return fail('cancelled', 'Запрос отменён.');
+    // Свой таймер вместо AbortSignal.timeout: тот не держит процесс и может исчезнуть при сборке мусора.
+    const controller = new AbortController();
+    const { signal } = controller;
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, input.timeoutMs);
+    const cancel = () => controller.abort();
+    input.signal?.addEventListener('abort', cancel, { once: true });
+    try {
+      // Гонка с отменой: ответ приходит в срок, даже если какой-то шаг не заметил сигнала.
+      return await abortable(follow(input, signal), signal);
     } catch (error) {
       if (input.signal?.aborted) return fail('cancelled', 'Запрос отменён.');
-      if (timeout.aborted) return fail('timeout', 'Сайт не ответил вовремя.');
+      if (timedOut) return fail('timeout', 'Сайт не ответил вовремя.');
       if (error instanceof HttpFailure) return fail(error.reason, error.message);
       const { code } = error as NodeJS.ErrnoException;
       if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return fail('not-found', 'Сайт не найден.');
       return fail('failed', 'Не удалось загрузить страницу.');
     } finally {
-      response?.destroy();
+      clearTimeout(timer);
+      input.signal?.removeEventListener('abort', cancel);
+      // Всё, что ещё не закрыто, закрывается вместе с запросом.
+      controller.abort();
     }
   };
 }
@@ -178,13 +231,11 @@ const fail = (reason: FailReason, message: string): Failure => ({ ok: false, rea
 const withoutContentType = (headers: HttpRequest['headers']) =>
   Object.fromEntries(Object.entries(headers ?? {}).filter(([name]) => name.toLowerCase() !== 'content-type'));
 
-/** DNS-запрос отменить нельзя, но ждать его после отмены незачем. */
+/** Ждёт результат, но не дольше сигнала. DNS-запрос, например, отменить нельзя, а ждать его уже незачем. */
 function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise((resolve, reject) => {
-    const stop = () => reject(new Error('aborted'));
-    if (signal.aborted) stop();
-    signal.addEventListener('abort', stop, { once: true });
-    promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
+    signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+    promise.then(resolve, reject);
   });
 }
 

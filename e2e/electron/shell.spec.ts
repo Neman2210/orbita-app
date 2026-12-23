@@ -178,6 +178,7 @@ test('http: до местного сервера запрос не доходи�
       ['https://127.0.0.1/', {}],
       ['https://localhost/', {}],
       [`http://127.0.0.1:${localPort}/`, {}],
+      ['https://campus.example.edu/ru', {}],
       ['https://127.0.0.1/', { Cookie: 'a=1' }],
     ] as [string, Record<string, string>][]) {
       const request = window.orbita?.http.request(crypto.randomUUID(), { url, method: 'GET', headers, timeoutMs: 3000 });
@@ -186,6 +187,6 @@ test('http: до местного сервера запрос не доходи�
     return seen;
   }, port);
   server.close();
-  expect(results).toEqual(['denied', 'denied', 'denied', 'denied', 'отклонено']);
+  expect(results).toEqual(['denied', 'denied', 'denied', 'denied', 'denied', 'отклонено']);
   expect(hits).toBe(0);
 });

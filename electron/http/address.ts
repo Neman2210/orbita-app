@@ -31,6 +31,10 @@ closedV6.addSubnet('2001:db8::', 32, 'ipv6');
 closedV6.addSubnet('2002::', 16, 'ipv6');
 closedV6.addSubnet('3fff::', 20, 'ipv6');
 
+/** `198.18.0.0/15`: сюда VPN-программы с «fake-IP» подменяют ответы DNS, чтобы забрать соединение себе. */
+const substitutedV4 = new BlockList();
+substitutedV4.addSubnet('198.18.0.0', 15, 'ipv4');
+
 /** Адрес в открытом интернете: не этот компьютер, не домашняя сеть, не служебный. */
 export function isPublicAddress(address: string): boolean {
   const version = isIP(address);
@@ -38,3 +42,10 @@ export function isPublicAddress(address: string): boolean {
   if (version === 6) return globalV6.check(address, 'ipv6') && !closedV6.check(address, 'ipv6');
   return false;
 }
+
+/**
+ * Подменный адрес VPN. Годится только как ответ DNS и только вместе с проверкой сертификата:
+ * тогда на другом конце именно тот сайт, чьё имя мы спрашивали, кто бы ни проводил соединение.
+ */
+export const isSubstitutedAddress = (address: string): boolean =>
+  isIP(address) === 4 && substitutedV4.check(address, 'ipv4');
