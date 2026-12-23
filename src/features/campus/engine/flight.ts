@@ -8,8 +8,8 @@ const maxDepth = 100;
 const maxHops = 200;
 
 export interface FlightStats {
-  /** Длина склеенного потока в байтах UTF-8. */
-  bytes: number;
+  /** Длина склеенного потока в символах. */
+  length: number;
   rows: number;
   /** Строки потока и куски, которые не удалось разобрать. */
   broken: number;
@@ -32,31 +32,35 @@ function literalEnd(source: string, start: number): number {
   return -1;
 }
 
+function parseText(literal: string): string | null {
+  try {
+    const value: unknown = JSON.parse(literal);
+    return typeof value === 'string' ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Строка JSON с места `start`. `text: null`: литерал закрыт, но испорчен. `null`: он не закрыт. */
+function readLiteral(script: string, start: number): { text: string | null; end: number } | null {
+  // Обычно в скрипте один вызов, и литерал кончается последней кавычкой: так в разы быстрее поиска.
+  const last = script.lastIndexOf('"') + 1;
+  const whole = last > start + 1 ? parseText(script.slice(start, last)) : null;
+  if (whole !== null) return { text: whole, end: last };
+  const end = literalEnd(script, start);
+  return end === -1 ? null : { text: parseText(script.slice(start, end)), end };
+}
+
 function decodeBase64(text: string): Uint8Array {
   return Uint8Array.from(atob(text), (char) => char.charCodeAt(0));
 }
 
-function concat(parts: readonly Uint8Array[]): Uint8Array {
-  const result = new Uint8Array(parts.reduce((total, part) => total + part.length, 0));
-  let offset = 0;
-  for (const part of parts) {
-    result.set(part, offset);
-    offset += part.length;
-  }
-  return result;
-}
-
 /** Склеенный поток из всех `self.__next_f.push([1,"…"])`. Куски могли разрезать что угодно, даже эмодзи. */
-export function extractFlight(html: string): { bytes: Uint8Array; broken: number } {
-  const parts: Uint8Array[] = [];
-  const encoder = new TextEncoder();
-  let text: string[] = [];
+export function extractFlight(html: string): { flight: string; broken: number } {
+  const chunks: string[] = [];
+  // Двоичный кусок появляется, когда разрез пришёлся на середину буквы, поэтому декодер один на все.
+  const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
   let broken = 0;
-  // Соседние строки кодируются вместе: половинки эмодзи из двух кусков должны встретиться до кодирования.
-  const flush = () => {
-    if (text.length > 0) parts.push(encoder.encode(text.join('')));
-    text = [];
-  };
 
   let position = 0;
   for (;;) {
@@ -73,107 +77,97 @@ export function extractFlight(html: string): { bytes: Uint8Array; broken: number
     // 1: текст, 3: двоичный кусок в base64.
     const push = /\.push\(\s*\[\s*([13])\s*,\s*(?=")/g;
     for (let match = push.exec(script); match; match = push.exec(script)) {
-      const literal = literalEnd(script, push.lastIndex);
-      if (literal === -1) {
+      const literal = readLiteral(script, push.lastIndex);
+      if (!literal) {
         broken += 1;
         break;
       }
+      // Продолжаем после литерала: внутри него мог лежать похожий текст.
+      push.lastIndex = literal.end;
       try {
-        const chunk = JSON.parse(script.slice(push.lastIndex, literal)) as string;
-        if (match[1] === '1') text.push(chunk);
-        else {
-          const binary = decodeBase64(chunk);
-          flush();
-          parts.push(binary);
-        }
+        if (literal.text === null) broken += 1;
+        else if (match[1] === '1') chunks.push(literal.text);
+        else chunks.push(decoder.decode(decodeBase64(literal.text), { stream: true }));
       } catch {
         broken += 1;
       }
-      // Продолжаем после литерала: внутри него мог лежать похожий текст.
-      push.lastIndex = literal;
     }
   }
-  flush();
-  return { bytes: parts.length === 1 && parts[0] ? parts[0] : concat(parts), broken };
+  return { flight: chunks.join(''), broken };
 }
 
-const newline = 10;
-const comma = 44;
-const colon = 58;
-
-function hexDigit(byte: number | undefined): number {
-  if (byte === undefined) return -1;
-  if (byte >= 48 && byte <= 57) return byte - 48;
-  if (byte >= 97 && byte <= 102) return byte - 87;
-  return -1;
+/** Где кончается запись длиной `length` байт UTF-8. Длина строки в JavaScript другая: «ө» это 2 байта, эмодзи 4. */
+function skipBytes(source: string, start: number, length: number): number {
+  let position = start;
+  let left = length;
+  while (left > 0 && position < source.length) {
+    const code = source.charCodeAt(position);
+    const pair = code >= 0xd800 && code < 0xdc00 && position + 1 < source.length;
+    left -= code < 0x80 ? 1 : code < 0x800 ? 2 : pair ? 4 : 3;
+    position += pair ? 2 : 1;
+  }
+  // Ненулевой остаток: поток оборван и записи не хватило.
+  return left > 0 ? source.length + 1 : position;
 }
 
 /** Виды строк, у которых после метки идёт длина в байтах: текст (T) и двоичные данные. */
-const lengthTags = new Set(Array.from('TAOoUSsLlGgMmVb', (char) => char.charCodeAt(0)));
-const textTag = 'T'.charCodeAt(0);
-const errorTag = 'E'.charCodeAt(0);
-
+const lengthTags = 'TAOoUSsLlGgMmVb';
 /** Модули (I), подсказки (H), отладка (D), ошибки (E), потоки (R, r, X, x, C) и прочее без данных страницы. */
-const isServiceTag = (byte: number) => (byte >= 65 && byte <= 90) || byte === 35 || byte === 114 || byte === 120;
+const serviceTag = /[A-Z#rx]/;
 
-function readRows(bytes: Uint8Array): { rows: Map<number, Row>; broken: number; errors: number } {
-  const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
+function readRows(flight: string): { rows: Map<number, Row>; broken: number; errors: number } {
   const rows = new Map<number, Row>();
+  const header = /([0-9a-f]{0,12}):/y;
+  const size = /([0-9a-f]{1,12}),/y;
   let broken = 0;
   let errors = 0;
   let position = 0;
+  // Ищется только когда нужен: записи T идут подряд без переводов строки.
   const lineEnd = () => {
-    const end = bytes.indexOf(newline, position);
-    return end === -1 ? bytes.length : end;
+    const newline = flight.indexOf('\n', position);
+    return newline === -1 ? flight.length : newline;
   };
   // Повтор id бывает только у потоков, где главное значение первое.
   const add = (id: number, row: Row) => {
     if (!rows.has(id)) rows.set(id, row);
   };
 
-  while (position < bytes.length) {
-    if (bytes[position] === newline) {
+  while (position < flight.length) {
+    if (flight[position] === '\n') {
       position += 1;
       continue;
     }
-    let id = 0;
-    let digits = 0;
-    for (let digit = hexDigit(bytes[position]); digit !== -1; digit = hexDigit(bytes[position + digits])) {
-      id = id * 16 + digit;
-      digits += 1;
-    }
-    if (bytes[position + digits] !== colon || digits > 12) {
+    header.lastIndex = position;
+    const match = header.exec(flight);
+    if (!match) {
       broken += 1;
       position = lineEnd() + 1;
       continue;
     }
-    position += digits + 1;
-    const tag = bytes[position] ?? newline;
+    const id = parseInt(match[1] || '0', 16);
+    const start = header.lastIndex;
+    const tag = flight[start] ?? '';
 
-    if (lengthTags.has(tag)) {
-      let length = 0;
-      let end = position + 1;
-      for (let digit = hexDigit(bytes[end]); digit !== -1; digit = hexDigit(bytes[end])) {
-        length = length * 16 + digit;
-        end += 1;
-      }
-      if (bytes[end] !== comma || end === position + 1) {
+    if (tag !== '' && lengthTags.includes(tag)) {
+      size.lastIndex = start + 1;
+      const length = size.exec(flight)?.[1];
+      if (length === undefined) {
         broken += 1;
         position = lineEnd() + 1;
         continue;
       }
-      position = end + 1 + length;
-      if (position > bytes.length) broken += 1;
-      if (tag === textTag) add(id, { text: decoder.decode(bytes.subarray(end + 1, position)) });
+      position = skipBytes(flight, size.lastIndex, parseInt(length, 16));
+      if (position > flight.length) broken += 1;
+      if (tag === 'T') add(id, { text: flight.slice(size.lastIndex, position) });
       continue;
     }
 
     const end = lineEnd();
-    if (isServiceTag(tag)) {
-      if (tag === errorTag) errors += 1;
+    if (serviceTag.test(tag)) {
+      if (tag === 'E') errors += 1;
     } else {
       try {
-        add(id, { model: JSON.parse(decoder.decode(bytes.subarray(position, end))) as unknown });
+        add(id, { model: JSON.parse(flight.slice(start, end)) as unknown });
       } catch {
         broken += 1;
       }
@@ -222,8 +216,8 @@ function collectOwners(rows: Map<number, Row>, names: readonly string[]): Map<st
 
 /** Разбирает страницу. `names`: свойства, по которым потом ищут данные. */
 export function openFlightPage(html: string, names: readonly string[]): FlightPage {
-  const { bytes, broken } = extractFlight(html);
-  const parsed = readRows(bytes);
+  const { flight, broken } = extractFlight(html);
+  const parsed = readRows(flight);
   const { rows } = parsed;
   const owners = collectOwners(rows, names);
 
@@ -297,7 +291,7 @@ export function openFlightPage(html: string, names: readonly string[]): FlightPa
 
   return {
     stats: {
-      bytes: bytes.length,
+      length: flight.length,
       rows: rows.size,
       broken: broken + parsed.broken,
       errors: parsed.errors,

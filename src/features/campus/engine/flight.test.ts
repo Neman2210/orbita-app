@@ -162,6 +162,13 @@ describe('враждебный ввод', () => {
     expect(performance.now() - started).toBeLessThan(200);
   });
 
+  it('тысячи коротких записей без переводов строки читаются за линейное время', () => {
+    const started = performance.now();
+    const opened = page(`${'5:T1,a'.repeat(80_000)}0:{"data":1}\n`, 'data');
+    expect(opened.owners('data')).toEqual([{ data: 1 }]);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
   it('случайный мусор не бросает исключений', () => {
     const random = createRandom(7);
     const pieces = ['0:', 'T', 'ff,', '{', '}', '"', '$1', '[', ']', '\n', ':', 'I[', 'a', 'қ', '😀', '\\', '1:T3,'];
