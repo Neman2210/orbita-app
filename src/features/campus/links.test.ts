@@ -9,9 +9,13 @@ test('подпись-адрес сверяется с настоящим сай�
   expect(hiddenHost('campus.example.edu', 'https://campus.example.edu@example.com/')).toBe('example.com');
 });
 
+test('файл на самом кампусе не считается подменой', () => {
+  expect(hiddenHost('план.pdf', 'https://campus.example.edu/api/files/1')).toBeNull();
+});
+
 test('похожие буквы, широкие точки и невидимые знаки подпись не спасают', () => {
   // Первая «а» русская.
-  expect(hiddenHost('cаmpus.example.edu', 'https://campus.example.edu/')).toBe('campus.example.edu');
+  expect(hiddenHost('exаmple.com', 'https://example.com/')).toBe('example.com');
   expect(hiddenHost('campus．example．edu．kz', 'https://example.com/')).toBe('example.com');
   expect(hiddenHost('campus.\u200bexample.edu', 'https://example.com/')).toBe('example.com');
 });

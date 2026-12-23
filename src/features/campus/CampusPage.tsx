@@ -112,6 +112,7 @@ function SignedIn({ status }: { status: CampusStatus }) {
           <>
             <SegmentedControl
               label="Раздел кампуса"
+              className={styles.tabs}
               options={tabs}
               value={tab}
               onChange={(next) => void navigate(next === 'lessons' ? '/campus' : `/campus/${next}`, { replace: true })}

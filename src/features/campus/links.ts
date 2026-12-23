@@ -1,3 +1,4 @@
+import { campusOrigin } from '@/platform';
 import type { Inline } from './engine';
 
 /** Похоже на имя сайта: `campus.example.kz`, `https://сайт.рф/путь`. */
@@ -8,12 +9,14 @@ const bare = (host: string) => host.replace(/^www\./, '').replace(/\.$/, '');
 const hostOf = (name: string): string | null => (URL.canParse(`https://${name}`) ? bare(new URL(`https://${name}`).hostname) : null);
 
 /**
- * Настоящий домен ссылки, если её подпись выглядит как другой адрес. `null`: подпись не обманывает.
+ * Настоящий домен ссылки, если её подпись выглядит как другой адрес. `null`: подпись не обманывает или ссылка
+ * ведёт на сам кампус (там лежат файлы вроде `план.pdf`, а расширение похоже на домен).
  * Похожие буквы других алфавитов и невидимые знаки тоже дают несовпадение.
  */
 export function hiddenHost(label: string, href: string): string | null {
   if (!URL.canParse(href)) return null;
   const real = bare(new URL(href).hostname);
+  if (real === bare(new URL(campusOrigin).hostname)) return null;
   const names = label.normalize('NFKC').replace(/\p{Cf}/gu, '').match(hostPattern) ?? [];
   return names.some((name) => hostOf(name) !== real) ? real : null;
 }

@@ -561,6 +561,10 @@ details[open] > summary > svg:last-child {
 
 /* Ссылка на отдельной строке: палец крупнее курсора. */
 @media (pointer: coarse), (max-width: 767px) {
+  .tabs label > span {
+    height: 44px;
+  }
+
   .files li {
     min-height: 44px;
   }
