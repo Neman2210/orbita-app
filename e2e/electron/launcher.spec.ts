@@ -112,7 +112,7 @@ test('IPC: неизвестный id, опасные файлы и ссылки 
   expect(runs(probe)).toHaveLength(before);
   expect(JSON.stringify(await call('list'))).not.toContain('Моя папка');
 
-  await expect(async () => rmSync(program)).toPass();
+  await expect(() => rmSync(program)).toPass();
   expect(await call('open')).toMatchObject({ ok: false, reason: 'not-configured' });
 
   await app.evaluate(({ shell }) => {
