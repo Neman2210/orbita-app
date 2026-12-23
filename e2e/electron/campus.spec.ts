@@ -178,7 +178,7 @@ test('весь путь: вход, данные, перезапуск, истё�
     return { app, view };
   };
   const first = await start();
-  await first.view.getByRole('link', { name: 'Кампус' }).click();
+  await first.view.getByRole('link', { name: 'Кампус', exact: true }).click();
   await signIn(first.app, first.view);
   await expect(first.view.getByText(/Обновлено сегодня/)).toBeVisible();
   await first.view.screenshot({ path: 'test-results/campus/electron.png' });
@@ -188,7 +188,7 @@ test('весь путь: вход, данные, перезапуск, истё�
   // Сессия и данные пережили перезапуск, а сайт в ближайшие десять минут не спрашивали.
   const before = campus.requests.length;
   const { app, view } = await start();
-  await view.getByRole('link', { name: 'Кампус' }).click();
+  await view.getByRole('link', { name: 'Кампус', exact: true }).click();
   await expect(view.getByRole('region', { name: 'Сегодня', exact: true })).toBeVisible();
   await expect(view.getByText(/Обновлено сегодня/)).toBeVisible();
   await view.waitForTimeout(500);
@@ -214,7 +214,7 @@ test('весь путь: вход, данные, перезапуск, истё�
   await forgetRequests(view);
   await app.close();
   const offline = await start(false);
-  await offline.view.getByRole('link', { name: 'Кампус' }).click();
+  await offline.view.getByRole('link', { name: 'Кампус', exact: true }).click();
   await expect(offline.view.getByRole('status').filter({ hasText: 'Нет сети' })).toBeVisible();
   await expect(offline.view.getByRole('heading', { name: /Понедельник/ })).toBeVisible();
   await offline.app.close();
