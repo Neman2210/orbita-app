@@ -18,6 +18,8 @@ export interface OrbitaBridge {
   campus: Omit<CampusApi, 'available'>;
   desktop: DesktopApi;
   getAppVersion: () => Promise<string>;
+  openSection: (path: string) => Promise<void>;
+  onOpenSection: (listener: (path: string) => void) => () => void;
 }
 
 declare global {
@@ -30,6 +32,7 @@ declare global {
 /** Каналы IPC: аргументы и ответ. Канал без обработчика не соберётся. */
 export interface Channels {
   'app:version': { args: []; result: string };
+  'app:open-section': { args: [path: string]; result: void };
   'launcher:open-item': { args: [id: string]; result: ActionResult };
   'launcher:open-url': { args: [url: string]; result: ActionResult };
   'launcher:pick-program': { args: [itemId: string]; result: BoundProgram | null };
@@ -47,3 +50,6 @@ export interface Channels {
 }
 
 export type Channel = keyof Channels;
+
+/** Сообщение main → главное окно: открыть раздел. */
+export const sectionEvent = 'app:section';

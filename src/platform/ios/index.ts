@@ -29,5 +29,8 @@ export const iosPlatform: Platform = {
     await Browser.open({ url: target.url });
     return { ok: true };
   },
+  // Виджеты WidgetKit открывают приложение ссылкой, её разбор добавит задача ios-widgets.
+  openSection: () => Promise.resolve(),
+  onOpenSection: () => () => undefined,
   getAppVersion: async () => (await App.getInfo()).version,
 };

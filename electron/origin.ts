@@ -8,7 +8,7 @@ export function setDevServer(url: string): void {
   devOrigin = new URL(url).origin;
 }
 
-export const startUrl = () => `${devOrigin ?? appOrigin}/`;
+export const appUrl = (path = '/') => `${devOrigin ?? appOrigin}${path}`;
 
 /** `new URL('app://…').origin` в Node равен "null", поэтому сравниваем схему и хост. */
 export function isAppUrl(url: string): boolean {

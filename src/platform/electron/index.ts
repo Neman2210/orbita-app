@@ -10,4 +10,6 @@ export const createElectronPlatform = (bridge: OrbitaBridge): Platform => ({
   openTarget: (target) =>
     target.kind === 'url' ? bridge.launcher.openUrl(target.url) : bridge.launcher.openItem(target.id),
   getAppVersion: bridge.getAppVersion,
+  openSection: bridge.openSection,
+  onOpenSection: bridge.onOpenSection,
 });

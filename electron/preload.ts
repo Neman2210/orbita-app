@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { Channel, Channels, OrbitaBridge } from './shared/bridge.ts';
+import { sectionEvent, type Channel, type Channels, type OrbitaBridge } from './shared/bridge.ts';
 
 const call = <C extends Channel>(channel: C, ...args: Channels[C]['args']) =>
   ipcRenderer.invoke(channel, ...args) as Promise<Channels[C]['result']>;
@@ -29,6 +29,12 @@ const bridge: OrbitaBridge = {
     setAutostart: (enabled) => call('launcher:set-autostart', enabled),
   },
   getAppVersion: () => call('app:version'),
+  openSection: (path) => call('app:open-section', path),
+  onOpenSection: (listener) => {
+    const forward = (_event: unknown, path: string) => listener(path);
+    ipcRenderer.on(sectionEvent, forward);
+    return () => ipcRenderer.off(sectionEvent, forward);
+  },
 };
 
 contextBridge.exposeInMainWorld('orbita', bridge);

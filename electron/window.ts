@@ -1,10 +1,14 @@
 import { join } from 'node:path';
 import { BrowserWindow, shell } from 'electron';
-import { isAppUrl, startUrl } from './origin.ts';
+import { appUrl, isAppUrl } from './origin.ts';
+import { sectionEvent } from './shared/bridge.ts';
 
 const isWebUrl = (url: string) => /^https?:\/\//.test(url);
 
-export function createWindow(): BrowserWindow {
+let mainWindow: BrowserWindow | null = null;
+
+/** Главное окно. Остальные окна (виджеты, кампус) создают свои модули. */
+export function createWindow(path = '/'): BrowserWindow {
   const window = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -39,6 +43,22 @@ export function createWindow(): BrowserWindow {
   });
 
   window.once('ready-to-show', () => window.show());
-  void window.loadURL(startUrl());
+  window.on('closed', () => {
+    if (mainWindow === window) mainWindow = null;
+  });
+  void window.loadURL(appUrl(path));
+  mainWindow = window;
   return window;
+}
+
+/** Поднимает главное окно, при необходимости создаёт его заново, и открывает в нём раздел. */
+export function showMainWindow(path?: string): void {
+  if (!mainWindow) {
+    createWindow(path);
+    return;
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+  if (path) mainWindow.webContents.send(sectionEvent, path);
 }

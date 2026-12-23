@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { app, BrowserWindow, Menu, net, protocol } from 'electron';
+import { app, Menu, net, protocol } from 'electron';
+import { z } from 'zod';
 import { registerCampus } from './ipc/campus.ts';
 import { handle } from './ipc/guard.ts';
 import { registerLauncher } from './ipc/launcher.ts';
@@ -8,7 +9,7 @@ import { registerSecrets } from './ipc/secrets.ts';
 import { appScheme, setDevServer } from './origin.ts';
 import { resolveAsset } from './resolveAsset.ts';
 import { contentSecurityPolicy } from './shared/csp.ts';
-import { createWindow } from './window.ts';
+import { createWindow, showMainWindow } from './window.ts';
 
 const dist = join(__dirname, '..', 'dist');
 
@@ -42,13 +43,7 @@ function serveApp(): void {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
-    const [window] = BrowserWindow.getAllWindows();
-    if (!window) return;
-    if (window.isMinimized()) window.restore();
-    window.show();
-    window.focus();
-  });
+  app.on('second-instance', () => showMainWindow());
   app.on('web-contents-created', (_event, contents) => {
     contents.on('will-attach-webview', (event) => event.preventDefault());
   });
@@ -58,6 +53,8 @@ if (!app.requestSingleInstanceLock()) {
     if (app.isPackaged) Menu.setApplicationMenu(null);
     serveApp();
     handle('app:version', [], () => app.getVersion());
+    // Только путь внутри приложения и не сам виджет.
+    handle('app:open-section', [z.string().max(300).regex(/^\/(?!\/|\\|widget\/)/)], (path) => showMainWindow(path));
     registerLauncher();
     registerSecrets();
     registerCampus();

@@ -36,4 +36,6 @@ export const webPlatform: Platform = {
     return Promise.resolve({ ok: true });
   },
   getAppVersion: () => Promise.resolve(__APP_VERSION__),
+  openSection: (path) => Promise.resolve(void window.open(path, '_blank', 'noopener')),
+  onOpenSection: () => () => undefined,
 };

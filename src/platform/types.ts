@@ -92,4 +92,8 @@ export interface Platform {
   readonly desktop: DesktopApi | null;
   openTarget(target: OpenTarget): Promise<ActionResult>;
   getAppVersion(): Promise<string>;
+  /** Открывает раздел в главном окне: так работает нажатие в отдельном виджете. `path` от корня: `/notes/<id>`. */
+  openSection(path: string): Promise<void>;
+  /** Просьба открыть раздел, пришедшая извне: из окна виджета или по ссылке. Возвращает отписку. */
+  onOpenSection(listener: (path: string) => void): () => void;
 }
