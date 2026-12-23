@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createDatabase } from './db';
-import { deriveId, habitLogId, newId } from './ids';
-import { compareVersions, RecordNotFoundError } from './repository';
+import { deriveId, habitLogId, newId, taskOccurrenceId } from './ids';
+import { compareVersions, RecordDeletedError, RecordNotFoundError } from './repository';
 import type { InputOf, Note } from './schema';
 import { createSettings, defineSetting } from './settings';
 import { createDataStore, type DataStore } from './store';
@@ -21,6 +21,8 @@ afterEach(async () => {
   await Promise.all(opened.splice(0).map((store) => store.db.delete()));
 });
 
+const pending = async (store: DataStore) => (await store.outbox.outgoing()).map(({ row }) => row);
+
 const doc = (text: string) => ({ type: 'doc', content: [{ type: 'text', text }] });
 
 describe('репозиторий', () => {
@@ -30,7 +32,7 @@ describe('репозиторий', () => {
 
     expect(task).toMatchObject({ title: 'Купить цветы', date: null, done: false, createdAt: 1_000, deletedAt: null });
     expect(task.deviceId).toBe(await store.deviceId());
-    expect(await store.outbox.pending()).toEqual([
+    expect(await pending(store)).toEqual([
       expect.objectContaining({ key: `tasks:${task.id}`, recordId: task.id, updatedAt: 1_000, base: null }),
     ]);
   });
@@ -44,7 +46,7 @@ describe('репозиторий', () => {
     await store.repos.tasks.update(task.id, (current) => ({ title: `${current.title}!` }));
 
     expect((await store.repos.tasks.get(task.id))?.title).toBe('Б!');
-    const rows = await store.outbox.pending();
+    const rows = await pending(store);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ updatedAt: 3_000, base: null });
   });
@@ -105,6 +107,19 @@ describe('репозиторий', () => {
     await expect(open().repos.goals.update(newId(), { title: 'А' })).rejects.toBeInstanceOf(RecordNotFoundError);
   });
 
+  it('правка удалённой записи не теряет текст молча', async () => {
+    const store = open();
+    const note = await store.repos.notes.create({ title: 'А' });
+    await store.repos.notes.softDelete(note.id);
+    const deleted = await store.repos.notes.get(note.id);
+    await expect(store.repos.notes.update(note.id, { title: 'Б' })).rejects.toBeInstanceOf(RecordDeletedError);
+    clock = 5_000;
+    await store.repos.notes.softDelete(note.id);
+    expect(await store.repos.notes.get(note.id)).toEqual(deleted);
+    await store.repos.notes.restore(note.id);
+    expect(await store.repos.notes.update(note.id, { title: 'Б' })).toMatchObject({ title: 'Б', deletedAt: null });
+  });
+
   it('atomically откатывает все изменения при ошибке', async () => {
     const store = open();
     await expect(
@@ -146,16 +161,37 @@ describe('outbox', () => {
 
     const key = `tasks:${task.id}`;
     await store.outbox.ack(key, task);
-    expect((await store.outbox.pending())[0]).toMatchObject({ updatedAt: 2_000, base: { updatedAt: 1_000 } });
+    expect((await pending(store))[0]).toMatchObject({ updatedAt: 2_000, base: { updatedAt: 1_000 } });
     await store.outbox.ack(key, edited);
     expect(await store.outbox.count()).toBe(0);
   });
 
-  it('fail считает попытки', async () => {
+  it('строки с ошибкой ждут растущей паузы и не загораживают здоровые', async () => {
+    const store = open();
+    for (let index = 0; index < 5; index++) await store.repos.folders.create({ name: `плохая ${index}` });
+    clock = 2_000;
+    const good = await store.repos.folders.create({ name: 'хорошая' });
+    const first = await store.outbox.outgoing(5);
+    for (const { row } of first) await store.outbox.fail(row.key, 'отклонено');
+
+    expect((await store.outbox.outgoing(5)).map(({ record }) => record.id)).toEqual([good.id]);
+    expect(await store.outbox.count()).toBe(6);
+    clock += 5_000;
+    expect(await store.outbox.outgoing()).toHaveLength(6);
+    const key = first[0]?.row.key ?? '';
+    await store.outbox.fail(key, 'снова');
+    expect(await store.db.outbox.get(key)).toMatchObject({ attempts: 2, nextAttemptAt: clock + 10_000 });
+    await store.outbox.retryNow();
+    expect(await store.outbox.outgoing()).toHaveLength(6);
+  });
+
+  it('новая правка снимает паузу своей записи', async () => {
     const store = open();
     const task = await store.repos.tasks.create({ title: 'А' });
-    await store.outbox.fail(`tasks:${task.id}`, 'нет сети');
-    expect((await store.outbox.pending())[0]).toMatchObject({ attempts: 1, lastError: 'нет сети' });
+    await store.outbox.fail(`tasks:${task.id}`, 'отклонено');
+    expect(await store.outbox.outgoing()).toEqual([]);
+    await store.repos.tasks.update(task.id, { title: 'Б' });
+    expect((await store.outbox.outgoing())[0]).toMatchObject({ record: { title: 'Б' }, row: { attempts: 0, lastError: null } });
   });
 });
 
@@ -209,7 +245,7 @@ describe('applyRemote', () => {
     expect(notes).toHaveLength(2);
     const copy = notes.find((item) => item.conflictOf === note.id) as Note;
     expect(copy.content).toEqual(doc('Б'));
-    expect((await b.outbox.pending()).map((row) => row.recordId)).toEqual([copy.id]);
+    expect((await pending(b)).map((row) => row.recordId)).toEqual([copy.id]);
   });
 
   it('локальная правка победила: версия сервера сохранена копией один раз', async () => {
@@ -246,6 +282,166 @@ describe('applyRemote', () => {
     expect(result.applied.map((item) => item.title)).toEqual(['Вторая']);
   });
 });
+
+it('правка поверх нашей отправленной версии не конфликт, даже если подтверждение потерялось', async () => {
+  const [a, b] = [open(), open()];
+  const note = await a.repos.notes.create({ title: 'А', content: doc('1') });
+  // Сервер принял запись, но ответ до `a` не дошёл.
+  await b.repos.notes.applyRemote([note]);
+  clock = 2_000;
+  await b.repos.notes.update(note.id, { content: doc('1 и дополнение') });
+  const [sent] = await b.outbox.outgoing();
+  expect(sent?.record.base).toEqual({ updatedAt: 1_000, deviceId: note.deviceId });
+
+  expect((await a.repos.notes.applyRemote([sent?.record])).conflicts).toEqual([]);
+  expect(await a.repos.notes.list()).toMatchObject([{ content: doc('1 и дополнение') }]);
+  expect(await a.outbox.count()).toBe(0);
+  expect(await a.repos.notes.get(note.id)).not.toHaveProperty('base');
+});
+
+it('отметки повторов, сделанные без сети на двух устройствах, сходятся на обоих', async () => {
+  const [a, b] = [open(), open()];
+  const gym = await a.repos.tasks.create({ title: 'Зал', date: '2026-12-21', recurrence: { freq: 'daily' } });
+  await b.repos.tasks.applyRemote([gym]);
+  const mark = (store: DataStore, date: string, status: 'done' | 'skipped') =>
+    store.repos.taskOccurrences.upsert(taskOccurrenceId(gym.id, date), { taskId: gym.id, date, status });
+
+  await mark(a, '2026-12-21', 'done');
+  await mark(a, '2026-12-23', 'done');
+  clock = 2_000;
+  await mark(b, '2026-12-22', 'done');
+  await mark(b, '2026-12-23', 'skipped');
+
+  const records = async (store: DataStore) =>
+    (await store.outbox.outgoing()).filter(({ row }) => row.table === 'taskOccurrences').map(({ record }) => record);
+  const [fromA, fromB] = [await records(a), await records(b)];
+  await a.repos.taskOccurrences.applyRemote(fromB);
+  await b.repos.taskOccurrences.applyRemote(fromA);
+
+  const seen = async (store: DataStore) =>
+    (await store.repos.taskOccurrences.list({ where: { field: 'taskId', equals: gym.id } }))
+      .map(({ date, status }) => `${date} ${status}`)
+      .sort();
+  expect(await seen(a)).toEqual(['2026-12-21 done', '2026-12-22 done', '2026-12-23 skipped']);
+  expect(await seen(b)).toEqual(await seen(a));
+});
+
+describe('данные от версии новее', () => {
+  it('незнакомые поля, в том числе вложенные, переживают приём, правку и отправку', async () => {
+    const [a, b] = [open(), open()];
+    const task = await a.repos.tasks.create({ title: 'А', recurrence: { freq: 'daily' } });
+    const newer = { ...task, mood: 'бодро', recurrence: { ...task.recurrence, exceptOn: ['2027-01-01'] } };
+    await b.repos.tasks.applyRemote([newer]);
+    clock = 2_000;
+    await b.repos.tasks.update(task.id, { title: 'Б' });
+    expect((await b.outbox.outgoing())[0]?.record).toMatchObject({
+      title: 'Б',
+      mood: 'бодро',
+      recurrence: { freq: 'daily', exceptOn: ['2027-01-01'] },
+    });
+  });
+
+  it('непонятное значение ждёт в карантине и применяется, когда приложение его поймёт', async () => {
+    const [a, b] = [open(), open()];
+    const task = await a.repos.tasks.create({ title: 'А', recurrence: { freq: 'daily' } });
+    const strange = { ...task, updatedAt: 5_000, recurrence: { ...task.recurrence, freq: 'yearly' } };
+    const result = await b.applyRemote('tasks', [task, strange]);
+    expect(result.rejected).toHaveLength(1);
+    expect((await b.repos.tasks.get(task.id))?.updatedAt).toBe(1_000);
+    expect(await b.db.quarantine.toArray()).toMatchObject([{ key: `tasks:${task.id}`, raw: strange }]);
+
+    await b.retryQuarantine();
+    expect(await b.db.quarantine.count()).toBe(1);
+
+    // «Обновление»: значение стало допустимым.
+    await b.db.quarantine.update(`tasks:${task.id}`, { raw: { ...strange, recurrence: task.recurrence } });
+    await b.retryQuarantine();
+    expect((await b.repos.tasks.get(task.id))?.updatedAt).toBe(5_000);
+    expect(await b.db.quarantine.count()).toBe(0);
+    expect(await b.outbox.count()).toBe(0);
+  });
+
+  it('карантин хранит самую новую версию и пустеет, когда пришла понятная', async () => {
+    const store = open();
+    const id = newId();
+    const strange = (updatedAt: number) => ({ id, updatedAt, title: 1 });
+    await store.applyRemote('notes', [strange(3_000), strange(2_000)]);
+    expect((await store.db.quarantine.toArray()).map(({ raw }) => raw)).toEqual([strange(3_000)]);
+    const good = await open().repos.notes.create({ title: 'А' });
+    await store.applyRemote('notes', [{ ...good, id, updatedAt: 2_500 }]);
+    expect(await store.db.quarantine.count()).toBe(1);
+    await store.applyRemote('notes', [{ ...good, id, updatedAt: 4_000 }]);
+    expect(await store.db.quarantine.count()).toBe(0);
+  });
+
+  it('незнакомая таблица не теряется и не мешает остальным', async () => {
+    const store = open();
+    await store.applyRemote('moods', [{ id: newId(), value: 5 }]);
+    await store.retryQuarantine();
+    expect(await store.db.quarantine.toArray()).toMatchObject([{ table: 'moods', raw: { value: 5 } }]);
+  });
+
+  it('карантин откатывается вместе с курсором', async () => {
+    const store = open();
+    await expect(
+      store.atomically(async () => {
+        await store.applyRemote('notes', [{ id: 'нет' }]);
+        await store.db.syncState.put({ key: 'cursor', value: 1 });
+        throw new Error('обрыв');
+      }),
+    ).rejects.toThrow('обрыв');
+    expect([await store.db.quarantine.count(), await store.db.syncState.count()]).toEqual([0, 0]);
+  });
+});
+
+it('три устройства с отставшими часами и потерянными ответами сходятся, текст не теряется', async () => {
+  for (let seed = 1; seed <= 12; seed++) {
+    let state = seed * 7_919;
+    const random = () => (state = (Math.imul(state, 1_103_515_245) + 12_345) & 0x7fffffff) / 0x7fffffff;
+    const pick = (count: number) => Math.floor(random() * count);
+    const clients = [0, 3, -3].map((skew) => {
+      const store = createDataStore({ db: createDatabase(`fuzz-${newId()}`), now: () => clock + skew });
+      opened.push(store);
+      return store;
+    });
+    const server = new Map<string, Note>();
+    const written = new Set<string>();
+    const sync = async (index: number, reliable: boolean) => {
+      const client = clients[index] as DataStore;
+      await client.applyRemote('notes', [...server.values()]);
+      for (const { row, record } of await client.outbox.outgoing()) {
+        const current = server.get(record.id);
+        if (!current || compareVersions(record, current) > 0) server.set(record.id, record as unknown as Note);
+        if (reliable || random() > 0.3) await client.outbox.ack(row.key, record);
+      }
+    };
+    const note = await (clients[0] as DataStore).repos.notes.create({ title: 'Н', content: doc('начало') });
+    for (const index of [0, 1, 2]) await sync(index, true);
+    for (let step = 0; step < 20; step++) {
+      clock += pick(3);
+      const index = pick(3);
+      if (random() < 0.5) {
+        const text = `${seed}-${step}`;
+        written.add(text);
+        await (clients[index] as DataStore).repos.notes.update(note.id, { content: doc(text) });
+      } else await sync(index, false);
+    }
+    for (let round = 0; round < 4; round++) {
+      for (const index of [0, 1, 2]) {
+        clock += 1;
+        await sync(index, true);
+      }
+    }
+    const states = await Promise.all(
+      clients.map(async ({ repos }) => (await repos.notes.list({ sort: (a, b) => a.id.localeCompare(b.id) })).map((item) => [item.id, item.content])),
+    );
+    expect(states[1], `набор ${seed}`).toEqual(states[0]);
+    expect(states[2], `набор ${seed}`).toEqual(states[0]);
+    expect(await Promise.all(clients.map(({ outbox }) => outbox.count()))).toEqual([0, 0, 0]);
+    const copies = states[0]?.map(([, content]) => JSON.stringify(content)) ?? [];
+    expect(new Set(copies).size, 'одинаковых копий нет').toBe(copies.length);
+  }
+}, 30_000);
 
 describe('настройки', () => {
   const hidden = defineSetting({ key: 'today.hidden', schema: z.array(z.string()), fallback: [], scope: 'synced' });

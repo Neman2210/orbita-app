@@ -6,6 +6,7 @@ import { projectsFeature } from '@/features/projects';
 import { settingsFeature } from '@/features/settings';
 import { todayFeature } from '@/features/today';
 import { weekFeature } from '@/features/week';
+import { retryQuarantine } from '@/data';
 import { syncModule } from '@/sync';
 import type { FeatureId, FeatureModule, SettingsSectionDefinition, WidgetDefinition } from './feature';
 
@@ -43,7 +44,7 @@ let started = false;
 export function runStartHooks(): void {
   if (started) return;
   started = true;
-  for (const start of [...features.map((feature) => feature.onAppStart), syncModule.onAppStart]) {
+  for (const start of [retryQuarantine, ...features.map((feature) => feature.onAppStart), syncModule.onAppStart]) {
     if (!start) continue;
     void Promise.resolve()
       .then(start)

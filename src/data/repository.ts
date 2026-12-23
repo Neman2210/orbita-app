@@ -1,6 +1,7 @@
 import type { Table } from 'dexie';
 import type { OrbitaDatabase } from './db';
 import { newId } from './ids';
+import { quarantine, releaseQuarantine } from './quarantine';
 import {
   baseRecordSchema,
   entities,
@@ -11,12 +12,25 @@ import {
   type SyncedTable,
   type Version,
 } from './schema';
-import type { z } from './zod';
+import { z } from './zod';
 
 export class RecordNotFoundError extends Error {
   constructor(table: string, id: string) {
     super(`Запись ${id} не найдена в ${table}`);
     this.name = 'RecordNotFoundError';
+  }
+}
+
+/**
+ * Правка удалённой записи. Не молчим: иначе открытая заметка, удалённая на другом устройстве,
+ * принимала бы текст, которого никто не увидит. Верни запись через `restore` и повтори правку.
+ */
+export class RecordDeletedError extends Error {
+  readonly id: string;
+  constructor(table: string, id: string) {
+    super(`Запись ${id} в ${table} удалена`);
+    this.name = 'RecordDeletedError';
+    this.id = id;
   }
 }
 
@@ -35,7 +49,7 @@ export interface ApplyResult<T> {
   applied: T[];
   /** Локальная версия новее или такая же. */
   skipped: number;
-  /** Не прошли проверку схемой, локально ничего не изменилось. */
+  /** Не прошли проверку схемой. Лежат в `quarantine`, курсор можно двигать. */
   rejected: { value: unknown; error: string }[];
   /** Правки, сделанные независимо на двух устройствах. */
   conflicts: { winner: 'local' | 'remote'; lost: T }[];
@@ -55,6 +69,10 @@ export function compareVersions(a: Version, b: Version): number {
   return a.deviceId > b.deviceId ? 1 : -1;
 }
 
+const incomingSchema = z.looseObject({
+  base: z.object({ updatedAt: z.number(), deviceId: z.string() }).nullish(),
+});
+
 const versionOf = ({ updatedAt, deviceId }: Version): Version => ({ updatedAt, deviceId });
 export const outboxKey = (table: SyncedTable, id: string) => `${table}:${id}`;
 
@@ -63,12 +81,17 @@ export interface Repository<K extends SyncedTable> {
   get(id: string): Promise<RecordOf<K> | undefined>;
   list(query?: ListQuery<RecordOf<K>>): Promise<RecordOf<K>[]>;
   create(input: InputOf<K>): Promise<RecordOf<K>>;
+  /** `RecordNotFoundError`, если записи нет, `RecordDeletedError`, если она удалена. */
   update(id: string, patch: Patch<K>): Promise<RecordOf<K>>;
   /** Создаёт или обновляет запись с заранее известным id (см. `deriveId`). Удалённую возвращает. */
   upsert(id: string, input: InputOf<K>): Promise<RecordOf<K>>;
+  /** Повторное удаление ничего не меняет. */
   softDelete(id: string): Promise<void>;
   restore(id: string): Promise<RecordOf<K>>;
-  /** Для синхронизации: применяет записи сервера по LWW и ничего не ставит в очередь отправки. */
+  /**
+   * Для синхронизации: применяет записи сервера по LWW и ничего не ставит в очередь отправки.
+   * У записи может быть поле `base` (см. `outbox.outgoing`): по нему видно, что правка сделана поверх нашей.
+   */
   applyRemote(records: readonly unknown[]): Promise<ApplyResult<RecordOf<K>>>;
 }
 
@@ -95,15 +118,23 @@ export function createRepository<K extends SyncedTable>(
   // Dexie и zod теряют связь ключа K с его схемой, поэтому тип восстанавливаем в одном месте.
   const fieldsSchema = entities[name].fields as unknown as z.ZodType<FieldsOf<K>, InputOf<K>>;
 
+  // Обе схемы пропускают незнакомые поля дальше, поэтому они переживают и приём, и правку.
   const parseRecord = (value: unknown): Item => ({
-    ...baseRecordSchema.parse(value),
     ...fieldsSchema.parse(value),
+    ...baseRecordSchema.parse(value),
   });
 
   async function transaction<R>(deviceId: string | null, run: (deviceId: string) => Promise<R>): Promise<R> {
     const id = deviceId ?? (await context.deviceId());
-    return db.transaction('rw', [table as Table, db.outbox], () => run(id));
+    return step(() => run(id));
   }
+
+  /**
+   * Вложенная транзакция. Dexie теряет свою транзакцию после цепочки обычных async-функций,
+   * а её собственный промис возвращает нас обратно. Поэтому пачка записей идёт такими шагами.
+   */
+  const step = <R>(run: () => Promise<R>) =>
+    db.transaction('rw', [table as Table, db.outbox, db.quarantine], run);
 
   /** Известный id берём синхронно: лишний await внутри чужой транзакции её закроет. */
   function write<R>(run: (deviceId: string) => Promise<R>): Promise<R> {
@@ -122,6 +153,7 @@ export function createRepository<K extends SyncedTable>(
       base: pending ? pending.base : previous ? versionOf(previous) : null,
       queuedAt: pending?.queuedAt ?? context.now(),
       attempts: 0,
+      nextAttemptAt: context.now(),
       lastError: null,
     };
     await table.put(record);
@@ -132,7 +164,7 @@ export function createRepository<K extends SyncedTable>(
   async function insert(id: string, input: InputOf<K>, deviceId: string): Promise<Item> {
     const now = context.now();
     const fields = fieldsSchema.parse(input);
-    return put({ id, createdAt: now, updatedAt: now, deletedAt: null, deviceId, ...fields }, undefined);
+    return put({ ...fields, id, createdAt: now, updatedAt: now, deletedAt: null, deviceId }, undefined);
   }
 
   async function modify(id: string, deviceId: string, change: (current: Item) => Partial<Item>): Promise<Item> {
@@ -150,7 +182,11 @@ export function createRepository<K extends SyncedTable>(
     return put(next, current);
   }
 
-  async function applyOne(remote: Item, result: ApplyResult<Item>, deviceId: string): Promise<void> {
+  async function applyOne(
+    { record: remote, base }: { record: Item; base: Version | null },
+    result: ApplyResult<Item>,
+    deviceId: string,
+  ): Promise<void> {
     const local = await table.get(remote.id);
     if (!local) {
       await table.put(remote);
@@ -164,7 +200,9 @@ export function createRepository<K extends SyncedTable>(
       order !== 0 &&
       !(pending.base && compareVersions(remote, pending.base) <= 0) &&
       // Своя же более ранняя версия, вернувшаяся с сервера.
-      !(remote.deviceId === local.deviceId && order < 0);
+      !(remote.deviceId === local.deviceId && order < 0) &&
+      // Правка сделана поверх нашей версии: сервер её принял, потерялось только подтверждение.
+      !(base && compareVersions(base, local) === 0);
     const winner: Item = order > 0 ? remote : local;
     const lost: Item = order > 0 ? local : remote;
 
@@ -202,7 +240,10 @@ export function createRepository<K extends SyncedTable>(
     create: (input) => write((deviceId) => insert(newId(), input, deviceId)),
     update: (id, patch) =>
       write((deviceId) =>
-        modify(id, deviceId, (current) => (typeof patch === 'function' ? patch(current) : patch) as Partial<Item>),
+        modify(id, deviceId, (current) => {
+          if (current.deletedAt !== null) throw new RecordDeletedError(name, id);
+          return (typeof patch === 'function' ? patch(current) : patch) as Partial<Item>;
+        }),
       ),
     upsert: (id, input) =>
       write(async (deviceId) => {
@@ -211,21 +252,31 @@ export function createRepository<K extends SyncedTable>(
         return modify(id, deviceId, () => ({ ...fields, deletedAt: null }) as Partial<Item>);
       }),
     async softDelete(id) {
-      await write((deviceId) => modify(id, deviceId, () => ({ deletedAt: context.now() }) as Partial<Item>));
+      await write(async (deviceId) => {
+        if ((await table.get(id))?.deletedAt) return;
+        await modify(id, deviceId, () => ({ deletedAt: context.now() }) as Partial<Item>);
+      });
     },
     restore: (id) => write((deviceId) => modify(id, deviceId, () => ({ deletedAt: null }) as Partial<Item>)),
     applyRemote(records) {
       const result: ApplyResult<Item> = { applied: [], skipped: 0, rejected: [], conflicts: [] };
-      const valid: Item[] = [];
+      const valid: { record: Item; base: Version | null }[] = [];
       for (const value of records) {
         try {
-          valid.push(parseRecord(value));
+          const { base, ...record } = incomingSchema.parse(value);
+          valid.push({ record: parseRecord(record), base: base ?? null });
         } catch (error) {
           result.rejected.push({ value, error: error instanceof Error ? error.message : String(error) });
         }
       }
       return write(async (deviceId) => {
-        for (const record of valid) await applyOne(record, result, deviceId);
+        for (const item of valid) {
+          await step(() => applyOne(item, result, deviceId));
+          await step(() => releaseQuarantine(db, name, item.record));
+        }
+        for (const { value, error } of result.rejected) {
+          await step(() => quarantine(db, name, value, error, context.now()));
+        }
         return result;
       });
     },

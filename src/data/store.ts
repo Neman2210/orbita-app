@@ -1,8 +1,9 @@
 import { createDatabase, type OrbitaDatabase } from './db';
 import { deriveId, newId } from './ids';
 import { createOutbox, type Outbox } from './outbox';
-import { createRepository, type Repository, type RepositoryContext } from './repository';
-import { syncedTables, type InputOf, type JsonValue, type Note, type SyncedTable } from './schema';
+import { quarantine } from './quarantine';
+import { createRepository, type ApplyResult, type Repository, type RepositoryContext } from './repository';
+import { syncedTables, type BaseRecord, type InputOf, type JsonValue, type Note, type SyncedTable } from './schema';
 
 export type Repositories = { [K in SyncedTable]: Repository<K> };
 
@@ -13,6 +14,13 @@ export interface DataStore {
   /** Несколько изменений одной транзакцией: либо все, либо ни одного. Внутри только вызовы `repos`. */
   atomically: <R>(run: () => Promise<R>) => Promise<R>;
   deviceId(): Promise<string>;
+  /**
+   * Приём для синхронизации, когда имя таблицы пришло с сервера. Незнакомая таблица не ошибка:
+   * её записи ждут обновления приложения в `quarantine`.
+   */
+  applyRemote(table: string, records: readonly unknown[]): Promise<ApplyResult<BaseRecord>>;
+  /** Пробует применить отложенные записи ещё раз. Вызывается при каждом запуске приложения. */
+  retryQuarantine: () => Promise<void>;
 }
 
 const deviceIdKey = 'device.id';
@@ -59,10 +67,27 @@ export function createDataStore(
     ]),
   ) as unknown as Repositories;
 
+  const isKnown = (table: string): table is SyncedTable => (syncedTables as string[]).includes(table);
+
+  async function applyRemote(table: string, records: readonly unknown[]): Promise<ApplyResult<BaseRecord>> {
+    if (isKnown(table)) return repos[table].applyRemote(records);
+    const error = `Незнакомая таблица ${table}`;
+    await db.transaction('rw', db.quarantine, async () => {
+      for (const raw of records) await quarantine(db, table, raw, error, context.now());
+    });
+    return { applied: [], skipped: 0, rejected: records.map((value) => ({ value, error })), conflicts: [] };
+  }
+
   return {
     db,
     repos,
-    outbox: createOutbox(db),
+    applyRemote,
+    async retryQuarantine() {
+      const waiting = await db.quarantine.toArray();
+      // Понятая запись сама уходит из карантина, остальные остаются на месте.
+      for (const { table, raw } of waiting) if (isKnown(table)) await repos[table].applyRemote([raw]);
+    },
+    outbox: createOutbox(db, context.now),
     async atomically(run) {
       await context.deviceId();
       return db.transaction('rw', db.tables, run);

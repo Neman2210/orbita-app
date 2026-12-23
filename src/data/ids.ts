@@ -30,6 +30,9 @@ export function deriveId(...parts: readonly (string | number)[]): string {
   return formatUuid(bytes, 8);
 }
 
+/** id отметки повтора задачи. */
+export const taskOccurrenceId = (taskId: string, date: string) => deriveId('taskOccurrences', taskId, date);
+
 /** id отметки привычки за день. */
 export const habitLogId = (habitId: string, date: string) => deriveId('habitLogs', habitId, date);
 

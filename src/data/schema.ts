@@ -24,7 +24,13 @@ const weekday = z.number().int().min(1).max(7);
 const order = z.number().default(0);
 const json = z.json();
 
-export const baseRecordSchema = z.object({
+/**
+ * Объект, который сохраняет незнакомые поля. Их могла записать версия новее на другом устройстве:
+ * старая версия обязана вернуть их на сервер нетронутыми. В типах таких полей нет намеренно.
+ */
+const record = <T extends z.ZodRawShape>(shape: T) => z.looseObject(shape) as unknown as z.ZodObject<T>;
+
+export const baseRecordSchema = record({
   id: z.uuid(),
   createdAt: timestamp,
   updatedAt: timestamp,
@@ -32,14 +38,14 @@ export const baseRecordSchema = z.object({
   deviceId: z.string().min(1),
 });
 
-const folderFields = z.object({
+const folderFields = record({
   name: z.string().min(1),
   parentId: z.uuid().nullable().default(null),
   color: swatch.nullable().default(null),
   order,
 });
 
-const noteFields = z.object({
+const noteFields = record({
   folderId: z.uuid().nullable().default(null),
   title: z.string().default(''),
   /** Документ Tiptap (`editor.getJSON()`); `null` у пустой записи. */
@@ -55,7 +61,7 @@ const noteFields = z.object({
   order,
 });
 
-const recurrenceSchema = z.object({
+const recurrenceSchema = record({
   freq: z.enum(['daily', 'weekly', 'monthly']),
   /** Каждые N дней, недель или месяцев. */
   interval: z.number().int().min(1).default(1),
@@ -65,7 +71,7 @@ const recurrenceSchema = z.object({
   until: isoDate.nullable().default(null),
 });
 
-const taskFields = z.object({
+const taskFields = record({
   title: z.string().min(1),
   note: z.string().default(''),
   /** `null`: без даты, лежит во входящих. У повторяющейся задачи это дата первого повтора. */
@@ -77,10 +83,6 @@ const taskFields = z.object({
   /** Место в топ-3 дня `date`. */
   top3Slot: z.union([z.literal(1), z.literal(2), z.literal(3)]).nullable().default(null),
   recurrence: recurrenceSchema.nullable().default(null),
-  /** Даты выполненных повторов. */
-  completedDates: z.array(isoDate).default([]),
-  /** Даты повторов, которые убраны или вынесены в отдельную задачу. */
-  skippedDates: z.array(isoDate).default([]),
   /** У задачи, вынесенной из повторов: id исходной. */
   seriesId: z.uuid().nullable().default(null),
   goalId: z.uuid().nullable().default(null),
@@ -90,7 +92,19 @@ const taskFields = z.object({
   order,
 });
 
-const habitFields = z.object({
+/**
+ * Отметка одного повтора. Отдельная запись, а не список дат в задаче: отметки, сделанные без сети
+ * на двух устройствах, складываются, а не затирают друг друга.
+ */
+const taskOccurrenceFields = record({
+  taskId: z.uuid(),
+  /** Дата повтора по расписанию. */
+  date: isoDate,
+  /** `skipped`: повтор убран или вынесен в отдельную задачу с `seriesId`. */
+  status: z.enum(['done', 'skipped']),
+});
+
+const habitFields = record({
   title: z.string().min(1),
   icon: z.string().nullable().default(null),
   color: swatch.nullable().default(null),
@@ -101,13 +115,13 @@ const habitFields = z.object({
   order,
 });
 
-const habitLogFields = z.object({
+const habitLogFields = record({
   habitId: z.uuid(),
   date: isoDate,
   count: z.number().int().min(0),
 });
 
-const goalFields = z.object({
+const goalFields = record({
   title: z.string().min(1),
   description: z.string().default(''),
   year: z.number().int().min(2000).max(2200),
@@ -115,7 +129,7 @@ const goalFields = z.object({
   target: z.number().positive().nullable().default(null),
   current: z.number().default(0),
   unit: z.string().default(''),
-  milestones: z.array(z.object({ id: z.string(), title: z.string(), done: z.boolean() })).default([]),
+  milestones: z.array(record({ id: z.string(), title: z.string(), done: z.boolean() })).default([]),
   deadline: isoDate.nullable().default(null),
   doneAt: timestamp.nullable().default(null),
   color: swatch.nullable().default(null),
@@ -124,7 +138,7 @@ const goalFields = z.object({
 
 const webUrl = z.url({ protocol: /^https?$/ });
 
-const launcherItemFields = z.object({
+const launcherItemFields = record({
   title: z.string().min(1),
   /** `builtin`: Claude, ChatGPT, браузер, Telegram. `url`: ссылка. `program`: программа ПК. */
   kind: z.enum(['builtin', 'url', 'program']),
@@ -138,7 +152,7 @@ const launcherItemFields = z.object({
   order,
 });
 
-const launcherSetFields = z.object({
+const launcherSetFields = record({
   title: z.string().min(1),
   icon: z.string().nullable().default(null),
   color: swatch.nullable().default(null),
@@ -146,19 +160,19 @@ const launcherSetFields = z.object({
   order,
 });
 
-const projectFields = z.object({
+const projectFields = record({
   title: z.string().min(1),
   description: z.string().default(''),
   status: z.enum(['active', 'paused', 'done']).default('active'),
   color: swatch.nullable().default(null),
   icon: z.string().nullable().default(null),
-  links: z.array(z.object({ title: z.string(), url: webUrl })).default([]),
+  links: z.array(record({ title: z.string(), url: webUrl })).default([]),
   /** Источники статистики. `type` = id адаптера, `ref` = `owner/repo`, id канала и т. п. Ключей здесь нет. */
-  sources: z.array(z.object({ type: z.string().min(1), ref: z.string().min(1) })).default([]),
+  sources: z.array(record({ type: z.string().min(1), ref: z.string().min(1) })).default([]),
   order,
 });
 
-const metricSnapshotFields = z.object({
+const metricSnapshotFields = record({
   projectId: z.uuid(),
   /** id адаптера: `github`, `youtube`. */
   source: z.string().min(1),
@@ -169,7 +183,7 @@ const metricSnapshotFields = z.object({
   value: z.number(),
 });
 
-const settingFields = z.object({ key: z.string().min(1), value: json });
+const settingFields = record({ key: z.string().min(1), value: json });
 
 export const campusEventKinds = ['lecture', 'practice', 'exam', 'deadline', 'other'] as const;
 
@@ -208,6 +222,7 @@ export const entities = {
   notes: { fields: noteFields, indexes: 'id, folderId, updatedAt' },
   goals: { fields: goalFields, indexes: 'id, year, updatedAt' },
   tasks: { fields: taskFields, indexes: 'id, date, goalId, seriesId, updatedAt' },
+  taskOccurrences: { fields: taskOccurrenceFields, indexes: 'id, taskId, date, updatedAt' },
   habits: { fields: habitFields, indexes: 'id, updatedAt' },
   habitLogs: { fields: habitLogFields, indexes: 'id, habitId, date, updatedAt' },
   launcherItems: { fields: launcherItemFields, indexes: 'id, updatedAt' },
@@ -233,6 +248,7 @@ export type Recurrence = z.output<typeof recurrenceSchema>;
 export type Folder = RecordOf<'folders'>;
 export type Note = RecordOf<'notes'>;
 export type Task = RecordOf<'tasks'>;
+export type TaskOccurrence = RecordOf<'taskOccurrences'>;
 export type Habit = RecordOf<'habits'>;
 export type HabitLog = RecordOf<'habitLogs'>;
 export type Goal = RecordOf<'goals'>;
@@ -258,7 +274,22 @@ export interface OutboxRow extends Version {
   base: Version | null;
   queuedAt: number;
   attempts: number;
+  /** Раньше этого времени не отправлять: после ошибки пауза растёт. */
+  nextAttemptAt: number;
   lastError: string | null;
+}
+
+/**
+ * Запись с сервера, которую эта версия приложения не понимает: незнакомое значение или таблица.
+ * Лежит целиком и ждёт обновления приложения, поэтому синхронизация может двигать курсор дальше.
+ */
+export interface QuarantineRow {
+  /** `<таблица>:<id>` */
+  key: string;
+  table: string;
+  raw: unknown;
+  error: string;
+  receivedAt: number;
 }
 
 export interface KeyValueRow {
