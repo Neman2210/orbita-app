@@ -135,6 +135,8 @@ test.describe('неделя', () => {
     await expect(dialog(page).getByLabel('Конец')).toHaveValue('14:00');
     await dialog(page).getByLabel('Заметка').fill('Взять паспорт');
     await dialog(page).getByRole('button', { name: 'Сохранить' }).click();
+    // Окно закрывается только после записи в базу.
+    await expect(dialog(page)).toHaveCount(0);
     await page.reload();
     await block(page, /^Банк, 13:00–14:00, Взять паспорт/).click();
     await dialog(page).getByRole('button', { name: 'Удалить' }).click();
@@ -383,6 +385,7 @@ test('неясный и незнакомый статус срока не лом
   await expect(plan.getByRole('button', { name: 'Новое, до 15:00, Срок', exact: true })).toBeAttached();
   await expect(plan).toContainText('осталось 1');
   await openApp(page, '/week');
+  await expect(block(page, /^Неясное/)).toContainText('уточняется, до 12:00');
   await block(page, /^Неясное/).click();
   await expect(dialog(page)).toContainText('Уточняется');
 });

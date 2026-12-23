@@ -5,7 +5,7 @@ import { cx } from '@/lib/cx';
 import { formatDayMonth, formatWeekday, formatWeekdayShort, fromMinutes, parseIsoDate, type IsoDate } from '@/lib/date';
 import type { Nudge, Placement } from './actions';
 import { dayTitle, minutesInDay, timeRange } from './dates';
-import { byStart, detailText, findOverlaps, itemColor, itemName, layoutDay, timeText, type PlanItem, type TaskItem } from './items';
+import { byStart, detailText, findOverlaps, isUnclear, itemColor, itemName, layoutDay, timeText, type PlanItem, type TaskItem } from './items';
 import styles from './TimeGrid.module.css';
 import { useGridDrag, type DragView } from './useGridDrag';
 import { isPast, type Clock } from './usePlan';
@@ -171,7 +171,7 @@ export function TimeGrid({
           </span>
           {isTimed && (
             <span className={styles.time} aria-hidden>
-              {timeText(item)}
+              {isUnclear(item) ? `уточняется, ${timeText(item)}` : timeText(item)}
             </span>
           )}
           {isTimed && !isShort && !compact && item.kind === 'event' && (

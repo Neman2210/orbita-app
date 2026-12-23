@@ -278,6 +278,10 @@
 }
 
 /* Знак стоит справа, текст под него не заходит. */
+.block:not(.short):has(.warn) .time {
+  max-width: calc(100% - 17px);
+}
+
 .short:has(.warn) .open {
   padding-right: 21px;
 }
