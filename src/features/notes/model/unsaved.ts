@@ -10,17 +10,36 @@ export interface Draft {
   conflictOf: string | null;
 }
 
+/**
+ * Чем закончил прежний владелец. Его последнее сохранение могло успеть, свести текст с чужой правкой
+ * или уйти в новую запись, поэтому базы мало: нужен и текст, и то, что из него уже лежит в базе.
+ */
+export interface Handover {
+  id: string;
+  base: Note | null;
+  /** Новая запись, которую начали и стёрли. */
+  discarded: Note | null;
+  folderId: string | null;
+  text: { title: string; content: JsonValue };
+  /** Последний общий с базой текст. */
+  saved: { title: string; content: JsonValue };
+  /** `base` ещё не показана и копии не имеет: до первой записи поверх неё нужна копия. */
+  owed: Note | null;
+}
+
 /** Кто отвечает за несохранённый текст: открытый или уже закрытый редактор либо строка журнала. */
 export interface Holder {
   readonly id: string;
   /** База отказала, идут повторы. */
   readonly failed: boolean;
   draft(): Draft;
+  /** Отпечатки текста, который он уже мог записать в базу. */
+  prints(): string[];
   /**
    * Передаёт текст новому редактору: больше ничего не сохраняет и освобождает место в журнале сразу.
-   * Ждёт только уже начатую запись и возвращает последнюю известную версию из базы.
+   * Ждёт только уже начатую запись.
    */
-  retire(): Promise<Note | null>;
+  retire(): Promise<Handover>;
 }
 
 export interface FailedNote {

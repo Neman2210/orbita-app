@@ -103,6 +103,10 @@ export function cleanPastedHtml(html: string): string {
     if (url) link.setAttribute('href', url);
     else link.replaceWith(...link.childNodes);
   }
+  // `start=""` и `start="abc"` Tiptap превратил бы в NaN.
+  for (const list of body.querySelectorAll('ol[start]')) {
+    if (Number.isNaN(parseInt(list.getAttribute('start') ?? '', 10))) list.removeAttribute('start');
+  }
   for (const heading of body.querySelectorAll('h1, h4, h5, h6')) {
     const level = document.createElement(heading.tagName === 'H1' ? 'h2' : 'h3');
     level.append(...heading.childNodes);

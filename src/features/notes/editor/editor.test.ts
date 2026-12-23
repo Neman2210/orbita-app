@@ -130,6 +130,20 @@ describe('вставка и ссылки', () => {
     editor.destroy();
   });
 
+  test.each(['', 'abc', 'NaN', '-', '1e999'])('нумерованный список с start="%s" вставляется с обычного начала', (value) => {
+    const html = `<ol start="${value}"><li>а</li></ol><ol start="4"><li>б</li></ol>`;
+    expect(paste(html).html.match(/start="\d+"/g)?.at(-1)).toBe('start="4"');
+    expect(paste(html).html).not.toContain('NaN');
+  });
+
+  test.each([NaN, Infinity, -Infinity])('%s в атрибуте не мешает сохранить запись', async (start) => {
+    const bad = schema.nodes.orderedList?.create({ start }, schema.nodes.listItem?.create(null, schema.nodes.paragraph?.create(null, schema.text('а'))));
+    if (!bad) throw new Error('Нет списка');
+    const broken = schema.topNodeType.create(null, bad);
+    const { id } = await repos.notes.create({ title: 'т', content: contentOf(broken) });
+    expect(parseDoc(schema, (await repos.notes.get(id))?.content ?? null).firstChild?.attrs.start).toBe(1);
+  });
+
   test('чек-лист из самой «Орбиты» сохраняет отметки при вставке', () => {
     const list = '<ul data-type="taskList"><li data-checked="true" data-type="taskItem"><label><input type="checkbox" checked="checked"><span></span></label><div><p>сделано</p></div></li></ul>';
     expect(paste(list).html).toContain('data-checked="true"');
@@ -316,6 +330,186 @@ describe('сохранение', () => {
     expect(await texts()).toEqual(['т: один и два и три']);
     expect(unsaved.readFailed()).toEqual([]);
     expect(localStorage).toHaveLength(0);
+  });
+
+  test('стёртую новую запись тем временем дописали в другом окне: чужой текст цел', async () => {
+    const { id, session } = start(null);
+    session.change({ doc: doc('Я') });
+    await session.flush();
+    session.change({ doc: doc('') });
+    await session.flush();
+    await repos.notes.restore(id);
+    await repos.notes.update(id, { content: json('чужое'), plainText: 'чужое' });
+    session.change({ doc: doc('моё') });
+    await session.flush();
+    expect(await texts()).toEqual([': моёчужое']);
+  });
+
+  /**
+   * Возврат в запись, пока прежний редактор повторяет сохранение. Перебираются все порядки шести событий, а запись
+   * прежнего редактора в базу задерживается в каждой точке: до и после первого и второго обращения.
+   */
+  describe('передача текста во время повтора', () => {
+    const steps = ['чужая правка', 'починка базы', 'повтор', 'база отпускает', 'возврат', 'набор'] as const;
+    type Step = (typeof steps)[number];
+    const orders: Step[][] = [];
+    const arrange = (done: Step[], rest: readonly Step[]) => {
+      if (rest.length === 0) orders.push(done);
+      for (const step of rest) {
+        if (step === 'набор' && !done.includes('возврат')) continue;
+        if (step === 'база отпускает' && !done.includes('повтор')) continue;
+        arrange([...done, step], rest.filter((other) => other !== step));
+      }
+    };
+    arrange([], steps);
+
+    async function play(order: readonly Step[], hold: number, foreign: string[], known: boolean) {
+      await Promise.all([store.db.notes.clear(), store.db.outbox.clear()]);
+      const real = { update: Reflect.get(repos.notes, 'update'), upsert: Reflect.get(repos.notes, 'upsert') };
+      let broken = true;
+      let open: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => (open = resolve));
+      let point = 0;
+      let retrying = false;
+      const pass = async <T>(write: () => Promise<T>): Promise<T> => {
+        const held = retrying;
+        if (held && point++ === hold) await gate;
+        if (broken) throw new DOMException('нет места', 'QuotaExceededError');
+        const settled = await write().then((value) => () => value, (error: unknown) => () => { throw error; });
+        if (held && point++ === hold) await gate;
+        return settled();
+      };
+      const update = vi.spyOn(repos.notes, 'update').mockImplementation((id, patch) => pass(() => real.update(id, patch)));
+      const upsert = vi.spyOn(repos.notes, 'upsert').mockImplementation((id, input) => pass(() => real.upsert(id, input)));
+
+      const note = await create('т', 'раз', 'два');
+      const first = start(note);
+      first.session.change({ doc: doc('раз', 'два моё') });
+      first.close();
+      await first.session.flush();
+
+      /** Что чужая правка заменила, видя это перед собой. Такое исчезает по воле владельца. */
+      let replaced = '';
+      let next: NoteSession | null = null;
+      let shown = doc('');
+      const show = (text: { doc: Node }) => (shown = text.doc);
+      const tell = async () => {
+        const record = await repos.notes.get(note.id);
+        if (record && known) next?.receive(record);
+      };
+      const run: Record<Step, () => unknown> = {
+        'чужая правка': () => real.update(note.id, (current) => {
+          const lines = (text(parseDoc(schema, current.content)) ?? '').split('|').map((line, index) => {
+            const changed = foreign[index]?.replace('*', line) ?? line;
+            if (!changed.includes(line)) replaced += line;
+            return changed;
+          });
+          return { content: json(...lines), plainText: lines.join('\n') };
+        }),
+        'починка базы': () => (broken = false),
+        повтор: () => {
+          retrying = true;
+          void first.session.flush();
+          retrying = false;
+        },
+        'база отпускает': () => open(),
+        возврат: async () => {
+          const record = (await repos.notes.get(note.id)) ?? note;
+          const previous = unsaved.find(note.id);
+          const draft = previous?.draft();
+          const base = draft?.base ?? record;
+          const text = draft ? { title: draft.title, doc: parseDoc(schema, draft.content) } : { title: record.title, doc: parseDoc(schema, record.content) };
+          next = new NoteSession({ id: note.id, record: base, text, saved: { title: base.title, doc: parseDoc(schema, base.content) }, folderId: null, previous });
+          shown = text.doc;
+          next.open({ show, onMoved: () => undefined });
+        },
+        набор: () => {
+          const end = shown.content.size - 1;
+          shown = shown.replace(end, end, doc('+набор').slice(1, 7));
+          next?.change({ doc: shown });
+        },
+      };
+      for (const step of order) {
+        await run[step]();
+        await tell();
+      }
+      const last = next as NoteSession | null;
+      if (!last) throw new Error('Не вернулись');
+      for (let round = 0; round < 20 && (last.read().status !== 'saved' || round < 3); round++) {
+        await last.flush();
+        await new Promise((resolve) => setTimeout(resolve));
+        const record = await repos.notes.get(note.id);
+        if (record) last.receive(record);
+      }
+      const all = await repos.notes.list();
+      const main = await repos.notes.get(note.id);
+      update.mockRestore();
+      upsert.mockRestore();
+      return { replaced, status: last.read().status, main: text(parseDoc(schema, main?.content ?? null)) ?? '', shown: text(shown) ?? '', all: all.map((item) => text(parseDoc(schema, item.content)) ?? '') };
+    }
+
+    const count = (where: string, word: string) => where.split(word).length - 1;
+
+    test.each([
+      ['другой абзац', ['* чужое'], 0],
+      ['то же место', ['*', '* чужое'], 0],
+      ['тот же абзац заменён', ['*', 'чужое'], 1],
+    ] as const)('чужая правка: %s', async (kind, foreign, copies) => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      expect(orders).toHaveLength(180);
+      const wrong: unknown[] = [];
+      for (const [index, order] of orders.entries()) {
+        for (let hold = 0; hold < 4; hold++) {
+          // Обычно каждый порядок с одной из точек задержки, полный перебор: NOTES_ORDERS=all.
+          if (process.env.NOTES_ORDERS !== 'all' && (index + kind.length) % 4 !== hold) continue;
+          const end = await play(order, hold, [...foreign], (index >> 2) % 2 === 0);
+          const words = ['моё', 'чужое', 'набор'];
+          const good =
+            end.status === 'saved' &&
+            end.shown === end.main &&
+            words.every((word) => end.all.some((item) => item.includes(word)) || end.replaced.includes(word)) &&
+            end.all.every((item) => words.every((word) => count(item, word) <= 1)) &&
+            end.all.length <= 1 + copies &&
+            (copies > 0 || words.every((word) => count(end.main, word) === 1));
+          if (!good) wrong.push({ order: order.join(', '), hold, ...end });
+        }
+      }
+      expect(wrong.length, JSON.stringify(wrong.slice(0, 4), null, 1)).toBe(0);
+    }, 120_000);
+  });
+
+  test('окно упало во время передачи: прежнее сохранение успело, набранное дописывается без второй копии', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const note = await create('т', 'раз');
+    const first = start(note);
+    const disk = fillDisk();
+    first.session.change({ doc: doc('раз моё') });
+    first.close();
+    await first.session.flush();
+    disk.mockRestore();
+    const previous = unsaved.find(note.id);
+    if (!previous) throw new Error('Текст потерян');
+    const next = new NoteSession({ id: note.id, record: note, text: { title: 'т', doc: doc('раз моё') }, saved: { title: 'т', doc: doc('раз') }, folderId: null, previous });
+    next.open({ show: () => undefined, onMoved: () => undefined });
+    next.change({ doc: doc('раз моё и ещё') });
+    const left = { ...localStorage };
+    await next.flush();
+    // Как если бы вторая запись не успела: в базе текст прежнего редактора, в журнале новый.
+    await store.db.notes.put({ ...note, content: json('раз моё'), plainText: 'раз моё' });
+    for (const [key, value] of Object.entries(left)) localStorage.setItem(key, String(value));
+    await recoverAll();
+    expect(await texts()).toEqual(['т: раз моё и ещё']);
+  });
+
+  test('освобождённое место в журнале не занимается снова: другое окно могло ждать его в очереди', async () => {
+    const { session } = start(await create('т', 'один'));
+    session.change({ doc: doc('один и') });
+    const [before] = Object.keys(localStorage);
+    await session.flush();
+    session.change({ doc: doc('один и два') });
+    expect(Object.keys(localStorage)).toHaveLength(1);
+    expect(Object.keys(localStorage)[0]).not.toBe(before);
+    await session.flush();
   });
 
   test('журнал полон: текст ложится в запасное место и сразу в базу', async () => {

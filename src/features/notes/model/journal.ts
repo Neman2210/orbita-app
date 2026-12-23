@@ -1,6 +1,6 @@
 import { atomically, deriveId, RecordOutdatedError, repos, z, type JsonValue, type Note } from '@/data';
 import { showToast } from '@/design';
-import { unsaved, type Holder } from './unsaved';
+import { unsaved, type Handover, type Holder } from './unsaved';
 
 /**
  * Журнал несохранённого. База пишется с задержкой и асинхронно: закрытое в эту секунду окно не дождалось бы её.
@@ -33,9 +33,15 @@ const hasLocks = 'locks' in navigator;
 const readRaw = (key: string) => stores().map((store) => store.getItem(key)).find((raw) => raw !== null) ?? null;
 const removeRaw = (key: string) => stores().forEach((store) => store.removeItem(key));
 
+const newKey = () => prefix + crypto.getRandomValues(new Uint32Array(3)).join('-');
+
 /** Место одного открытого редактора в журнале. Пока оно занято, другое окно его не трогает. */
 export function openJournal() {
-  const key = prefix + crypto.getRandomValues(new Uint32Array(3)).join('-');
+  /**
+   * Каждый раз новое. Другое окно могло встать в очередь за прежним: займи мы то же место снова,
+   * очередь дошла бы до него, и оно перенесло бы текст, который здесь ещё набирают.
+   */
+  let key = newKey();
   let release: (() => void) | null = null;
   return {
     /** `false`: текст переживёт не больше, чем перезагрузку, с базой нельзя медлить. */
@@ -59,8 +65,10 @@ export function openJournal() {
     },
     clear(): void {
       removeRaw(key);
-      release?.();
+      if (!release) return;
+      release();
       release = null;
+      key = newKey();
     },
   };
 }
@@ -123,7 +131,7 @@ async function waitForDatabase(key: string): Promise<{ done: Promise<void> } | n
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   let running: Promise<void> | undefined;
-  let moved = false;
+  let moved: Note | null = null;
   let retired = false;
   let finish: () => void = () => undefined;
   const done = new Promise<void>((resolve) => (finish = resolve));
@@ -138,21 +146,32 @@ async function waitForDatabase(key: string): Promise<{ done: Promise<void> } | n
       folderId: entry.folderId,
       conflictOf: separate ? entry.id : entry.conflictOf,
     }),
-    async retire() {
+    prints: () => [fingerprint(entry.title, entry.content)],
+    async retire(): Promise<Handover> {
       retired = true;
       clearTimeout(timer);
       unsaved.remove(holder);
       removeRaw(key);
       await running;
       finish();
-      return moved ? ((await repos.notes.get(holder.id)) ?? null) : base;
+      const { title, content, folderId } = moved ?? holder.draft();
+      const saved = moved ?? base;
+      return {
+        id: moved?.id ?? holder.id,
+        base: saved,
+        discarded: null,
+        folderId,
+        text: { title, content },
+        saved: { title: saved?.title ?? '', content: saved?.content ?? null },
+        owed: null,
+      };
     },
   };
   const again = () => {
     timer = setTimeout(() => {
       running = recoverOne(key).then(
-        () => {
-          moved = true;
+        (record) => {
+          moved = record;
           unsaved.remove(holder);
           finish();
         },
@@ -167,12 +186,14 @@ async function waitForDatabase(key: string): Promise<{ done: Promise<void> } | n
   return { done };
 }
 
-async function recoverOne(key: string): Promise<void> {
+/** Возвращает запись, в которой теперь лежит текст. */
+async function recoverOne(key: string): Promise<Note | null> {
   const raw = readRaw(key);
-  if (raw === null) return;
+  if (raw === null) return null;
   const entry = read(raw);
-  if (entry) await apply(entry, key);
+  const record = entry && (await apply(entry, key));
   removeRaw(key);
+  return record;
 }
 
 function read(raw: string): JournalEntry | null {
@@ -186,36 +207,30 @@ function read(raw: string): JournalEntry | null {
 /** id выводится из места в журнале: повтор после обрыва не создаст вторую копию. */
 const copyId = (key: string) => deriveId('note-unsaved', key);
 
-async function apply(entry: JournalEntry, key: string): Promise<void> {
+async function apply(entry: JournalEntry, key: string): Promise<Note> {
   const { id, title, content, plainText, folderId, conflictOf, over } = entry;
   const text = { title, content, plainText };
   const keepSeparately = (color: Note['color'] = null) =>
     repos.notes.upsert(copyId(key), { ...text, title: copyTitle(title), folderId, color, conflictOf: id });
   try {
-    const separate = await atomically(async () => {
+    const { record, separate } = await atomically(async () => {
       const current = await repos.notes.get(id);
-      if (!current) {
-        await repos.notes.upsert(id, { ...text, folderId, conflictOf });
-        return false;
-      }
+      const into = (written: Note) => ({ record: written, separate: false });
+      if (!current) return into(await repos.notes.upsert(id, { ...text, folderId, conflictOf }));
       const now = fingerprint(current.title, current.content);
-      if (now === fingerprint(title, content)) return false;
-      if (!over.includes(now)) {
-        await keepSeparately(current.color);
-        return true;
-      }
-      if (current.deletedAt === null) await repos.notes.update(id, text);
-      else {
-        await repos.notes.restore(id);
-        await repos.notes.update(id, { ...text, trashedAt: null });
-      }
-      return false;
+      if (now === fingerprint(title, content)) return into(current);
+      if (!over.includes(now)) return { record: await keepSeparately(current.color), separate: true };
+      if (current.deletedAt === null) return into(await repos.notes.update(id, text));
+      await repos.notes.restore(id);
+      return into(await repos.notes.update(id, { ...text, trashedAt: null }));
     });
     if (separate) showToast({ text: 'Запись успели изменить в другом месте. Несохранённый текст лежит рядом копией.' });
+    return record;
   } catch (error) {
     if (!(error instanceof RecordOutdatedError)) throw error;
-    await keepSeparately();
+    const record = await keepSeparately();
     showToast({ tone: 'danger', text: 'Обнови приложение. Несохранённый текст лежит отдельной записью.' });
+    return record;
   }
 }
 

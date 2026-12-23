@@ -411,6 +411,63 @@ test.describe('база не принимает записи', () => {
     expect(await readNotes(page)).toHaveLength(2);
   });
 
+  for (const busy of [300, 1_000]) {
+    test(`возврат во время повтора, база занята ${busy} мс: чужая правка не пропадает`, async ({ page, context }) => {
+      test.setTimeout(120_000);
+      // Повтор идёт через 5 секунд после отказа: возвращаемся чуть раньше него и сразу после начала.
+      for (const shift of [-60, 40]) {
+        await seed(page, `/notes/${uuid(1)}`, [noteRow(1, 'Первая', ['раз', 'два'], { updatedAt: Date.now() }), noteRow(2, 'Вторая', ['x'])]);
+        await breakDatabase(page);
+        const failure = page.waitForEvent('console', (message) => message.text().includes('не сохранён в базе'));
+        await append(page, ' моё');
+        await failure;
+        const failedAt = Date.now();
+        await expect(page.locator('[data-status="failed"]')).toBeVisible();
+        await toList(page);
+        await noteLink(page, 'Вторая').last().click();
+        await expect(title(page)).toHaveValue('Вторая');
+        await toList(page);
+
+        const other = await context.newPage();
+        await other.goto(`/notes/${uuid(1)}`);
+        await body(other).getByText('раз', { exact: true }).click();
+        await other.waitForTimeout(250);
+        await other.keyboard.press('End');
+        await other.keyboard.type(' чужое');
+        await expect.poll(async () => (await readNotes(other))[0]?.plainText).toBe('раз чужое\nдва');
+        await other.close();
+
+        await repairDatabase(page);
+        const wait = (until: number) => page.waitForTimeout(Math.max(0, failedAt + 5_000 + until - Date.now()));
+        await wait(shift - 150);
+        // Долгая чужая транзакция: все остальные записи в базу ждут её.
+        await page.evaluate(
+          (ms) =>
+            new Promise<void>((started) => {
+              const open = indexedDB.open('orbita');
+              open.onsuccess = () => {
+                const store = open.result.transaction('notes', 'readwrite').objectStore('notes');
+                const until = performance.now() + ms;
+                const hold = () => {
+                  const request = store.get('');
+                  request.onsuccess = () => (performance.now() < until ? hold() : open.result.close());
+                };
+                hold();
+                started();
+              };
+            }),
+          busy + 150,
+        );
+        await wait(shift);
+        await noteLink(page, 'Первая').last().click();
+        await expect(body(page).locator('p')).toHaveText(['раз чужое', 'два моё'], { timeout: 12_000 });
+        await expect
+          .poll(async () => (await readNotes(page)).map((note) => note.plainText).sort())
+          .toEqual(['x', 'раз чужое\nдва моё']);
+      }
+    });
+  }
+
   test('база не читается: об этом сказано прямо, и можно повторить', async ({ page }) => {
     await seed(page, '/notes', [noteRow(1, 'Первая', ['раз'])]);
     await expect(noteLink(page, 'Первая')).toBeVisible();

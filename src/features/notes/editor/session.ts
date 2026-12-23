@@ -2,7 +2,7 @@ import type { Node } from '@tiptap/pm/model';
 import { atomically, deriveId, newId, RecordDeletedError, RecordOutdatedError, repos, type InputOf, type Note } from '@/data';
 import { showToast } from '@/design';
 import { closing, copyTitle, fingerprint, openJournal, retryDelay } from '../model/journal';
-import { unsaved, type Draft, type Holder } from '../model/unsaved';
+import { unsaved, type Draft, type Handover, type Holder } from '../model/unsaved';
 import { isBlank } from '../model/view';
 import { contentOf, parseDoc, plainTextOf } from './content';
 import { mergeDocs, mergeTitles } from './merge';
@@ -65,6 +65,10 @@ export class NoteSession implements Holder {
   private base: Note | null = null;
   /** Новая запись, которую начали и стёрли. Первая же буква вернёт её с тем же id. */
   private discarded: Note | null = null;
+  /** Версия, поверх которой пишем, но которую не показали: сначала копия. */
+  private owed: Note | null = null;
+  /** Пока прежний владелец дописывает своё: что он мог оставить в базе. */
+  private inherited: string[] = [];
   private latest: Note | null = null;
   private sending: string | null = null;
   private running: Promise<void> | null = null;
@@ -121,13 +125,20 @@ export class NoteSession implements Holder {
     return { title, content: contentOf(doc), base: this.base, folderId: this.folderId, conflictOf: this.conflictOf };
   }
 
-  async retire(): Promise<Note | null> {
+  prints(): string[] {
+    const { title, doc } = this.text;
+    return [fingerprint(title, contentOf(doc)), ...(this.sending ? [this.sending] : []), ...this.inherited];
+  }
+
+  async retire(): Promise<Handover> {
     this.retired = true;
     clearTimeout(this.timer);
     unsaved.remove(this);
     this.journal.clear();
     await this.running;
-    return this.base;
+    const { id, base, discarded, folderId, text, saved, owed } = this;
+    const plain = ({ title, doc }: NoteText) => ({ title, content: contentOf(doc) });
+    return { id, base, discarded, folderId, text: plain(text), saved: plain(saved), owed };
   }
 
   /** Смотрим на запись, которую сессия уже приняла: устаревшая из живого запроса прервала бы набор. */
@@ -138,12 +149,13 @@ export class NoteSession implements Holder {
   }
 
   private emit(status: SessionState['status']): void {
+    if (this.retired) return;
     const { state } = this;
     const next = this.next(status);
     const same = (Object.keys(next) as (keyof SessionState)[]).every((key) => state[key] === next[key]);
     if (same) return;
     this.state = next;
-    if (next.status !== 'saved' && !this.retired) unsaved.add(this);
+    if (next.status !== 'saved') unsaved.add(this);
     this.listeners.forEach((listener) => listener());
   }
 
@@ -175,7 +187,9 @@ export class NoteSession implements Holder {
       plainText: plainTextOf(doc),
       folderId: this.folderId,
       conflictOf: this.conflictOf,
-      over: [this.base || this.discarded ? this.savedPrint : null, this.sending].filter((print) => print !== null),
+      over: [this.owed || !(this.base || this.discarded) ? null : this.savedPrint, this.sending, ...this.inherited].filter(
+        (print) => print !== null,
+      ),
     });
   }
 
@@ -195,18 +209,19 @@ export class NoteSession implements Holder {
   /** Прошлый редактор этой записи не смог сохраниться. С этой минуты за его текст отвечаем мы. */
   private takeText(previous: Holder): void {
     this.previous = null;
-    const base = previous.retire();
-    this.running = base
-      .then((record) => {
-        // Его последнее сохранение могло успеть, пока открывался редактор.
-        if (record && isNewer(record, this.base)) {
-          this.adopt(record, { title: record.title, doc: parseDoc(this.text.doc.type.schema, record.content) });
-        }
-      })
+    const origin = this.text;
+    this.inherited = previous.prints();
+    this.running = previous
+      .retire()
+      .then((rest) => this.inherit(origin, rest))
       .finally(() => {
+        this.inherited = [];
         this.settle();
+        if (this.retired) return;
         if (this.dirty) void this.flush();
+        else this.emit('saved');
       });
+    // Прежняя строка журнала уже убрана, наша ложится в тот же миг.
     this.note();
   }
 
@@ -224,6 +239,34 @@ export class NoteSession implements Holder {
     while (this.dirty && !this.failed);
   }
 
+  /**
+   * Прежний владелец закончил. Оба начинали с `origin`: он мог свести текст с чужой правкой, здесь могли печатать.
+   * Сводим по `origin`, поэтому его собственный текст не вставляется второй раз, а чужой не пропадает.
+   */
+  private inherit(origin: NoteText, rest: Handover): void {
+    const { schema } = this.text.doc.type;
+    const own = ({ title, content }: Handover['text']): NoteText => ({ title, doc: parseDoc(schema, content) });
+    const theirs = own(rest.text);
+    const doc = mergeDocs(origin.doc, this.text.doc, theirs.doc);
+    const title = mergeTitles(origin.title, this.text.title, theirs.title);
+
+    this.base = rest.base;
+    this.discarded = rest.discarded;
+    this.folderId = rest.folderId;
+    this.saved = own(rest.saved);
+    this.savedPrint = fingerprint((rest.base ?? rest.discarded)?.title ?? '', (rest.base ?? rest.discarded)?.content ?? null);
+    this.owed = rest.owed;
+    if (!doc || title === null) this.owed = rest.base;
+    else if (title !== this.text.title || !doc.eq(this.text.doc)) {
+      this.text = { title, doc };
+      this.view?.show(this.text);
+    }
+    if (rest.id !== this.id) {
+      this.id = rest.id;
+      this.view?.onMoved(rest.id);
+    }
+  }
+
   /** Сохраняет сейчас. `create`: записать и пустую, например чтобы поставить ей цвет. */
   flush(create = false): Promise<void> {
     clearTimeout(this.timer);
@@ -234,6 +277,7 @@ export class NoteSession implements Holder {
 
   private settle(): void {
     this.running = null;
+    if (this.retired) return;
     const { latest } = this;
     this.latest = null;
     if (latest) this.receive(latest);
@@ -248,6 +292,7 @@ export class NoteSession implements Holder {
       this.sending = fingerprint(fields.title, fields.content);
       this.note();
       try {
+        if (this.owed) await this.keepCopy(this.owed);
         this.adopt(await this.write(fields), sent);
       } catch (error) {
         try {
@@ -273,11 +318,13 @@ export class NoteSession implements Holder {
   private write(fields: Fields): Promise<Note> {
     const { base, id } = this;
     if (!base) {
-      return repos.notes.upsert(id, {
-        ...fields,
-        folderId: this.folderId,
-        conflictOf: this.conflictOf,
-      } satisfies InputOf<'notes'>);
+      const input = { ...fields, folderId: this.folderId, conflictOf: this.conflictOf } satisfies InputOf<'notes'>;
+      return atomically(async () => {
+        // Пока у нас записи нет, её могло завести или вернуть другое окно.
+        const current = await repos.notes.get(id);
+        if (current?.deletedAt === null) throw new ChangedElsewhere(current);
+        return repos.notes.upsert(id, input);
+      });
     }
     const update = () =>
       repos.notes.update(id, (current) => {
@@ -347,14 +394,19 @@ export class NoteSession implements Holder {
   /** Сводит набранное с тем, что лежит в базе. Не сводится: версия из базы остаётся копией. */
   private async combine(current: Note): Promise<void> {
     if (this.takeOver(current)) return;
+    await this.keepCopy(current);
+    this.base = current;
+    this.savedPrint = fingerprint(current.title, current.content);
+  }
+
+  private async keepCopy(current: Note): Promise<void> {
     // id как у копий синхронизации: одна и та же версия не сохранится дважды.
     const id = deriveId('note-conflict', current.id, current.updatedAt, current.deviceId);
     if (!(await repos.notes.get(id))) {
       const { title, content, plainText, folderId, color, order } = current;
       await repos.notes.upsert(id, { title: copyTitle(title), content, plainText, folderId, color, order, conflictOf: current.id });
     }
-    this.base = current;
-    this.savedPrint = fingerprint(current.title, current.content);
+    this.owed = null;
     showToast({ text: 'Запись правили в двух местах сразу. Другая версия лежит рядом копией.' });
   }
 
@@ -380,7 +432,7 @@ export class NoteSession implements Holder {
 
   /** Новая версия записи из базы: своя, из другого окна или с сервера. */
   receive(record: Note): void {
-    if (record.id !== this.id || !isNewer(record, this.base ?? this.discarded)) return;
+    if (this.retired || record.id !== this.id || !isNewer(record, this.base ?? this.discarded)) return;
     if (this.running) {
       if (isNewer(record, this.latest)) this.latest = record;
       return;

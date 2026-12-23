@@ -5,7 +5,31 @@ import type { JsonValue } from '@/data';
 export const contentOf = (doc: Node): JsonValue =>
   doc.childCount === 1 && doc.firstChild?.type.name === 'paragraph' && doc.firstChild.childCount === 0
     ? null
-    : (doc.toJSON() as JsonValue);
+    : hasBadNumbers(doc)
+      ? withoutBadNumbers(doc.toJSON() as JsonValue)
+      : (doc.toJSON() as JsonValue);
+
+const isBadNumber = (value: unknown) => typeof value === 'number' && !Number.isFinite(value);
+
+function hasBadNumbers(doc: Node): boolean {
+  let found = false;
+  doc.descendants((node) => {
+    found ||= [node, ...node.marks].some(({ attrs }) => Object.values(attrs).some(isBadNumber));
+    return !found;
+  });
+  return found;
+}
+
+/** NaN и бесконечность база не принимает целиком с записью. Без атрибута схема возьмёт значение по умолчанию. */
+function withoutBadNumbers(value: JsonValue): JsonValue {
+  if (Array.isArray(value)) return value.map(withoutBadNumbers);
+  if (!isObject(value)) return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([, inner]) => !isBadNumber(inner))
+      .map(([key, inner]) => [key, withoutBadNumbers(inner)]),
+  );
+}
 
 /** Текст без разметки: по строке на абзац и пункт списка. */
 export const plainTextOf = (doc: Node): string => doc.textBetween(0, doc.content.size, '\n', '\n').trim();
