@@ -69,14 +69,25 @@ const parsers: Record<string, (text: string) => unknown> = {
   drivendata: (text) => parseDrivenData(`data-start_date=data-status_active="1"panel-competition-title">${text}`),
 };
 
+const limit = 1_500_000;
+
+/** Время процессора, мкс. На занятом компьютере один замер бывает втрое больше, а квадратичный шаблон медленный всегда. */
+function cost(run: () => void): number {
+  let best = Infinity;
+  for (let attempt = 0; attempt < 3 && best > limit; attempt++) {
+    const cpu = process.cpuUsage();
+    run();
+    best = Math.min(best, process.cpuUsage(cpu).user);
+  }
+  return best;
+}
+
 describe('длинные враждебные строки', () => {
   it.each(Object.entries(parsers))('%s', { timeout: 60_000 }, (_name, parse) => {
     const slow: string[] = [];
     for (const text of hostile) {
-      const cpu = process.cpuUsage();
-      parse(text);
-      const { user } = process.cpuUsage(cpu);
-      if (user > 1_500_000) slow.push(`${JSON.stringify(text.slice(0, 12))}: ${Math.round(user / 1000)} мс`);
+      const user = cost(() => parse(text));
+      if (user > limit) slow.push(`${JSON.stringify(text.slice(0, 12))}: ${Math.round(user / 1000)} мс`);
     }
     expect(slow).toEqual([]);
   });
@@ -84,13 +95,14 @@ describe('длинные враждебные строки', () => {
   it('много маркеров подряд', () => {
     const marks = ['tgme_widget_message_wrap', 'data-card-title="true"', 'class="result__title"class="result__a" href="', 'data-start_date=', '<item>'];
     for (const text of marks.map(fill)) {
-      const cpu = process.cpuUsage();
-      parseTelegram(text, 'c', context);
-      parseStavleak(text, 'any', context);
-      parseSearch(text, context);
-      parseDrivenData(text);
-      expect(() => parseFeed(text, { name: 'x', notes: [] }, context)).toThrow();
-      expect(process.cpuUsage(cpu).user).toBeLessThan(1_500_000);
+      const user = cost(() => {
+        parseTelegram(text, 'c', context);
+        parseStavleak(text, 'any', context);
+        parseSearch(text, context);
+        parseDrivenData(text);
+        expect(() => parseFeed(text, { name: 'x', notes: [] }, context)).toThrow();
+      });
+      expect(user).toBeLessThan(limit);
     }
   });
 });

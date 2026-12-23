@@ -126,9 +126,9 @@ const invisible = /[\u0000-\u0008\u000b-\u001f\u007f\u202a-\u202e\u2066-\u2069]/
 const activeTags = new Set(['script', 'style', 'iframe', 'embed', 'svg', 'img', 'meta', 'textarea']);
 const textTags = new Set(
   (
-    'a abbr article aside audio b base blockquote body br button center code del div em figure font footer form h1 h2 h3 h4 ' +
-    'h5 h6 head header hr html i input ins label li link main mark math nav object ol option p picture pre q s section ' +
-    'select small source span strong sub sup table tbody td template th thead title tr tt u ul video'
+    'a abbr address article aside audio b base blockquote body br button center code dd del div dl dt em fieldset figure font footer form h1 h2 h3 h4 ' +
+    'h5 h6 head header hr html i input ins label legend li link main mark marquee math nav object ol option p picture pre q s section ' +
+    'select small source span strong sub sup table tbody td template th thead title tr tt u ul video wbr'
   ).split(' '),
 );
 

@@ -254,8 +254,8 @@ test.describe('неделя', () => {
       ...campusWeek('2026-12-23'),
       event('Полночь', { kind: 'deadline', date: '2026-12-24', startTime: '23:59', endTime: '24:00', status: 'OPEN' }),
       event('Сданное', { kind: 'deadline', date: '2026-12-24', startTime: '18:00', status: 'SUBMITTED' }),
+      event('Хакатон', { kind: 'other', date: '2026-12-23' }),
     ]);
-    await seedExternalEvents(page, [event('Хакатон', { kind: 'other', date: '2026-12-23' })], 'contests');
     await quickAdd(page, 'Врач сегодня 14:30-15:30');
 
     const lecture = block(page, /^Ғарыш тарихы, 14:00–14:50/);
