@@ -42,7 +42,7 @@ export function themeColors(base: Oklch) {
     glow: color(0.5, c * 0.85, 0.5),
     'glow-soft': color(0.42, c * 0.7, 0.34),
     /** Кромка планеты. Карточки с текстом проходят над ней, поэтому яркость ограничена. */
-    'glow-edge': color(clamp(l, 0.62, 0.72), c * 0.9, 0.37),
+    'glow-edge': color(clamp(l, 0.62, 0.72), c * 0.9, 0.35),
 
     'card-top': color(0.31, c * 0.3, 0.58),
     'card-bottom': color(0.19, c * 0.18, 0.62),
@@ -65,10 +65,10 @@ export function themeColors(base: Oklch) {
 
     text: color(0.975, c * 0.03),
     'text-2': color(0.86, c * 0.09),
-    'text-3': color(0.775, c * 0.12),
+    'text-3': color(0.79, c * 0.12),
 
     /** Акцент для текста и иконок на тёмном. */
-    accent: color(Math.max(l, 0.78), c),
+    accent: color(Math.max(l, 0.79), c),
     /** Насыщенный акцент для заливок, колец и свечения. Мелкий текст им не писать. */
     vivid: color(l, base.c),
     'accent-soft': color(l, c, 0.18),

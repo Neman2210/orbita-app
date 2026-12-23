@@ -126,18 +126,46 @@ test('карточки не накладываются и не обрезают 
   }
 });
 
-test('меню помещается в шапку при любой ширине окна', async ({ page }) => {
+test('меню помещается в шапку при любой ширине окна и стоит по центру', async ({ page }) => {
   test.skip(isPhone(page), 'Проверка верхнего меню');
-  for (const width of [768, 900, 1000, 1200, 1440]) {
+  await openApp(page);
+  for (const width of [800, 900, 1000, 1100, 1200, 1340, 1440, 1920]) {
     await page.setViewportSize({ width, height: 900 });
-    await openApp(page);
-    const nav = await page.getByRole('navigation', { name: 'Разделы' }).boundingBox();
-    const brand = await page.getByRole('link', { name: /Орбита, на экран/ }).boundingBox();
-    const settings = await page.getByRole('link', { name: 'Настройки' }).boundingBox();
-    if (!nav || !brand || !settings) throw new Error('Шапка не видна');
-    expect(nav.x, `ширина ${width}`).toBeGreaterThan(brand.x + brand.width);
-    expect(nav.x + nav.width, `ширина ${width}`).toBeLessThan(settings.x);
+    for (const title of ['Конкурсы', 'Сегодня'] as const) {
+      await goTo(page, title);
+      const nav = await page.getByRole('navigation', { name: 'Разделы' }).boundingBox();
+      const brand = await page.getByRole('link', { name: /Орбита, на экран/ }).boundingBox();
+      const settings = await page.getByRole('link', { name: 'Настройки' }).boundingBox();
+      if (!nav || !brand || !settings) throw new Error('Шапка не видна');
+      expect(nav.x, `ширина ${width}`).toBeGreaterThan(brand.x + brand.width);
+      expect(nav.x + nav.width, `ширина ${width}`).toBeLessThan(settings.x);
+      expect(Math.abs(nav.x + nav.width / 2 - width / 2), `центр при ${width}`).toBeLessThanOrEqual(8);
+    }
+    await expectNoSideScroll(page);
   }
+});
+
+test('прокрученное содержимое уходит под шапку, а не спорит с ней', async ({ page }) => {
+  test.skip(isPhone(page), 'На телефоне верхней шапки нет');
+  await openApp(page);
+  const veil = () => page.locator('header').first().evaluate((header) => getComputedStyle(header, '::before').opacity);
+  expect(await veil()).toBe('0');
+  await page.mouse.move(700, 500);
+  await page.mouse.wheel(0, 165);
+  await expect.poll(veil).toBe('1');
+  // Под названием светлая часть большой даты: вырезаем текст шапки и меряем, что осталось под ним.
+  const brand = await page.getByRole('link', { name: /Орбита, на экран/ }).boundingBox();
+  if (!brand) throw new Error('Название не видно');
+  await page.addStyleTag({ content: 'header a * { visibility: hidden }' });
+  const shot = (await page.screenshot({ clip: brand })).toString('base64');
+  const brightest = await page.evaluate(async (data) => {
+    const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(data), (char) => char.charCodeAt(0))]));
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
+    canvas?.drawImage(bitmap, 0, 0);
+    const pixels = canvas?.getImageData(0, 0, bitmap.width, bitmap.height).data ?? [];
+    return Math.max(...pixels.filter((_, index) => index % 4 !== 3));
+  }, shot);
+  expect(brightest).toBeLessThan(90);
 });
 
 test('доступность: разметка, имена и контраст по axe', async ({ page }) => {

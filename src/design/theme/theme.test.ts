@@ -6,7 +6,11 @@ import { baseColor, buildTheme, defaultTheme, presetNames, themeColors, type The
 function backgrounds(base: Oklch) {
   const colors = themeColors(base);
   const bg = toRgb(colors.bg);
-  const glow = compositeRgb(colors['glow-soft'], compositeRgb(colors.glow, bg));
+  // Как в Backdrop.module.css: два пятна и ореол планеты могут сойтись в одной точке.
+  const glow = [colors['glow-soft'], colors.glow, colors['glow-soft']].reduce(
+    (below, layer) => compositeRgb(layer, below),
+    bg,
+  );
   const card = (token: ThemeToken) => compositeRgb(colors[token], glow);
   const rim = compositeRgb(colors['card-top'], compositeRgb(colors['glow-edge'], glow));
   return {

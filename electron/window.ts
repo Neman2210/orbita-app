@@ -38,9 +38,11 @@ export function createWindow(path = '/'): BrowserWindow {
   webContents.on('will-navigate', (event) => {
     if (!isAppUrl(event.url)) event.preventDefault();
   });
-  webContents.session.setPermissionRequestHandler((_contents, permission, allow) => {
-    allow(permission === 'clipboard-sanitized-write' || permission === 'persistent-storage');
-  });
+  const allowed = (permission: string) =>
+    permission === 'clipboard-sanitized-write' || permission === 'persistent-storage';
+  webContents.session.setPermissionRequestHandler((_contents, permission, allow) => allow(allowed(permission)));
+  // Без этой проверки часть разрешений считается выданной без запроса.
+  webContents.session.setPermissionCheckHandler((_contents, permission) => allowed(permission));
 
   window.once('ready-to-show', () => window.show());
   window.on('closed', () => {

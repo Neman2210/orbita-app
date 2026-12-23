@@ -1,5 +1,5 @@
 import { Orbit, Settings2 } from 'lucide-react';
-import { Suspense, useEffect, useRef } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { ErrorBoundary } from '@/app/ErrorBoundary';
 import { features } from '@/app/registry';
@@ -16,11 +16,20 @@ const mainItems = features
 export function Shell() {
   const isPhone = useIsPhone();
   const main = useRef<HTMLElement>(null);
+  const topEdge = useRef<HTMLDivElement>(null);
+  const [scrolled, setScrolled] = useState(false);
   const { pathname } = useLocation();
   const section = pathname.split('/')[1];
   const title = features.find((feature) => feature.id === section)?.title;
   const previous = useRef(section);
   const navigate = useNavigate();
+
+  useEffect(() => {
+    if (!topEdge.current) return;
+    const observer = new IntersectionObserver(([entry]) => setScrolled(entry?.isIntersecting === false));
+    observer.observe(topEdge.current);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => getPlatform().onOpenSection((path) => void navigate(path)), [navigate]);
 
@@ -36,11 +45,12 @@ export function Shell() {
   return (
     <div className={styles.shell}>
       <Backdrop />
+      <div ref={topEdge} className={styles.topEdge} aria-hidden />
       <a href="#content" className={styles.skip}>
         К содержанию
       </a>
       {!isPhone && (
-        <header className={styles.top}>
+        <header className={styles.top} data-scrolled={scrolled || undefined}>
           <Link to="/today" className={styles.brand} aria-label="Орбита, на экран «Сегодня»">
             <Orbit size={22} strokeWidth={2} aria-hidden />
             <span>Орбита</span>
@@ -58,6 +68,7 @@ export function Shell() {
           </Suspense>
         </ErrorBoundary>
       </main>
+      {isPhone && <div className={styles.statusBar} aria-hidden />}
       {isPhone && <MobileNav />}
       <Toaster />
     </div>

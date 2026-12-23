@@ -10,7 +10,10 @@ export interface PillNavItem {
   icon?: LucideIcon;
 }
 
-/** Стеклянная «пилюля». Белая метка переезжает на активный пункт. */
+/**
+ * Стеклянная «пилюля». Белая метка переезжает на активный пункт, но пункт светлый и сам по себе:
+ * тёмный текст никогда не остаётся на тёмном фоне, пока метка в пути.
+ */
 export function PillNav({ label, items, className }: { label: string; items: readonly PillNavItem[]; className?: string }) {
   const list = useRef<HTMLElement>(null);
   const marker = useRef<HTMLSpanElement>(null);
@@ -43,9 +46,9 @@ export function PillNav({ label, items, className }: { label: string; items: rea
     <nav ref={list} aria-label={label} className={cx(styles.nav, className)}>
       <span ref={marker} className={styles.marker} aria-hidden />
       {items.map(({ to, label: text, icon: Icon }) => (
-        <NavLink key={to} to={to} className={styles.item}>
+        <NavLink key={to} to={to} aria-label={text} title={text} className={styles.item}>
           {Icon && <Icon size={16} strokeWidth={2.1} aria-hidden />}
-          {text}
+          <span>{text}</span>
         </NavLink>
       ))}
     </nav>

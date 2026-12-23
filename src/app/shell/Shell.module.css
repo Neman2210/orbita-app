@@ -21,6 +21,42 @@
   pointer-events: auto;
 }
 
+/* Пока страница прокручена, содержимое уходит под шапку размытым и тёмным и не спорит с названием. */
+.top::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0 calc(50% - 50vw) -14px;
+  background: linear-gradient(color-mix(in srgb, var(--bg) 90%, transparent) 70%, transparent);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  mask: linear-gradient(#000 74%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--fast);
+}
+
+.top[data-scrolled]::before {
+  opacity: 1;
+}
+
+.topEdge {
+  position: absolute;
+  top: 0;
+  height: 8px;
+  width: 1px;
+}
+
+/* Часы и батарея iPhone: текст не проезжает под ними. */
+.statusBar {
+  position: fixed;
+  z-index: var(--z-nav);
+  inset: 0 0 auto;
+  height: var(--safe-top);
+  background: linear-gradient(var(--bg) 60%, transparent);
+  pointer-events: none;
+}
+
 .brand {
   display: inline-flex;
   align-items: center;
@@ -85,9 +121,18 @@
   transform: none;
 }
 
-/* Меню не помещается с иконками на узком окне ПК. */
-@media (max-width: 1199px) {
+/* Восемь разделов: сначала уходят значки, потом у неактивных пунктов остаются только значки. */
+@media (min-width: 1100px) and (max-width: 1339px) {
   .nav svg {
+    display: none;
+  }
+}
+
+@media (max-width: 1099px) {
+  .nav a {
+    padding-inline: 13px;
+  }
+  .nav a:not([aria-current='page']) span {
     display: none;
   }
 }
@@ -95,9 +140,6 @@
 @media (max-width: 999px) {
   .top {
     padding-inline: var(--s-4);
-  }
-  .nav a {
-    padding-inline: 10px;
   }
   .brand span {
     display: none;
@@ -117,12 +159,15 @@
   }
 }
 
-/* Окно Electron без системной шапки: за неё тащат окно, справа кнопки Windows. */
+/* Окно Electron без системной шапки: за неё тащат окно, справа место под кнопки Windows. */
 :global([data-platform='electron']) .top {
   -webkit-app-region: drag;
-  padding-right: max(var(--s-6), calc(100vw - env(titlebar-area-width, 100vw) + 12px));
 }
 
 :global([data-platform='electron']) .top > * {
   -webkit-app-region: no-drag;
+}
+
+:global([data-platform='electron']) .settings {
+  margin-right: max(0px, calc(100vw - env(titlebar-area-width, 100vw) - var(--s-3)));
 }

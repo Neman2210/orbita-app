@@ -32,7 +32,7 @@ test('страница изолирована: нет Node, мост узкий,
   expect(page).toEqual({
     node: 'undefined',
     require: 'undefined',
-    bridge: ['campus', 'desktop', 'getAppVersion', 'launcher', 'secrets'],
+    bridge: ['campus', 'desktop', 'getAppVersion', 'http', 'launcher', 'onOpenSection', 'openSection', 'secrets'],
     platform: 'electron',
     workers: 0,
   });
@@ -75,10 +75,9 @@ test('IPC отклоняет неверные аргументы', async ({ view
       attempt(bridge.campus.get('https://example.com/')),
       attempt(bridge.campus.get('//example.com/')),
       attempt(bridge.campus.get('/\\example.com/')),
-      attempt(bridge.campus.get('/ru/assignments')),
     ]);
   });
-  expect(results).toEqual([...Array<string>(6).fill('отклонено'), 'прошло']);
+  expect(results).toEqual(Array<string>(6).fill('отклонено'));
 });
 
 test('данные и цвет переживают перезапуск', async ({ userData }) => {
@@ -105,4 +104,59 @@ test('второй экземпляр сразу закрывается', async 
   expect(second.error).toBeUndefined();
   expect(second.status).toBe(0);
   await expect(view.locator('main h1')).toBeVisible();
+});
+
+test('меню стоит по центру окна и не заходит под кнопки Windows', async ({ app, view }) => {
+  for (const width of [800, 1100, 1440, 1700]) {
+    await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]?.setContentSize(size, 860), width);
+    // При масштабе Windows 125% размер округляется на пару пикселей.
+    await expect.poll(async () => Math.abs((await view.evaluate(() => innerWidth)) - width)).toBeLessThan(5);
+    await view.waitForTimeout(300);
+    const nav = await view.getByRole('navigation', { name: 'Разделы' }).boundingBox();
+    const settings = await view.getByRole('link', { name: 'Настройки' }).boundingBox();
+    if (!nav || !settings) throw new Error('Шапка не видна');
+    // Ширина без полосы прокрутки: по ней строится страница.
+    const { page, free } = await view.evaluate(() => {
+      const probe = document.createElement('div');
+      probe.style.width = 'env(titlebar-area-width, 100vw)';
+      document.body.append(probe);
+      const width = probe.offsetWidth;
+      probe.remove();
+      return { page: document.documentElement.clientWidth, free: width };
+    });
+    expect(nav.x + nav.width).toBeLessThan(settings.x);
+    expect(settings.x + settings.width, `кнопки Windows при ${width}`).toBeLessThanOrEqual(free + 2);
+    if (width >= 1100) expect(Math.abs(nav.x + nav.width / 2 - page / 2), `центр при ${width}`).toBeLessThanOrEqual(8);
+  }
+});
+
+test('настоящий кампус из тестов недоступен ни в одной сессии', async ({ app, view }) => {
+  const errors = await app.evaluate(async ({ session, net }) => {
+    const url = 'https://campus.example.edu/ru';
+    const attempt = (request: Promise<unknown>) =>
+      request.then(
+        () => 'ПРОШЛО',
+        (error: Error) => error.message,
+      );
+    return Promise.all([
+      attempt(net.fetch(url)),
+      attempt(session.defaultSession.fetch(url)),
+      attempt(session.fromPartition('persist:campus').fetch(url)),
+    ]);
+  });
+  expect(errors).toEqual(Array(3).fill('net::ERR_NAME_NOT_RESOLVED'));
+  await expect(view.locator('main h1')).toBeVisible();
+});
+
+test('просьба открыть раздел доходит до главного окна, чужие пути отклоняются', async ({ view }) => {
+  await view.evaluate(() => window.orbita?.openSection('/notes'));
+  await expect(view).toHaveTitle('Заметки · Орбита');
+  const results = await view.evaluate(async () => {
+    const seen: string[] = [];
+    for (const path of ['//example.com', '/\\example.com', 'https://example.com', '/widget/today-date']) {
+      seen.push(await (window.orbita?.openSection(path) ?? Promise.resolve()).then(() => 'прошло', () => 'отклонено'));
+    }
+    return seen;
+  });
+  expect(results).toEqual(Array(4).fill('отклонено'));
 });
