@@ -1,4 +1,4 @@
-import { campusOrigin } from '../../src/platform/types.ts';
+import { campusOrigin, type CampusResponse, type Failure } from '../../src/platform/types.ts';
 
 /**
  * Всё, что приложение читает у кампуса: список из docs/CAMPUS.md. Остальные адреса сайта, в том числе
@@ -32,3 +32,20 @@ export const isPastSignIn = (address: string): boolean => {
   const url = parse(address);
   return url !== null && !signInPath.test(url.pathname) && !queuePath.test(url.pathname);
 };
+
+/** `unknown`: сайт перегружен, поставил в очередь или не ответил. Вход мог состояться, спросить надо ещё раз. */
+export type SignInState = 'yes' | 'no' | 'unknown';
+
+export function signInState(answer: CampusResponse | Failure): SignInState {
+  if (!answer.ok) return 'unknown';
+  if (answer.status === 401 || isSignInUrl(answer.finalUrl)) return 'no';
+  return answer.status === 200 && answer.contentType.includes('json') ? 'yes' : 'unknown';
+}
+
+/** Куда вёл запрещённый переход. Только имя сайта: в остальном адресе бывают ключи и почта. */
+export function siteName(address: string): string {
+  const url = URL.canParse(address) ? new URL(address) : null;
+  if (!url?.hostname) return 'другую программу';
+  if (url.hostname !== new URL(campusOrigin).hostname) return url.hostname;
+  return url.protocol === 'https:' ? `${url.host}, непривычный адрес кампуса` : `${url.hostname} без защиты https`;
+}
