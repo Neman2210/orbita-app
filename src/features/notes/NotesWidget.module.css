@@ -1,0 +1,134 @@
+/* Строк ровно столько, сколько помещается: лишние убраны совсем, и Tab на них не попадает. */
+.frame {
+  flex: 1;
+  min-height: 0;
+  container: notes / size;
+}
+
+.single,
+.single li {
+  height: 100%;
+}
+
+.item {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  height: 100%;
+  border-radius: var(--r-sm);
+}
+
+.item:focus-visible {
+  outline-offset: -2px;
+}
+
+.list li {
+  height: 54px;
+  border-top: 1px solid var(--line);
+}
+
+.title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.title > span,
+.list .preview {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.title svg {
+  flex: none;
+  margin-left: auto;
+  color: var(--accent);
+}
+
+.preview {
+  overflow: hidden;
+  font-size: var(--t-sm);
+  line-height: 1.35;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.colored {
+  padding-left: 11px;
+  background: linear-gradient(var(--note) 0 0) left center / 3px 70% no-repeat;
+}
+
+.single .item {
+  justify-content: flex-start;
+}
+
+.single .colored {
+  background-size: 3px 100%;
+}
+
+.single .title > span {
+  display: -webkit-box;
+  white-space: normal;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.single .preview {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+@container notes (min-height: 130px) {
+  .single .preview {
+    -webkit-line-clamp: 5;
+  }
+}
+
+@container notes (max-height: 107px) {
+  .list li:nth-child(n + 2) {
+    display: none;
+  }
+}
+
+@container notes (max-height: 161px) {
+  .list li:nth-child(n + 3) {
+    display: none;
+  }
+}
+
+@container notes (max-height: 215px) {
+  .list li:nth-child(n + 4) {
+    display: none;
+  }
+}
+
+@container notes (max-height: 269px) {
+  .list li:nth-child(n + 5) {
+    display: none;
+  }
+}
+
+@container notes (max-height: 323px) {
+  .list li:nth-child(n + 6) {
+    display: none;
+  }
+}
+
+@container notes (max-height: 377px) {
+  .list li:nth-child(n + 7) {
+    display: none;
+  }
+}
+
+@container notes (max-height: 431px) {
+  .list li:nth-child(n + 8) {
+    display: none;
+  }
+}

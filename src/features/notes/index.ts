@@ -7,6 +7,8 @@ export const notesFeature: FeatureModule = {
   path: '/notes',
   icon: NotebookPen,
   page: () => import('./NotesPage'),
+  // Текст, который не успел попасть в базу до закрытия, возвращается, даже если раздел не открывали.
+  onAppStart: async () => (await import('./model/journal')).recoverUnsaved(),
   widgets: [
     {
       id: 'notes-recent',

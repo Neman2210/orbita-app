@@ -1,13 +1,46 @@
+/* Высота окна без шапки (76px) и полей страницы: прокручиваются колонки, а не страница. */
 .page {
-  display: grid;
-  grid-template-columns: 260px 1fr;
-  gap: var(--gap);
-  min-height: 62vh;
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - 76px - var(--s-1) - var(--s-6));
+  min-height: 460px;
 }
 
-@media (max-width: 767px) {
-  .page {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto 1fr;
+.columns {
+  display: grid;
+  grid-template: minmax(0, 1fr) / 236px 308px minmax(0, 1fr);
+  flex: 1;
+  gap: var(--gap);
+  min-height: 0;
+}
+
+.pane {
+  min-height: 0;
+}
+
+/* Узкое окно: папки над списком, запись справа во всю высоту. */
+@media (max-width: 1139px) {
+  .columns {
+    grid-template: minmax(150px, 2fr) minmax(0, 3fr) / 280px minmax(0, 1fr);
+    grid-auto-flow: column;
   }
+  .columns > :nth-child(3) {
+    grid-row: 1 / 3;
+  }
+}
+
+.screen {
+  /* Длинное название папки переносится, а не раздвигает экран. */
+  overflow-wrap: anywhere;
+}
+
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 44px;
+  margin-left: -6px;
+  padding-right: var(--s-3);
+  font-weight: 600;
+  color: var(--accent);
 }
