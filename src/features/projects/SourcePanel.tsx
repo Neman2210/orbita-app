@@ -5,7 +5,7 @@ import { Button } from '@/design';
 import { cx } from '@/lib/cx';
 import { toIsoDate, type IsoDate } from '@/lib/date';
 import type { SourceState } from './cache';
-import { errorText, formatChange, formatDay, formatMoment, formatNumber, formatShort, formatWhen } from './format';
+import { errorText, formatChange, formatDay, formatDelta, formatMoment, formatNumber, formatShort, formatWhen } from './format';
 import { changeOf, currentOf, lastDays, pointsOf, runsOf, type Current } from './history';
 import { LineChart } from './LineChart';
 import { linkProps } from './openLink';
@@ -14,7 +14,7 @@ import type { Adapter, AdapterId, ErrorKind, ItemKind, SourceError, SourceRef } 
 
 const icons: Record<AdapterId, LucideIcon> = { github: FolderGit2, youtube: CirclePlay };
 const itemIcons: Record<ItemKind, LucideIcon> = { release: Tag, commit: GitCommitHorizontal, video: Play };
-const itemTitles: Record<ItemKind, string> = { release: 'Последний релиз', commit: 'Последний коммит', video: 'Видео' };
+const itemTitles: Record<ItemKind, string> = { release: 'Релиз', commit: 'Коммит', video: 'Видео' };
 const errorIcons: Record<ErrorKind, LucideIcon> = {
   nokey: KeyRound, key: KeyRound, offline: WifiOff, limit: Clock, missing: CircleAlert, failed: CircleAlert,
 };
@@ -65,7 +65,7 @@ export function SourcePanel({
   const Icon = icons[adapter.id];
 
   return (
-    <section className={styles.panel} aria-label={`${adapter.title}: ${state?.name ?? source.ref}`} data-source={adapter.id} data-state={error?.kind ?? 'ok'}>
+    <div role="group" className={styles.panel} aria-label={`${adapter.title}: ${state?.name ?? source.ref}`} data-source={adapter.id} data-state={error?.kind ?? 'ok'}>
       <header className={styles.head}>
         <Icon size={18} aria-hidden />
         <a {...linkProps(state?.url ?? adapter.pageUrl(source.ref))} className={styles.name}>
@@ -101,7 +101,7 @@ export function SourcePanel({
                     )}
                   </strong>
                   <span className={styles.change}>
-                    {current.kind === 'value' && change ? `${formatChange(change.by)} с ${formatDay(change.since)}` : ' '}
+                    {current.kind === 'value' && change ? formatDelta(change.by) : '\u00a0'}
                   </span>
                 </span>
               </label>
@@ -115,7 +115,7 @@ export function SourcePanel({
                   <li key={`${item.kind}:${item.url}`}>
                     <a {...linkProps(item.url)}>
                       <ItemIcon size={15} aria-hidden />
-                      <span className="visually-hidden">{itemTitles[item.kind]}: </span>
+                      <span className={item.kind === 'video' ? 'visually-hidden' : styles.kind}>{itemTitles[item.kind]}</span>
                       <span className={styles.itemTitle} title={item.title}>
                         {item.title}
                       </span>
@@ -129,7 +129,7 @@ export function SourcePanel({
         </div>
         {row && <Chart title={row.metric.title} note={row.metric.note} current={row.current} points={row.points} today={today} />}
       </div>
-    </section>
+    </div>
   );
 }
 
@@ -174,10 +174,14 @@ function Chart({
       </p>
     );
   }
+  const change = changeOf(points);
   const hasGaps = runsOf(points).length > 1;
   return (
     <div className={styles.chart}>
-      <h3 className={styles.chartTitle}>{title}</h3>
+      <h3 className={styles.chartTitle}>
+        {title}
+        {change && <span>, {formatChange(change.by)} с {formatDay(change.since)}</span>}
+      </h3>
       <LineChart points={points} today={today} label={title} />
       {(hasGaps || note) && (
         <p className={styles.note}>
@@ -187,7 +191,7 @@ function Chart({
       )}
       <details className={styles.table}>
         <summary>Значения таблицей</summary>
-        <div tabIndex={0} role="region" aria-label={`${title}, таблица`}>
+        <div tabIndex={0} role="group" aria-label={`${title}, таблица`}>
           <table>
             <thead>
               <tr>

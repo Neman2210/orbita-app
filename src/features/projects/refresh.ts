@@ -71,18 +71,20 @@ async function updateSource(adapter: Adapter, { type, ref }: SourceRef, projects
     else result = await adapter.load(ref, secret).catch(() => failure('failed'));
 
     const now = Date.now();
+    const values = result.ok ? result.data.values : {};
+    // Снимки раньше кеша: если приложение закроют между записями, следующий запуск спросит источник снова,
+    // а не решит, что цифры дня уже записаны.
+    for (const project of result.ok ? projects : []) {
+      // Один проект, изменённый более новой версией приложения, не мешает остальным.
+      await saveSnapshots(project, { type, ref }, values, toIsoDate(new Date(now))).catch((error: unknown) =>
+        console.warn('Цифры проекта не записаны', error),
+      );
+    }
     const until = result.ok ? result.pausedUntil : result.error.kind === 'limit' ? result.error.retryAt : null;
     await updateSetting(cacheSetting, (cache) => ({
       sources: { ...cache.sources, [key]: nextState(cache.sources[key] ?? empty(adapter, ref), result, now) },
       pauses: until === null ? cache.pauses : { ...cache.pauses, [adapter.id]: until },
     }));
-    if (!result.ok) return;
-    for (const project of projects) {
-      // Один проект, изменённый более новой версией приложения, не мешает остальным.
-      await saveSnapshots(project, { type, ref }, result.data.values, toIsoDate(new Date(now))).catch((error: unknown) =>
-        console.warn('Цифры проекта не записаны', error),
-      );
-    }
   } finally {
     setBusy(key, false);
   }

@@ -57,6 +57,21 @@ describe('обновление', () => {
     expect(forks(after)).toBe(forks(before));
   });
 
+  it('снимок пишется раньше отметки об обновлении: закрытое посреди записи приложение спросит снова', async () => {
+    fakeFetch(demoApi());
+    await createProject({ title: 'Антенна', sources: [repo] });
+    const order: string[] = [];
+    const [snapshots, settings] = [store.db.table('metricSnapshots'), store.db.table('deviceSettings')];
+    const note = (name: string) => () => void order.push(name);
+    const [onSnapshot, onCache] = [note('снимок'), note('отметка')];
+    snapshots.hook('creating', onSnapshot);
+    settings.hook('creating', onCache);
+    await refresh('auto');
+    snapshots.hook('creating').unsubscribe(onSnapshot);
+    settings.hook('creating').unsubscribe(onCache);
+    expect(order).toEqual(['снимок', 'снимок', 'снимок', 'отметка']);
+  });
+
   it('само не чаще раза в час, кнопкой не чаще раза в минуту', async () => {
     const { asked } = fakeFetch(demoApi());
     await createProject({ title: 'Антенна', sources: [repo] });

@@ -61,6 +61,7 @@ export default function ProjectsWidget({ size }: WidgetProps) {
       icon={ChartNoAxesColumn}
       caption="Проекты"
       tone="tinted"
+      bodyClassName={styles.body}
       action={
         // В маленьком виджете телефона рядом с кнопкой не помещается название.
         size !== 'S' && <IconButton size="sm" icon={ArrowUpRight} label="Открыть проекты" onClick={() => void navigate('/projects')} />
@@ -74,7 +75,7 @@ export default function ProjectsWidget({ size }: WidgetProps) {
         />
       )}
       {rows && rows.length > 0 && (
-        <FitList columns={size === 'XL' ? 2 : 1} className={cx(styles.list, size === 'S' && styles.small)}>
+        <FitList columns={size === 'XL' && rows.length > 6 ? 2 : 1} className={cx(styles.list, size === 'S' && styles.small)}>
           {rows.slice(0, limits[size]).map(({ id, project, metric, value, points, note, isTrouble }) => (
             <li key={id} style={toneOf(project)}>
               <span className={styles.what}>

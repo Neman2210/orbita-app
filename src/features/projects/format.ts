@@ -12,6 +12,10 @@ export const formatShort = (value: number): string => (value < 10_000 ? whole : 
 export const formatChange = (by: number, short = false): string =>
   by === 0 ? 'без изменений' : (short && Math.abs(by) >= 10_000 ? signedCompact : signed).format(by);
 
+/** Для плитки, где мало места. */
+export const formatDelta = (by: number): string =>
+  by === 0 ? '±0' : (Math.abs(by) >= 10_000 ? signedCompact : signed).format(by);
+
 export const formatDay = (date: IsoDate): string => formatDayMonth(parseIsoDate(date));
 const dayYear = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' });
 const dayShort = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short' });
