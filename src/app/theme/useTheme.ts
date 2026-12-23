@@ -7,13 +7,6 @@ const schema = z.object({
   custom: z.string().regex(/^#[\da-f]{6}$/i),
 });
 
-const themeSetting = defineSetting({
-  key: 'app.theme',
-  schema: z.custom<Record<string, string> & ThemeChoice>((value) => schema.safeParse(value).success),
-  fallback: { ...defaultTheme },
-  scope: 'synced',
-});
-
 /** Копия выбора: база читается асинхронно, а цвет нужен до первого кадра. */
 const cacheKey = 'orbita.theme';
 
@@ -25,6 +18,14 @@ function readCache(): ThemeChoice {
     return defaultTheme;
   }
 }
+
+const themeSetting = defineSetting({
+  key: 'app.theme',
+  schema: z.custom<Record<string, string> & ThemeChoice>((value) => schema.safeParse(value).success),
+  // Пока ничего не сохранено, действует кеш: иначе цвет мигнул бы на зелёный.
+  fallback: { ...readCache() },
+  scope: 'synced',
+});
 
 export function applyTheme(choice: ThemeChoice): void {
   const theme = buildTheme(choice);

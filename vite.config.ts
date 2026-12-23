@@ -1,10 +1,10 @@
 import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 import type { Plugin } from 'vite';
-import { VitePWA } from 'vite-plugin-pwa';
 import { configDefaults, defineConfig } from 'vitest/config';
 import { contentSecurityPolicy } from './electron/shared/csp.ts';
 import pkg from './package.json' with { type: 'json' };
+import { offlinePlugin } from './scripts/vite-offline.ts';
 
 const port = Number(process.env.PORT ?? 5173);
 
@@ -30,31 +30,7 @@ export default defineConfig({
   plugins: [
     react(),
     cspMeta,
-    VitePWA({
-      // Регистрируем сами в src/app/offline.ts: в Electron и Capacitor воркер не нужен.
-      injectRegister: null,
-      registerType: 'prompt',
-      workbox: {
-        globPatterns: ['**/*.{js,css,html,woff2,svg,png}'],
-        navigateFallback: '/index.html',
-        clientsClaim: true,
-        cleanupOutdatedCaches: true,
-      },
-      manifest: {
-        name: 'Орбита',
-        short_name: 'Орбита',
-        lang: 'ru',
-        description: 'Личный пульт: заметки, план дня, проекты и кампус',
-        display: 'standalone',
-        start_url: '/',
-        background_color: '#070a08',
-        theme_color: '#070a08',
-        icons: [
-          { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
-          { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
-        ],
-      },
-    }),
+    offlinePlugin(),
   ],
   test: {
     environment: 'jsdom',

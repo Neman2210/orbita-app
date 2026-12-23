@@ -59,8 +59,11 @@
   margin-top: var(--s-3);
 }
 
+/* Внутри карточки текст прижат к низу, как подпись под пустым полем. */
 .compact {
+  flex: none;
   align-items: flex-start;
+  margin-top: auto;
   padding: 0;
   gap: 3px;
   text-align: left;

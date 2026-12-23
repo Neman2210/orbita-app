@@ -1,13 +1,14 @@
 import { widgets } from '@/app/registry';
 import { Toggle } from '@/design';
 import { useWidgetVisibility } from './visibility';
+import styles from './WidgetGrid.module.css';
 
 /** Список переключателей: в окне «Виджеты» и в настройках. */
 export default function WidgetToggles() {
   const { visible, setVisible } = useWidgetVisibility();
   if (!visible) return null;
   return (
-    <div>
+    <div className={styles.toggles}>
       {widgets
         .filter((widget) => !widget.required)
         .map((widget) => (

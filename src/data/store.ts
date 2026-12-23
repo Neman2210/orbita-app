@@ -11,7 +11,7 @@ export interface DataStore {
   repos: Repositories;
   outbox: Outbox;
   /** Несколько изменений одной транзакцией: либо все, либо ни одного. Внутри только вызовы `repos`. */
-  atomically<R>(run: () => Promise<R>): Promise<R>;
+  atomically: <R>(run: () => Promise<R>) => Promise<R>;
   deviceId(): Promise<string>;
 }
 

@@ -17,7 +17,7 @@ export interface OrbitaBridge {
   secrets: SecretsApi;
   campus: Omit<CampusApi, 'available'>;
   desktop: DesktopApi;
-  getAppVersion(): Promise<string>;
+  getAppVersion: () => Promise<string>;
 }
 
 /** Каналы IPC: аргументы и ответ. Канал без обработчика не соберётся. */

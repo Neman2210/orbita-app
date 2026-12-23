@@ -51,7 +51,7 @@ export function themeColors(base: Oklch) {
     'vivid-bottom': color(0.44, c * 0.95, 0.96),
     line: color(0.92, c * 0.16, 0.13),
     'line-strong': color(0.94, c * 0.2, 0.26),
-    shine: color(0.98, c * 0.08, 0.2),
+    shine: color(0.98, c * 0.08, 0.34),
 
     /** Стекло навигации и окон, поверх размытия. */
     glass: color(0.2, c * 0.2, 0.74),

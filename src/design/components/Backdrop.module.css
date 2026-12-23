@@ -5,25 +5,27 @@
   overflow: hidden;
   contain: strict;
   background:
-    radial-gradient(90vmax 62vmax at 82% -14%, var(--glow), transparent 70%),
-    radial-gradient(70vmax 56vmax at -8% 104%, var(--glow-soft), transparent 68%),
+    radial-gradient(64vmax 44vmax at 62% -6%, var(--glow), transparent 74%),
+    radial-gradient(70vmax 60vmax at -6% 108%, var(--glow), transparent 72%),
+    radial-gradient(50vmax 50vmax at 108% 78%, var(--glow-soft), transparent 74%),
     var(--bg);
 }
 
-/* Кромка планеты: тонкая светлая дуга в правом верхнем углу. */
+/* Рассвет над планетой: тёмный диск в правом верхнем углу со светящейся кромкой. */
 .backdrop::before {
   content: '';
   position: absolute;
-  top: -92vmax;
-  right: -34vmax;
-  width: 120vmax;
+  top: -58vmax;
+  right: -26vmax;
+  width: 74vmax;
   aspect-ratio: 1;
   border-radius: 50%;
-  background: radial-gradient(circle closest-side, var(--bg) 82%, transparent 100%);
-  opacity: 0.55;
+  background: radial-gradient(circle closest-side, var(--bg) 78%, transparent 160%);
   box-shadow:
-    0 0 2px 0 var(--glow-edge),
-    0 0 9vmax 0 var(--glow);
+    inset 0 0 5vmax 0 var(--glow),
+    inset 0 0 1px 1px var(--glow-edge),
+    0 0 1.4vmax 0 var(--glow-edge),
+    0 0 9vmax 1vmax var(--glow);
 }
 
 .orbits {

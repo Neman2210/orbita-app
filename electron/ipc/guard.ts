@@ -8,6 +8,8 @@ function isTrusted(event: IpcMainInvokeEvent): boolean {
   return frame !== null && frame === event.sender.mainFrame && isAppUrl(frame.url);
 }
 
+type ArgumentSchemas<A extends readonly unknown[]> = { [I in keyof A]: z.ZodType<A[I]> };
+
 /**
  * Единственный способ добавить обработчик IPC: отправитель и аргументы проверяются всегда.
  *
@@ -15,7 +17,7 @@ function isTrusted(event: IpcMainInvokeEvent): boolean {
  */
 export function handle<C extends Channel>(
   channel: C,
-  args: { [I in keyof Channels[C]['args']]: z.ZodType<Channels[C]['args'][I]> },
+  args: ArgumentSchemas<Channels[C]['args']>,
   run: (...args: Channels[C]['args']) => Channels[C]['result'] | Promise<Channels[C]['result']>,
 ): void {
   const schema = z.tuple(args as unknown as [z.ZodType]);

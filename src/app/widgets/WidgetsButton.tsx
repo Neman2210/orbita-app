@@ -8,7 +8,7 @@ export function WidgetsButton() {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <IconButton icon={LayoutGrid} label="Выбрать виджеты" onClick={() => setOpen(true)} />
+      <IconButton size="sm" icon={LayoutGrid} label="Выбрать виджеты" onClick={() => setOpen(true)} />
       <Dialog open={open} onClose={() => setOpen(false)} title="Виджеты на экране «Сегодня»">
         <WidgetToggles />
       </Dialog>
