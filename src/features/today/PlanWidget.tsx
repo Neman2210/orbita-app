@@ -33,6 +33,7 @@ export default function PlanWidget({ size }: WidgetProps) {
   // Прошедшая пара своё отслужила, а несделанное дело ждёт дальше.
   const isOver = (item: PlanItem) => item.done || (item.kind === 'event' && isPast(item, clock));
   const left = items?.filter((item) => !isOver(item) && !isUnclear(item)) ?? [];
+  // В длинном списке старые дела ниже края: о них напоминает кнопка в шапке.
   const over = items?.filter((item) => isOver(item)) ?? [];
   const old = <CarriedList items={carried ?? []} today={clock.today} limit={size === 'L' ? 1 : 3} planner={planner} />;
   const away = clock.isAway && !isEmpty && <p className={styles.away}>Пары и сроки по времени Алматы</p>;
@@ -45,10 +46,10 @@ export default function PlanWidget({ size }: WidgetProps) {
       action={
         <>
           {size !== 'S' && left.length > 0 && <span className={styles.count}>осталось {left.length}</span>}
-          {size === 'S' && waiting.length > 0 && (
+          {waiting.length > 0 && (size === 'S' || (size !== 'L' && left.length > 3)) && (
             <Button size="sm" variant="ghost" className={styles.old} onClick={planner.showCarried}>
               <span className="visually-hidden">С прошлых дней: {plural(waiting.length, 'дело', 'дела', 'дел')}</span>
-              <span aria-hidden>+{waiting.length}</span>
+              <span aria-hidden>{size === 'S' ? `+${waiting.length}` : `старых ${waiting.length}`}</span>
             </Button>
           )}
           <IconButton size="sm" icon={Plus} label="Новое дело" onClick={planner.quickAdd} />

@@ -148,6 +148,7 @@
   left: calc(var(--lane) / var(--lanes) * 100% + 2px);
   width: calc(100% / var(--lanes) - 4px);
   height: calc((var(--to) - var(--from)) / 60 * var(--hour) - 2px);
+  container-type: inline-size;
   scroll-margin: 120px 0 40px;
 }
 
@@ -298,7 +299,8 @@
   height: 19px;
 }
 
-.short .check {
+.short .check,
+.chip .check {
   top: calc(50% - 9.5px);
 }
 
@@ -330,18 +332,18 @@
 }
 
 /* Узко: только название целыми словами. Время слышит диктор и видно по нажатию. */
-.narrow .open {
-  padding: 3px 3px 2px 7px;
-}
-
-.narrow .title {
-  font-size: 0.6875rem;
-  overflow-wrap: normal;
-  hyphens: none;
-}
-
-.narrow .time {
-  display: none;
+@container (max-width: 90px) {
+  .open {
+    padding: 3px 3px 2px 7px;
+  }
+  .title {
+    font-size: 0.6875rem;
+    overflow-wrap: normal;
+    hyphens: none;
+  }
+  .block .time {
+    display: none;
+  }
 }
 
 /* На телефоне «+3» занимает узкую полоску, остальное достаётся карточке. */
