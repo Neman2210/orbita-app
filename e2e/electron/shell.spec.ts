@@ -100,7 +100,7 @@ test('данные и цвет переживают перезапуск', async
 test('второй экземпляр сразу закрывается', async ({ view, userData }) => {
   await expect(view.locator('main h1')).toBeVisible();
   const second = spawnSync(electronPath, ['.'], {
-    env: { ...process.env, ORBITA_USER_DATA: userData },
+    env: { ...process.env, ORBITA_USER_DATA: userData, ORBITA_HIDDEN: '1' },
     timeout: 15_000,
   });
   expect(second.error).toBeUndefined();

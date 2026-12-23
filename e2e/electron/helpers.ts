@@ -8,7 +8,7 @@ import { _electron, expect, test as base, type ElectronApplication, type Page } 
 export { expect };
 
 export const launch = (userData: string, args: string[] = []): Promise<ElectronApplication> =>
-  _electron.launch({ args: [noCampus, ...args, '.'], env: { ...process.env, ORBITA_USER_DATA: userData } });
+  _electron.launch({ args: [noCampus, ...args, '.'], env: { ...process.env, ORBITA_USER_DATA: userData, ORBITA_HIDDEN: '1' } });
 
 /** Приложение с пустым временным профилем: данные владельца не затрагиваются. */
 export const test = base.extend<{ userData: string; app: ElectronApplication; view: Page }>({

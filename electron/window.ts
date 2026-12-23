@@ -1,7 +1,10 @@
 import { join } from 'node:path';
-import { BrowserWindow, shell } from 'electron';
+import { app, BrowserWindow, shell } from 'electron';
 import { appUrl, isAppUrl } from './origin.ts';
 import { sectionEvent } from './shared/bridge.ts';
+
+/** Автотесты работают в невидимом окне: не всплывают поверх чужой работы и не забирают фокус. */
+const hidden = !app.isPackaged && process.env.ORBITA_HIDDEN === '1';
 
 const isWebUrl = (url: string) => /^https?:\/\//.test(url);
 
@@ -27,6 +30,8 @@ export function createWindow(path = '/'): BrowserWindow {
       nodeIntegration: false,
       webviewTag: false,
       spellcheck: false,
+      // Невидимая страница иначе не рисует кадры.
+      backgroundThrottling: !hidden,
     },
   });
 
@@ -44,7 +49,7 @@ export function createWindow(path = '/'): BrowserWindow {
   // Без этой проверки часть разрешений считается выданной без запроса.
   webContents.session.setPermissionCheckHandler((_contents, permission) => allowed(permission));
 
-  window.once('ready-to-show', () => window.show());
+  if (!hidden) window.once('ready-to-show', () => window.show());
   window.on('closed', () => {
     if (mainWindow === window) mainWindow = null;
   });
@@ -57,6 +62,10 @@ export function createWindow(path = '/'): BrowserWindow {
 export function showMainWindow(path?: string): void {
   if (!mainWindow) {
     createWindow(path);
+    return;
+  }
+  if (hidden) {
+    if (path) mainWindow.webContents.send(sectionEvent, path);
     return;
   }
   if (mainWindow.isMinimized()) mainWindow.restore();
