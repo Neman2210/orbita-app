@@ -21,6 +21,9 @@ const vars = (values: Record<`--${string}`, string | number>) => values as CSSPr
 const placeText = (place: Placement, today: IsoDate) =>
   [place.date && dayTitle(place.date, today), place.startTime ? timeRange(place.startTime, place.endTime) : 'без времени'].filter(Boolean).join(', ');
 
+/** Сколько строк названия помещается целиком: час не ниже 52px, строка 15px. */
+const linesIn = (minutes: number) => Math.max(1, Math.floor(((minutes / 60) * 52 - 8) / 15));
+
 const placementOf = ({ date, start, end }: DragView): Placement => ({
   date,
   startTime: start === null ? null : fromMinutes(start),
@@ -164,7 +167,6 @@ export function TimeGrid({
         >
           <span className="visually-hidden">{itemName(item, clash)}</span>
           <span className={styles.title} aria-hidden>
-            {clash && <TriangleAlert size={13} strokeWidth={2.4} className={styles.warn} aria-hidden />}
             {item.title}
           </span>
           {isTimed && (
@@ -177,6 +179,7 @@ export function TimeGrid({
               {detailText(item)}
             </span>
           )}
+          {clash && <TriangleAlert size={13} strokeWidth={2.4} className={styles.warn} aria-hidden />}
         </button>
         {canCheck && (
           <Checkbox
@@ -200,7 +203,7 @@ export function TimeGrid({
     return (
       <div
         className={cx(view.start === null ? styles.chip : styles.block, view.start !== null && to - from < 45 && styles.short, styles.ghost)}
-        style={vars({ '--tone': color, '--from': from, '--to': to, '--lane': 0, '--lanes': 1 })}
+        style={vars({ '--tone': color, '--from': from, '--to': to, '--lane': 0, '--lanes': 1, '--lines': linesIn(to - from) })}
         data-ghost
         aria-hidden
       >
@@ -278,14 +281,16 @@ export function TimeGrid({
               }}
             >
               {date === clock.today && <span className={styles.now} data-now aria-hidden style={vars({ '--at': clock.minutes })} />}
-              {blocks.map(({ item, from, to, lane, lanes }) =>
-                card(item, {
-                  style: vars({ '--from': from, '--to': to, '--lane': lane, '--lanes': lanes }),
+              {blocks.map(({ item, from, to, lane, lanes }) => {
+                // В узкой карточке знак пересечения занимает последнюю строку.
+                const hasSign = overlaps.has(item.key) && (compact || lanes > 2);
+                return card(item, {
+                  style: vars({ '--from': from, '--to': to, '--lane': lane, '--lanes': lanes, '--lines': linesIn(to - from - (hasSign ? 18 : 0)) }),
                   isShort: to - from < 45,
                   isWide: lanes < 3,
                   clash: overlaps.get(item.key),
-                }),
-              )}
+                });
+              })}
               {more.map(({ key, items, from, to, lanes }) => (
                 <button key={key} type="button" className={styles.more} style={vars({ '--from': from, '--to': to, '--lanes': lanes })} onClick={() => planner.more(items)}>
                   ещё {items.length}

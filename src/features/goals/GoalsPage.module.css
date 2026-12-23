@@ -19,6 +19,7 @@
   font-size: var(--t-xl);
   font-weight: 700;
   line-height: 1;
+  margin-right: 4px;
   color: var(--accent);
 }
 

@@ -71,7 +71,7 @@ export function QuickAdd({
       }}
     >
       <Input
-        label="Новое дело"
+        label="Что сделать"
         hideLabel
         placeholder="Стоматолог вт 16:00"
         ref={field}

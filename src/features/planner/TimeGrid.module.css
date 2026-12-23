@@ -5,6 +5,8 @@
   flex: 1;
   min-height: 0;
   overflow: hidden auto;
+  /* Строка «весь день» дочитывается позже: место прокрутки от этого не сдвигается. */
+  overflow-anchor: none;
   scrollbar-width: thin;
   border-radius: var(--r-md);
   user-select: none;
@@ -22,7 +24,6 @@
   z-index: 3;
   background: var(--solid);
   border-bottom: 1px solid var(--line);
-  border-radius: var(--r-md) var(--r-md) 0 0;
 }
 
 .days,
@@ -69,6 +70,7 @@
 }
 
 .wholeDay > span {
+  padding-left: 5px;
   align-self: center;
   font-size: 0.6875rem;
   line-height: 1.1;
@@ -175,12 +177,15 @@
   min-height: 26px;
 }
 
+/* Строка, которой не хватило высоты, уходит в соседнюю колонку за краем и не режется пополам. */
 .open {
   position: absolute;
   inset: 0;
   display: flex;
-  flex-direction: column;
-  align-items: stretch;
+  flex-flow: column wrap;
+  align-items: flex-start;
+  align-content: flex-start;
+  column-gap: var(--s-3);
   padding: 4px 4px 2px 9px;
   border-radius: inherit;
   overflow: hidden;
@@ -191,9 +196,10 @@
 
 .chip .open {
   position: static;
+  flex-flow: row nowrap;
+  align-items: center;
   width: 100%;
   min-height: 26px;
-  justify-content: center;
 }
 
 .movable .open {
@@ -209,16 +215,20 @@
 }
 
 .title {
+  display: -webkit-box;
   flex: none;
-  max-height: 100%;
+  width: 100%;
   overflow: hidden;
   font-weight: 600;
   overflow-wrap: anywhere;
+  hyphens: auto;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--lines);
 }
 
 /* В невысокой карточке одна строка с многоточием, время рядом. */
 .short .open {
-  flex-direction: row;
+  flex-flow: row nowrap;
   align-items: center;
   justify-content: flex-start;
   gap: 6px;
@@ -227,7 +237,9 @@
 
 .short .title,
 .chip .title {
+  display: block;
   flex: 0 1 auto;
+  width: auto;
   min-width: 0;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -235,8 +247,10 @@
 
 .time {
   flex: none;
+  max-width: 100%;
   overflow: hidden;
   font-size: 0.6875rem;
+  text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text-2);
 }
@@ -257,9 +271,15 @@
 }
 
 .warn {
-  display: inline-block;
-  margin: 0 4px -2px 0;
+  position: absolute;
+  right: 4px;
+  bottom: 5px;
   color: var(--warning);
+}
+
+/* Знак стоит справа, текст под него не заходит. */
+.short:has(.warn) .open {
+  padding-right: 21px;
 }
 
 .check {

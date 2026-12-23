@@ -19,7 +19,7 @@ const day = (page: Page, name: string) => page.getByRole('group', { name, exact:
 
 async function quickAdd(page: Page, text: string) {
   await page.getByRole('button', { name: /^Добавить/ }).first().click();
-  await dialog(page).getByLabel('Новое дело').fill(text);
+  await dialog(page).getByLabel('Что сделать').fill(text);
   await dialog(page).getByRole('button', { name: 'Добавить' }).click();
   await expect(dialog(page)).toHaveCount(0);
 }
@@ -71,7 +71,7 @@ test.describe('строка обычными словами', () => {
   test('показывает результат до сохранения и раскладывает по местам', async ({ page }) => {
     await openApp(page, '/week');
     await page.getByRole('button', { name: 'Добавить', exact: true }).click();
-    const field = dialog(page).getByLabel('Новое дело');
+    const field = dialog(page).getByLabel('Что сделать');
     await expect(field).toBeFocused();
     await field.fill('стоматолог вт 16:00');
     await expect(dialog(page)).toContainText('вт, 29 декабря, 16:00–17:00');
@@ -106,7 +106,7 @@ test.describe('строка обычными словами', () => {
   test('из строки можно перейти к полной форме', async ({ page }) => {
     await openApp(page, '/week');
     await page.getByRole('button', { name: 'Добавить', exact: true }).click();
-    await dialog(page).getByLabel('Новое дело').fill('врач чт 10:00-11:30');
+    await dialog(page).getByLabel('Что сделать').fill('врач чт 10:00-11:30');
     await dialog(page).getByRole('button', { name: 'Подробнее' }).click();
     await expect(dialog(page).getByLabel('Название')).toHaveValue('врач');
     await expect(dialog(page).getByLabel('Дата')).toHaveValue('2026-12-24');
@@ -292,7 +292,7 @@ test.describe('сегодня', () => {
     await expect(top3.locator('li').nth(1)).toContainText('Сдать проект');
 
     await slot(page, 'today-inbox').getByRole('button', { name: 'Записать мысль' }).click();
-    await dialog(page).getByLabel('Новое дело').fill('позвонить маме');
+    await dialog(page).getByLabel('Что сделать').fill('позвонить маме');
     await page.keyboard.press('Enter');
     await expect(slot(page, 'today-inbox')).toContainText('позвонить маме');
     await top3.getByRole('button', { name: /^Место 1/ }).click();
@@ -315,7 +315,7 @@ test.describe('сегодня', () => {
     const plan = slot(page, 'today-plan');
     await plan.scrollIntoViewIfNeeded();
     await plan.getByRole('button', { name: 'Добавить дело' }).click();
-    await dialog(page).getByLabel('Новое дело').fill('обед сегодня 13:00');
+    await dialog(page).getByLabel('Что сделать').fill('обед сегодня 13:00');
     await page.keyboard.press('Enter');
     await expect(plan.getByRole('button', { name: /^обед, 13:00–14:00/ })).toBeAttached();
     await expect(plan.getByRole('button', { name: /^Введение в телескопы/ })).toBeAttached();

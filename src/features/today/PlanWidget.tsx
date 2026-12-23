@@ -23,7 +23,9 @@ export default function PlanWidget({ size }: WidgetProps) {
   const next = items && nextOf(items, clock);
   const withGrid = size === 'L' || size === 'XL';
   const isEmpty = items?.length === 0;
-  const left = items?.filter(({ done }) => !done).length ?? 0;
+  // Прошедшая пара своё отслужила, а несделанное дело ждёт дальше.
+  const isOver = (item: PlanItem) => item.done || (item.kind === 'event' && isPast(item, clock));
+  const left = items?.filter((item) => !isOver(item)) ?? [];
   const away = clock.isAway && !isEmpty && <p className={styles.away}>Пары и сроки по времени Алматы</p>;
 
   return (
@@ -33,7 +35,7 @@ export default function PlanWidget({ size }: WidgetProps) {
       bodyClassName={styles.body}
       action={
         <>
-          {size !== 'S' && left > 0 && <span className={styles.count}>осталось {left}</span>}
+          {size !== 'S' && left.length > 0 && <span className={styles.count}>осталось {left.length}</span>}
           <IconButton size="sm" icon={Plus} label="Добавить дело" onClick={planner.quickAdd} />
         </>
       }
@@ -59,7 +61,7 @@ export default function PlanWidget({ size }: WidgetProps) {
       {items && !isEmpty && (size === 'M' || size === 'XL') && (
         <div className={size === 'M' ? styles.scroll : styles.side}>
           {away}
-          <PlanList items={items} clock={clock} onOpen={planner.open} />
+          <PlanList items={items} isOver={size === 'M' ? isOver : undefined} clock={clock} onOpen={planner.open} />
         </div>
       )}
       {items && withGrid && (

@@ -8,11 +8,22 @@ import styles from './PlanList.module.css';
 import { isPast, type Clock } from './usePlan';
 
 /** Дела, пары и сроки одним списком. */
-export function PlanList({ items, clock, onOpen }: { items: readonly PlanItem[]; clock: Clock; onOpen: (item: PlanItem) => void }) {
+export function PlanList({
+  items,
+  isOver,
+  clock,
+  onOpen,
+}: {
+  items: readonly PlanItem[];
+  /** Законченное уходит вниз: в маленьком списке сверху должно быть то, что осталось. */
+  isOver?: ((item: PlanItem) => boolean) | undefined;
+  clock: Clock;
+  onOpen: (item: PlanItem) => void;
+}) {
   const overlaps = findOverlaps(items);
   return (
     <ul className={styles.list}>
-      {[...items].sort(byStart).map((item) => {
+      {[...items].sort((a, b) => Number(isOver?.(a) ?? false) - Number(isOver?.(b) ?? false) || byStart(a, b)).map((item) => {
         const Icon = item.kind === 'event' ? kindIcons[item.event.kind] : null;
         const clash = overlaps.get(item.key);
         const detail = detailText(item);
