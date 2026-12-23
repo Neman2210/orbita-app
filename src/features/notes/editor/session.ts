@@ -1,5 +1,6 @@
 import type { Node, Schema } from '@tiptap/pm/model';
 import {
+  atomically,
   deriveId,
   newId,
   RecordDeletedError,
@@ -22,6 +23,8 @@ export interface SessionState {
   title: string;
   /** `failed`: база не приняла запись, повтор через несколько секунд, текст пока в журнале. */
   status: 'saved' | 'saving' | 'failed';
+  /** Запись в корзине или удалена, а несохранённого нет: править её нельзя, пока не вернут. */
+  gone: 'trashed' | 'deleted' | null;
 }
 
 export interface SessionView {
@@ -84,7 +87,6 @@ export class NoteSession {
   private running: Promise<void> | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private view: SessionView | null = null;
-  private revived = false;
   private listeners = new Set<() => void>();
   private state: SessionState;
 
@@ -95,7 +97,7 @@ export class NoteSession {
     this.schema = text.doc.type.schema;
     this.savedPrint = fingerprint(record?.title ?? '', record?.content ?? null);
     this.folderId = record?.folderId ?? folderId;
-    this.state = { title: text.title, status: 'saved' };
+    this.state = this.next('saved');
   }
 
   subscribe = (listener: () => void) => {
@@ -108,9 +110,18 @@ export class NoteSession {
     return this.text.title !== this.saved.title || !this.text.doc.eq(this.saved.doc);
   }
 
+  /** Смотрим на запись, которую сессия уже приняла: устаревшая из живого запроса прервала бы набор. */
+  private next(status: SessionState['status']): SessionState {
+    const { base } = this;
+    const gone = status !== 'saved' || !base ? null : base.deletedAt !== null ? 'deleted' : base.trashedAt !== null ? 'trashed' : null;
+    return { title: this.text.title, status, gone };
+  }
+
   private emit(status: SessionState['status']): void {
-    if (this.state.title === this.text.title && this.state.status === status) return;
-    this.state = { title: this.text.title, status };
+    const next = this.next(status);
+    const { title, status: before, gone } = this.state;
+    if (title === next.title && before === next.status && gone === next.gone) return;
+    this.state = next;
     this.listeners.forEach((listener) => listener());
   }
 
@@ -212,8 +223,7 @@ export class NoteSession {
     if (!base) return repos.notes.upsert(this.id, { ...fields, folderId: this.folderId } satisfies InputOf<'notes'>);
     return repos.notes.update(this.id, (current) => {
       if (current.updatedAt !== base.updatedAt || current.deviceId !== base.deviceId) throw new ChangedElsewhere(current);
-      // Запись удалили, пока её правили: возвращается туда, где была, а не в корзину.
-      return this.revived ? { ...fields, trashedAt: null } : fields;
+      return fields;
     });
   }
 
@@ -221,7 +231,6 @@ export class NoteSession {
     this.base = record;
     this.saved = text;
     this.savedPrint = fingerprint(record.title, record.content);
-    this.revived = false;
   }
 
   /** Ожидаемые причины отказа. После них сохранение повторяется. Остальное бросает дальше. */
@@ -231,8 +240,11 @@ export class NoteSession {
       return;
     }
     if (error instanceof RecordDeletedError) {
-      const back = await repos.notes.restore(this.id);
-      this.revived = true;
+      // Возвращается туда, где была, а не в корзину, из которой её удалили.
+      const back = await atomically(async () => {
+        await repos.notes.restore(this.id);
+        return repos.notes.update(this.id, { trashedAt: null });
+      });
       await this.combine(back);
       showToast({ text: 'Эту запись удалили в другом месте. Твой текст сохранён, запись вернулась.' });
       return;
@@ -289,9 +301,7 @@ export class NoteSession {
     const merged = mergeDocs(saved.doc, text.doc, doc);
     const titleClash = text.title !== saved.title && current.title !== saved.title && text.title !== current.title;
     if (!merged || titleClash) return false;
-    const { revived } = this;
     this.adopt(current, { title: current.title, doc });
-    this.revived = revived;
     const next = { title: text.title === saved.title ? current.title : text.title, doc: merged };
     if (next.title !== text.title || !merged.eq(text.doc)) {
       this.text = next;
@@ -312,8 +322,9 @@ export class NoteSession {
       return;
     }
     // Удалённая запись остаётся на экране, над ней кнопка «Вернуть».
-    if (record.deletedAt !== null) return;
-    if (this.takeOver(record)) this.emit('saved');
+    if (record.deletedAt !== null) this.base = record;
+    else if (!this.takeOver(record)) return;
+    this.emit('saved');
   }
 
   /** Записывает пустую новую запись, если ей нужно поставить цвет или закрепить. */

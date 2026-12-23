@@ -166,7 +166,7 @@ describe('сохранение', () => {
     const { id, session, shown } = start(await create('т', 'один'));
     session.receive(await repos.notes.update(id, { title: 'новое', content: json('один', 'два') }));
     expect(shown).toEqual(['один|два']);
-    expect(session.read()).toEqual({ title: 'новое', status: 'saved' });
+    expect(session.read()).toEqual({ title: 'новое', status: 'saved', gone: null });
   });
 
   test('удалённая запись возвращается вместе с набранным, и не в корзину', async () => {

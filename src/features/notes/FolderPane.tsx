@@ -2,7 +2,7 @@ import { Ellipsis, FolderInput, FolderPlus, Folder as FolderIcon, NotebookPen, P
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { repos, type Folder, type Note } from '@/data';
-import { Button, Card, IconButton, Menu, showToast } from '@/design';
+import { Card, IconButton, Menu, showToast } from '@/design';
 import { cx } from '@/lib/cx';
 import { ConfirmDialog, FolderNameDialog, MoveDialog } from './dialogs';
 import { attempt, deleteFolder, moveFolder, undoDeleteFolder, type RemovedFolder } from './model/actions';
@@ -74,15 +74,18 @@ export function FolderPane({
   }
 
   return (
-    <Card caption="Папки" className={className} bodyClassName={styles.body}>
+    <Card
+      caption="Папки"
+      action={
+        <IconButton size="sm" icon={FolderPlus} label="Новая папка" onClick={() => setTask({ kind: 'create', parent: null })} />
+      }
+      className={className}
+    >
       <nav aria-label="Папки заметок" className={styles.scroll}>
         {row('all', placeTitles.all, live.length, NotebookPen)}
         {folders.length > 0 && <ul>{buildTree(folders).map(branch)}</ul>}
         {row('trash', placeTitles.trash, notes.length - live.length, Trash2)}
       </nav>
-      <Button variant="ghost" icon={FolderPlus} className={styles.add} onClick={() => setTask({ kind: 'create', parent: null })}>
-        Новая папка
-      </Button>
 
       {task?.kind === 'create' && (
         <FolderNameDialog

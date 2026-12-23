@@ -17,6 +17,8 @@
     top: calc(var(--safe-top) + var(--s-2));
     z-index: 1;
     flex-wrap: nowrap;
+    /* Последняя видимая кнопка срезана наполовину: понятно, что строка листается. */
+    gap: var(--s-2);
     background: var(--solid);
     overflow-x: auto;
     scrollbar-width: none;

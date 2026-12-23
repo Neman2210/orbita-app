@@ -46,6 +46,8 @@ export function mergeDocs(base: Node, mine: Node, theirs: Node): Node | null {
 
 /** Приводит редактор к документу, меняя только отличие: курсор и выделение остаются на своём тексте. */
 export function showDoc(state: EditorState, target: Node): Transaction {
+  // Узлы чужой схемы редактор не вставил бы, и текст стал бы пустым.
+  if (state.schema !== target.type.schema) throw new Error('Документ из другого редактора');
   const change = diff(state.doc, target);
   if (!change) return state.tr;
   const { from, to, slice } = change;

@@ -251,6 +251,15 @@
 }
 
 @media (max-width: 767px) {
+  .head {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    row-gap: 0;
+  }
+  .info {
+    flex-basis: 100%;
+    order: 1;
+  }
   .card {
     min-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - var(--nav-height) - 32px);
   }

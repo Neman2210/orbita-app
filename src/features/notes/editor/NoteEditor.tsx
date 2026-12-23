@@ -1,5 +1,5 @@
-import { EditorContent, useEditor } from '@tiptap/react';
-import { getSchema, type Content } from '@tiptap/core';
+import { Editor, getSchema, type Content } from '@tiptap/core';
+import { EditorContent } from '@tiptap/react';
 import { FolderInput, Palette, Pin, PinOff, Trash2 } from 'lucide-react';
 import {
   useEffect,
@@ -76,12 +76,12 @@ function onLinkClick(event: MouseEvent, editable: boolean): boolean {
   return false;
 }
 
-function OpenNote({ initial, id, current, place, folders, back, onMoved }: NoteEditorProps) {
-  const navigate = useNavigate();
-  const titleField = useRef<HTMLTextAreaElement>(null);
-  const [dialog, setDialog] = useState<'move' | 'purge' | null>(null);
-
-  const editor = useEditor({
+/**
+ * Редактор и сессия создаются вместе и живут вместе: у них один объект схемы. `useEditor` здесь не годится:
+ * если первая отрисовка затянулась, он молча создаёт второй редактор, и документы двух схем не сравнить.
+ */
+function openSession({ initial, id, place }: Pick<NoteEditorProps, 'initial' | 'id' | 'place'>) {
+  const editor = new Editor({
     extensions,
     // Документ уже проверен схемой в `isReadable`.
     content: (initial?.content ?? null) as Content,
@@ -94,16 +94,22 @@ function OpenNote({ initial, id, current, place, folders, back, onMoved }: NoteE
       },
     },
   });
-  const [session] = useState(
-    () =>
-      new NoteSession({
-        id,
-        record: initial,
-        text: { title: initial?.title ?? '', doc: editor.state.doc },
-        folderId: place === 'all' || place === 'trash' ? null : place,
-      }),
-  );
-  const { title, status } = useSyncExternalStore(session.subscribe, session.read);
+  const session = new NoteSession({
+    id,
+    record: initial,
+    text: { title: initial?.title ?? '', doc: editor.state.doc },
+    folderId: place === 'all' || place === 'trash' ? null : place,
+  });
+  return { editor, session };
+}
+
+function OpenNote({ initial, id, current, place, folders, back, onMoved }: NoteEditorProps) {
+  const navigate = useNavigate();
+  const titleField = useRef<HTMLTextAreaElement>(null);
+  const [dialog, setDialog] = useState<'move' | 'purge' | null>(null);
+
+  const [{ editor, session }] = useState(() => openSession({ initial, id, place }));
+  const { title, status, gone } = useSyncExternalStore(session.subscribe, session.read);
 
   const moved = useEffectEvent(onMoved);
   useEffect(() => {
@@ -115,7 +121,6 @@ function OpenNote({ initial, id, current, place, folders, back, onMoved }: NoteE
     };
     const close = session.open({
       show: ({ doc }) => {
-        if (editor.isDestroyed) return;
         editor.view.dispatch(showDoc(editor.state, doc).setMeta('addToHistory', false).setMeta('preventUpdate', true));
       },
       onMoved: (next) => moved(next),
@@ -131,14 +136,20 @@ function OpenNote({ initial, id, current, place, folders, back, onMoved }: NoteE
     };
   }, [editor, session]);
 
+  // StrictMode снимает и тут же возвращает компонент: уничтожаем, только если он не вернулся.
+  const destroying = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => {
+    clearTimeout(destroying.current);
+    return () => {
+      destroying.current = setTimeout(() => editor.destroy());
+    };
+  }, [editor]);
+
   useEffect(() => {
     if (current) session.receive(current);
   }, [current, session]);
 
-  // Пока набранное не сохранено, править можно: сохранение само вернёт удалённую запись.
-  const deleted = current !== null && current.deletedAt !== null;
-  const trashed = current !== null && current.trashedAt !== null;
-  const locked = status === 'saved' && (deleted || trashed);
+  const locked = gone !== null;
   useEffect(() => {
     if (editor.isEditable === locked) editor.setEditable(!locked, false);
   }, [editor, locked]);
@@ -211,11 +222,11 @@ function OpenNote({ initial, id, current, place, folders, back, onMoved }: NoteE
 
         {locked && (
           <div className={styles.notice} role="status">
-            <p>{deleted ? 'Эту запись удалили навсегда в другом месте.' : 'Запись в корзине, поэтому её нельзя править.'}</p>
+            <p>{gone === 'deleted' ? 'Эту запись удалили навсегда в другом месте.' : 'Запись в корзине, поэтому её нельзя править.'}</p>
             <Button size="sm" onClick={() => void attempt(() => untrashNote(id))}>
               Вернуть
             </Button>
-            {!deleted && (
+            {gone === 'trashed' && (
               <Button size="sm" variant="danger" onClick={() => setDialog('purge')}>
                 Удалить навсегда
               </Button>
@@ -236,7 +247,9 @@ function OpenNote({ initial, id, current, place, folders, back, onMoved }: NoteE
           onKeyDown={(event) => {
             if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
             event.preventDefault();
-            editor.commands.focus('start');
+            // Команда `focus` ждёт следующего кадра, и быстрая буква попала бы в название.
+        editor.commands.setTextSelection(0);
+        editor.view.focus();
           }}
         />
         <h2 className="visually-hidden">Текст записи</h2>
