@@ -1,0 +1,39 @@
+.form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--s-2);
+}
+
+.label {
+  margin: var(--s-5) 0 var(--s-1);
+  font-size: var(--t-sm);
+  color: var(--text-2);
+}
+
+.choices button {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-3);
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  text-align: left;
+}
+
+.choices button span {
+  overflow-wrap: anywhere;
+}
+
+.choices button :last-child {
+  flex: none;
+  font-size: var(--t-sm);
+  color: var(--text-2);
+}
+
+@media (hover: hover) {
+  .choices button:hover {
+    color: var(--accent);
+  }
+}
