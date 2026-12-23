@@ -25,7 +25,7 @@ export function campusWeek(date: string): ExternalEventInput[] {
     ...lessons.map(({ day, start, end, kind, course }): ExternalEventInput => {
       const { id, title, teacher, room } = courses[course];
       return {
-        externalId: `lesson:${id}:${day}:${start}`,
+        externalId: `lesson:${id}:${addDays(monday, day)}:${start}`,
         kind,
         title,
         courseId: id,
@@ -39,7 +39,7 @@ export function campusWeek(date: string): ExternalEventInput[] {
       };
     }),
     {
-      externalId: 'deadline:1',
+      externalId: `deadline:1:${monday}`,
       kind: 'deadline',
       title: 'Эссе о спутниках Юпитера',
       courseId: 'course-1',
@@ -47,14 +47,14 @@ export function campusWeek(date: string): ExternalEventInput[] {
       startTime: '23:59',
     },
     {
-      externalId: 'deadline:2',
+      externalId: `deadline:2:${monday}`,
       kind: 'deadline',
       title: 'Карта созвездий',
       courseId: 'course-3',
       date: addDays(monday, 6),
     },
     {
-      externalId: 'exam:1',
+      externalId: `exam:1:${monday}`,
       kind: 'exam',
       title: 'Ғарыш тарихы',
       courseId: 'course-2',
