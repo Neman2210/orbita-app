@@ -202,6 +202,30 @@ test('в «Обычном» main не шлёт сообщений о движе�
   expect(await perMove()).toBe(0);
 });
 
+test('правка экрана на белых обоях: карточка остаётся тёмной', async ({ open }) => {
+  const { page } = await open(samplePicture(320, 180, () => [255, 255, 255]));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await choose(page, 'Прозрачный');
+  await page.getByRole('slider', { name: 'Затемнение обоев' }).fill('15');
+  await page.getByRole('link', { name: 'Сегодня', exact: true }).click();
+  await page.getByRole('button', { name: 'Изменить экран' }).click();
+  await expect.poll(() => painted(page)).toBeGreaterThan(0.99);
+  await page.screenshot({ path: 'test-results/preview/background-edit-white.png' });
+  const card = await page.locator('[data-widget="goals-habits"]').boundingBox();
+  if (!card) throw new Error('Виджет не виден');
+  // Пустое место внутри карточки, без текста и панели управления.
+  const clip = { x: card.x + 30, y: card.y + 60, width: 40, height: 20 };
+  const shot = (await page.screenshot({ clip })).toString('base64');
+  const brightest = await page.evaluate(async (data) => {
+    const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(data), (char) => char.charCodeAt(0))]));
+    const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
+    context?.drawImage(bitmap, 0, 0);
+    const pixels = context?.getImageData(0, 0, bitmap.width, bitmap.height).data ?? [];
+    return Math.max(...pixels.filter((_, index) => index % 4 !== 3));
+  }, shot);
+  expect(brightest).toBeLessThan(80);
+});
+
 for (const [scene, suffix] of [
   ['dark', ''],
   ['light', '-light'],

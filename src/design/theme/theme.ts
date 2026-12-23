@@ -93,6 +93,8 @@ export const openSurfaces = {
   backing: 68,
   glass: 88,
   raised: 94,
+  /** Вуаль над карточками в режиме правки. Карточка под ней остаётся плотной. */
+  editVeil: 30,
 } as const;
 
 export type ThemeToken = keyof ReturnType<typeof themeColors>;

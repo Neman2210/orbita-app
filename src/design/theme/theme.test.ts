@@ -114,6 +114,23 @@ describe('фон с обоями рабочего стола', () => {
   });
 });
 
+it('режим правки: приглушённый текст читается на белых и чёрных обоях', () => {
+  const samples = [...presetNames.map((preset) => baseColor({ ...defaultTheme, preset })), hexToOklch('#ffffff')];
+  for (const base of samples) {
+    const colors = themeColors(base);
+    const bg = (percent: number) => ({ ...colors.bg, alpha: percent / 100 });
+    const veil = (rgb: Parameters<typeof compositeRgb>[1]) => compositeRgb(bg(openSurfaces.editVeil), rgb);
+    for (const wallpaper of [[1, 1, 1], [0, 0, 0]] as const) {
+      const scrim = compositeRgb(colors['glow-soft'], compositeRgb(bg(openSurfaces.strength.min), wallpaper));
+      const card = compositeRgb(colors['card-top'], compositeRgb(bg(openSurfaces.backing), scrim));
+      for (const token of ['text', 'text-2'] as const) {
+        const ratio = contrastRatio(veil(toRgb(colors[token])), veil(card));
+        expect(ratio, `${toHex(base)} ${token}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  }
+});
+
 it('hex переводится в OKLCH и обратно без потерь', () => {
   for (const hex of ['#000000', '#ffffff', '#ff0000', '#00ff00', '#0000ff', '#7c5cff', '#808080']) {
     expect(toHex(hexToOklch(hex))).toBe(hex);

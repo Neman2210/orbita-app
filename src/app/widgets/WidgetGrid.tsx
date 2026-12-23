@@ -4,6 +4,7 @@ import { ErrorBoundary } from '@/app/ErrorBoundary';
 import type { LayoutDevice, WidgetSize } from '@/app/feature';
 import { lazyComponent } from '@/app/lazy';
 import { Card, showToast } from '@/design';
+import { openSurfaces } from '@/design/theme/theme';
 import { cx } from '@/lib/cx';
 import { useIsPhone, useMediaQuery } from '@/lib/useMediaQuery';
 import { EditBar } from './EditBar';
@@ -115,7 +116,7 @@ function DeviceGrid({ device }: { device: LayoutDevice }) {
       <div
         ref={grid}
         className={cx(styles.grid, styles[device], editing && styles.editing)}
-        style={{ '--columns': columns } as CSSProperties}
+        style={{ '--columns': columns, '--veil': `${openSurfaces.editVeil}%` } as CSSProperties}
       >
         {visible.map(({ widget, size }, index) => {
           const { id, title, load } = widget;
