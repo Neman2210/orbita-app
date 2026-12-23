@@ -8,7 +8,8 @@ export function createWindow(): BrowserWindow {
   const window = new BrowserWindow({
     width: 1440,
     height: 900,
-    minWidth: 390,
+    // Уже 768px включается вид для телефона, а в нём нет полосы, за которую тащат окно.
+    minWidth: 800,
     minHeight: 600,
     show: false,
     title: 'Орбита',

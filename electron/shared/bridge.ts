@@ -20,6 +20,13 @@ export interface OrbitaBridge {
   getAppVersion: () => Promise<string>;
 }
 
+declare global {
+  interface Window {
+    /** Есть только в Electron, добавляет preload. */
+    orbita?: OrbitaBridge;
+  }
+}
+
 /** Каналы IPC: аргументы и ответ. Канал без обработчика не соберётся. */
 export interface Channels {
   'app:version': { args: []; result: string };

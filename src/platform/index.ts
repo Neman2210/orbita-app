@@ -1,12 +1,10 @@
-import type { OrbitaBridge } from '../../electron/shared/bridge.ts';
+import type {} from '../../electron/shared/bridge.ts';
 import type { Platform, PlatformKind } from './types';
 
 export * from './types';
 
 declare global {
   interface Window {
-    /** Мост из electron/preload.ts. */
-    orbita?: OrbitaBridge;
     /** Объект, который нативная часть Capacitor добавляет сама. */
     Capacitor?: { isNativePlatform?: () => boolean };
   }

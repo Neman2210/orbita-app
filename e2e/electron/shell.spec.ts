@@ -4,25 +4,25 @@ import { expect, launch, test } from './helpers.ts';
 
 const electronPath = createRequire(import.meta.url)('electron') as unknown as string;
 
-test('открывает собранное приложение без ошибок в консоли', async ({ window, app }) => {
+test('открывает собранное приложение без ошибок в консоли', async ({ view, app }) => {
   const problems: string[] = [];
-  window.on('console', (message) => {
+  view.on('console', (message) => {
     if (['error', 'warning'].includes(message.type())) problems.push(message.text());
   });
-  await window.reload();
-  await expect(window.locator('main h1')).toBeVisible();
-  expect(new URL(window.url()).href).toBe('app://orbita/today');
+  await view.reload();
+  await expect(view.locator('main h1')).toBeVisible();
+  expect(new URL(view.url()).href).toBe('app://orbita/today');
   expect(await app.evaluate(({ app: main }) => main.getName())).toBe('Орбита');
-  await window.screenshot({ path: 'test-results/electron-today.png' });
+  await view.screenshot({ path: 'test-results/electron-today.png' });
 
-  await window.getByRole('link', { name: 'Настройки' }).click();
-  await expect(window.getByText('Windows', { exact: true })).toBeVisible();
-  await expect(window.getByText('0.1.0')).toBeVisible();
+  await view.getByRole('link', { name: 'Настройки' }).click();
+  await expect(view.getByText('Windows', { exact: true })).toBeVisible();
+  await expect(view.getByText('0.1.0')).toBeVisible();
   expect(problems).toEqual([]);
 });
 
-test('страница изолирована: нет Node, мост узкий, service worker не включён', async ({ window }) => {
-  const page = await window.evaluate(async () => ({
+test('страница изолирована: нет Node, мост узкий, service worker не включён', async ({ view }) => {
+  const page = await view.evaluate(async () => ({
     node: typeof (globalThis as { process?: unknown; require?: unknown }).process,
     require: typeof (globalThis as { require?: unknown }).require,
     bridge: Object.keys(window.orbita ?? {}).sort(),
@@ -38,8 +38,8 @@ test('страница изолирована: нет Node, мост узкий,
   });
 });
 
-test('CSP запрещает чужие адреса и встроенные скрипты, окно не уходит с приложения', async ({ window }) => {
-  const blocked = await window.evaluate(async () => {
+test('CSP запрещает чужие адреса и встроенные скрипты, окно не уходит с приложения', async ({ view }) => {
+  const blocked = await view.evaluate(async () => {
     // Не eval: код из evaluate() Playwright выполняет в обход CSP, а вставленный скрипт нет.
     const script = document.createElement('script');
     script.textContent = 'document.documentElement.dataset.injected = "да"';
@@ -52,15 +52,15 @@ test('CSP запрещает чужие адреса и встроенные с�
   });
   expect(blocked).toEqual({ injected: 'запрещено', viaFetch: 'запрещено' });
 
-  await window.evaluate(() => {
+  await view.evaluate(() => {
     location.href = 'https://example.com/';
   });
-  await window.waitForTimeout(500);
-  expect(window.url()).toContain('app://orbita/');
+  await view.waitForTimeout(500);
+  expect(view.url()).toContain('app://orbita/');
 });
 
-test('IPC отклоняет неверные аргументы', async ({ window }) => {
-  const results = await window.evaluate(async () => {
+test('IPC отклоняет неверные аргументы', async ({ view }) => {
+  const results = await view.evaluate(async () => {
     const bridge = window.orbita;
     if (!bridge) throw new Error('Нет моста');
     const attempt = (action: Promise<unknown>) =>
@@ -96,13 +96,13 @@ test('данные и цвет переживают перезапуск', async
   await second.close();
 });
 
-test('второй экземпляр сразу закрывается', async ({ window, userData }) => {
-  await expect(window.locator('main h1')).toBeVisible();
+test('второй экземпляр сразу закрывается', async ({ view, userData }) => {
+  await expect(view.locator('main h1')).toBeVisible();
   const second = spawnSync(electronPath, ['.'], {
     env: { ...process.env, ORBITA_USER_DATA: userData },
     timeout: 15_000,
   });
   expect(second.error).toBeUndefined();
   expect(second.status).toBe(0);
-  await expect(window.locator('main h1')).toBeVisible();
+  await expect(view.locator('main h1')).toBeVisible();
 });
