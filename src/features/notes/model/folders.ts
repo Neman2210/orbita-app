@@ -1,49 +1,52 @@
 import type { Folder } from '@/data';
 
-export interface FolderNode {
+export interface FolderRow {
   folder: Folder;
   depth: number;
-  children: FolderNode[];
 }
 
+/** Один на всех: `localeCompare` с настройками собирал бы его заново на каждое сравнение. */
+const collator = new Intl.Collator('ru', { numeric: true });
 const byName = (a: Folder, b: Folder) =>
-  a.order - b.order || a.name.localeCompare(b.name, 'ru', { numeric: true }) || a.createdAt - b.createdAt;
+  a.order - b.order || collator.compare(a.name, b.name) || a.createdAt - b.createdAt;
 
 function childrenOf(folders: readonly Folder[]): Map<string, Folder[]> {
   const children = new Map<string, Folder[]>();
   for (const folder of [...folders].sort(byName)) {
     if (!folder.parentId) continue;
-    children.set(folder.parentId, [...(children.get(folder.parentId) ?? []), folder]);
+    const siblings = children.get(folder.parentId);
+    if (siblings) siblings.push(folder);
+    else children.set(folder.parentId, [folder]);
   }
   return children;
 }
 
 /**
- * Дерево, из которого не выпадает ни одна папка. Родителя могли удалить на другом устройстве, а два
- * переноса без сети могли замкнуть круг: такие папки показываются на верхнем уровне.
+ * Дерево строками сверху вниз. Из него не выпадает ни одна папка: родителя могли удалить на другом устройстве,
+ * а два переноса без сети могли замкнуть круг, такие папки показываются на верхнем уровне.
+ * Без рекурсии: глубина вложенности ничем не ограничена.
  */
-export function buildTree(folders: readonly Folder[]): FolderNode[] {
+export function folderRows(folders: readonly Folder[]): FolderRow[] {
   const known = new Set(folders.map((folder) => folder.id));
   const children = childrenOf(folders);
   const seen = new Set<string>();
+  const rows: FolderRow[] = [];
 
-  const grow = (folder: Folder, depth: number): FolderNode => {
-    seen.add(folder.id);
-    const nested: FolderNode[] = [];
-    for (const child of children.get(folder.id) ?? []) if (!seen.has(child.id)) nested.push(grow(child, depth + 1));
-    return { folder, depth, children: nested };
+  const grow = (root: Folder) => {
+    const waiting: FolderRow[] = [{ folder: root, depth: 0 }];
+    for (let row = waiting.pop(); row; row = waiting.pop()) {
+      if (seen.has(row.folder.id)) continue;
+      seen.add(row.folder.id);
+      rows.push(row);
+      for (const folder of (children.get(row.folder.id) ?? []).toReversed()) waiting.push({ folder, depth: row.depth + 1 });
+    }
   };
 
   const sorted = [...folders].sort(byName);
-  const roots = sorted
-    .filter((folder) => !folder.parentId || !known.has(folder.parentId))
-    .map((folder) => grow(folder, 0));
-  for (const folder of sorted) if (!seen.has(folder.id)) roots.push(grow(folder, 0));
-  return roots;
+  for (const folder of sorted) if (!folder.parentId || !known.has(folder.parentId)) grow(folder);
+  for (const folder of sorted) if (!seen.has(folder.id)) grow(folder);
+  return rows;
 }
-
-export const flattenTree = (nodes: readonly FolderNode[]): FolderNode[] =>
-  nodes.flatMap((node) => [node, ...flattenTree(node.children)]);
 
 /** Папка и всё, что в неё вложено. Родители раньше детей. */
 export function subtreeIds(folders: readonly Folder[], id: string): string[] {
@@ -54,6 +57,8 @@ export function subtreeIds(folders: readonly Folder[], id: string): string[] {
   return [...ids];
 }
 
-/** Можно ли положить папку внутрь `parentId`: не в саму себя и не в своё содержимое. */
-export const canMoveInto = (folders: readonly Folder[], id: string, parentId: string | null): boolean =>
-  parentId === null || (folders.some((folder) => folder.id === parentId) && !subtreeIds(folders, id).includes(parentId));
+/** Куда можно положить папку: не в саму себя и не в своё содержимое. */
+export function moveTargets(folders: readonly Folder[], id: string): Folder[] {
+  const own = new Set(subtreeIds(folders, id));
+  return folders.filter((folder) => !own.has(folder.id));
+}

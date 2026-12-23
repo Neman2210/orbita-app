@@ -1,7 +1,7 @@
 import { useId, useState, type ReactNode } from 'react';
 import type { Folder } from '@/data';
 import { Button, Dialog, Input } from '@/design';
-import { buildTree, flattenTree } from './model/folders';
+import { folderRows } from './model/folders';
 import styles from './dialogs.module.css';
 
 export function FolderNameDialog({
@@ -76,7 +76,7 @@ export function MoveDialog({
   const [target, setTarget] = useState(current);
   const options = [
     { id: null, label: rootLabel, depth: 0 },
-    ...flattenTree(buildTree(folders)).map(({ folder, depth }) => ({ id: folder.id, label: folder.name, depth })),
+    ...folderRows(folders).map(({ folder, depth }) => ({ id: folder.id, label: folder.name, depth })),
   ];
   return (
     <Dialog

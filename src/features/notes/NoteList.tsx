@@ -1,6 +1,6 @@
-import { Pin, Trash2 } from 'lucide-react';
-import { useDeferredValue, useState, type CSSProperties } from 'react';
-import { Link } from 'react-router';
+import { CloudOff, Pin, Trash2 } from 'lucide-react';
+import { useDeferredValue, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { Link, useLocation } from 'react-router';
 import type { Folder, Note } from '@/data';
 import { Card, EmptyState, IconButton, Input } from '@/design';
 import { cx } from '@/lib/cx';
@@ -8,6 +8,7 @@ import { useIsPhone } from '@/lib/useMediaQuery';
 import { useToday } from '@/lib/useNow';
 import { ConfirmDialog } from './dialogs';
 import { attempt, emptyTrash, folderOf } from './model/actions';
+import { unsaved } from './model/unsaved';
 import {
   byRecent,
   matches,
@@ -42,6 +43,14 @@ export function NoteList({
   const isPhone = useIsPhone();
   // Вчерашние записи после полуночи показывают дату вместо времени.
   useToday();
+  const failed = useSyncExternalStore(unsaved.subscribe, unsaved.readFailed);
+  const list = useRef<HTMLDivElement>(null);
+  const { state, key } = useLocation() as { state: { focusList?: boolean } | null; key: string };
+  const focusList = state?.focusList === true;
+  // Записи, с которой работали, больше нет: клавиатура продолжает со списка, а не с начала страницы.
+  useEffect(() => {
+    if (focusList) list.current?.focus({ preventScroll: true });
+  }, [focusList, key]);
   const [confirming, setConfirming] = useState(false);
   const words = searchWords(useDeferredValue(search));
   const inTrash = place === 'trash';
@@ -99,7 +108,22 @@ export function NoteList({
         value={search}
         onChange={(event) => onSearch(event.target.value)}
       />
-      <div className={styles.scroll}>
+      {failed.length > 0 && (
+        <div role="status" className={styles.failed}>
+          <CloudOff size={17} aria-hidden />
+          <div>
+            <p>Не сохранено, повторяю попытку. Не закрывай окно.</p>
+            <ul>
+              {failed.map(({ id, title }) => (
+                <li key={id}>
+                  <Link to={notePath(id, place)}>{title.trim() || 'Без названия'}</Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
+      <div ref={list} tabIndex={-1} role="group" aria-label="Список записей" className={styles.scroll}>
         {pinned.length > 0 && <p className={styles.group}>Закреплённые</p>}
         {pinned.length > 0 && items(pinned)}
         {pinned.length > 0 && rest.length > 0 && <p className={styles.group}>Остальные</p>}

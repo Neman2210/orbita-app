@@ -10,7 +10,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate, type NavigateFunction } from 'react-router';
 import { repos, type Folder, type Note } from '@/data';
 import { Button, Card, IconButton, showToast } from '@/design';
 import { cx } from '@/lib/cx';
@@ -18,11 +18,13 @@ import { formatDateTime } from '@/lib/date';
 import { getPlatform } from '@/platform';
 import { ConfirmDialog, MoveDialog } from '../dialogs';
 import { attempt, folderOf, outdatedText, trashNote, untrashNote } from '../model/actions';
+import { unsaved } from '../model/unsaved';
 import { placePath, type Place } from '../model/view';
 import { SwatchButton } from '../SwatchButton';
+import { contentOf, parseDoc } from './content';
 import { cleanPastedHtml, extensions, safeUrl } from './extensions';
 import { showDoc } from './merge';
-import { contentOf, NoteSession, parseDoc } from './session';
+import { NoteSession, type NoteText } from './session';
 import { Toolbar } from './Toolbar';
 import styles from './NoteEditor.module.css';
 
@@ -30,6 +32,8 @@ interface NoteEditorProps {
   id: string;
   /** Запись на момент открытия. `null`: новая, в базе её ещё нет. */
   initial: Note | null;
+  /** Начата только что: пустая в базе не остаётся. */
+  fresh: boolean;
   /** Она же сейчас, с правками из других окон. */
   current: Note | null;
   place: Place;
@@ -41,18 +45,23 @@ interface NoteEditorProps {
 
 const schema = getSchema(extensions);
 
-function isReadable(note: Note | null): boolean {
+/** Что показать: несохранённое важнее того, что в базе. `null`: содержимое понятно не целиком. */
+function readTexts({ id, initial }: NoteEditorProps) {
+  const previous = unsaved.find(id);
+  const draft = previous?.draft();
+  const record = draft ? draft.base : initial;
   try {
-    if (note) parseDoc(schema, note.content);
-    return true;
+    const saved = { title: record?.title ?? '', doc: parseDoc(schema, record?.content ?? null) };
+    const text = draft ? { title: draft.title, doc: parseDoc(schema, draft.content) } : saved;
+    return { record, saved, text, previous, draft };
   } catch {
-    return false;
+    return null;
   }
 }
 
 export default function NoteEditor(props: NoteEditorProps) {
-  const [readable] = useState(() => isReadable(props.initial));
-  return readable ? <OpenNote {...props} /> : <UnknownFormat {...props} />;
+  const [texts] = useState(() => readTexts(props));
+  return texts ? <OpenNote {...props} texts={texts} /> : <UnknownFormat {...props} />;
 }
 
 function openLink(href: string | null): void {
@@ -80,11 +89,11 @@ function onLinkClick(event: MouseEvent, editable: boolean): boolean {
  * Редактор и сессия создаются вместе и живут вместе: у них один объект схемы. `useEditor` здесь не годится:
  * если первая отрисовка затянулась, он молча создаёт второй редактор, и документы двух схем не сравнить.
  */
-function openSession({ initial, id, place }: Pick<NoteEditorProps, 'initial' | 'id' | 'place'>) {
+function openSession({ id, fresh, place }: NoteEditorProps, texts: NonNullable<ReturnType<typeof readTexts>>) {
+  const { record, saved, text, previous, draft } = texts;
   const editor = new Editor({
     extensions,
-    // Документ уже проверен схемой в `isReadable`.
-    content: (initial?.content ?? null) as Content,
+    content: text.doc.toJSON() as Content,
     editorProps: {
       attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': 'Текст записи' },
       transformPastedHTML: cleanPastedHtml,
@@ -94,22 +103,29 @@ function openSession({ initial, id, place }: Pick<NoteEditorProps, 'initial' | '
       },
     },
   });
+  // У редактора своя схема: документы переносим в неё.
+  const own = ({ title, doc }: NoteText): NoteText => ({ title, doc: editor.schema.nodeFromJSON(doc.toJSON()) });
   const session = new NoteSession({
     id,
-    record: initial,
-    text: { title: initial?.title ?? '', doc: editor.state.doc },
-    folderId: place === 'all' || place === 'trash' ? null : place,
+    record,
+    text: { title: text.title, doc: editor.state.doc },
+    saved: own(saved),
+    folderId: draft ? draft.folderId : place === 'all' || place === 'trash' ? null : place,
+    conflictOf: draft?.conflictOf,
+    fresh,
+    previous,
   });
   return { editor, session };
 }
 
-function OpenNote({ initial, id, current, place, folders, back, onMoved }: NoteEditorProps) {
+function OpenNote({ texts, ...props }: NoteEditorProps & { texts: NonNullable<ReturnType<typeof readTexts>> }) {
+  const { id, fresh, place, folders, back, onMoved } = props;
   const navigate = useNavigate();
   const titleField = useRef<HTMLTextAreaElement>(null);
-  const [dialog, setDialog] = useState<'move' | 'purge' | null>(null);
+  const [moving, setMoving] = useState(false);
 
-  const [{ editor, session }] = useState(() => openSession({ initial, id, place }));
-  const { title, status, gone } = useSyncExternalStore(session.subscribe, session.read);
+  const [{ editor, session }] = useState(() => openSession(props, texts));
+  const { title, status, gone, unreadable } = useSyncExternalStore(session.subscribe, session.read);
 
   const moved = useEffectEvent(onMoved);
   useEffect(() => {
@@ -146,17 +162,19 @@ function OpenNote({ initial, id, current, place, folders, back, onMoved }: NoteE
   }, [editor]);
 
   useEffect(() => {
-    if (current) session.receive(current);
-  }, [current, session]);
+    if (props.current) session.receive(props.current);
+  }, [props.current, session]);
 
+  // Стёртая новая запись для владельца всё ещё новая.
+  const current = props.current?.deletedAt !== null && gone !== 'deleted' ? null : props.current;
   const locked = gone !== null;
   useEffect(() => {
     if (editor.isEditable === locked) editor.setEditable(!locked, false);
   }, [editor, locked]);
 
   useEffect(() => {
-    if (!initial) titleField.current?.focus();
-  }, [initial]);
+    if (fresh) titleField.current?.focus();
+  }, [fresh]);
 
   /** Действие с записью. Новая сначала попадает в базу. */
   const act = (action: (noteId: string) => Promise<unknown>) => attempt(async () => action(await session.ensure()));
@@ -164,22 +182,18 @@ function OpenNote({ initial, id, current, place, folders, back, onMoved }: NoteE
   async function toTrash() {
     const blank = title.trim() === '' && contentOf(editor.state.doc) === null;
     if (blank && !current) {
-      void navigate(placePath(place));
+      void navigate(placePath(place), leaving);
       return;
     }
     let noteId = id;
     const done = await act(async (saved) => {
       noteId = saved;
-      await session.flush();
       await trashNote(saved);
     });
-    if (!done) return;
-    void navigate(placePath(place));
-    showToast({
-      text: 'Запись в корзине',
-      action: { label: 'Вернуть', onSelect: () => void attempt(() => untrashNote(noteId)) },
-    });
+    if (done) leaveTrashed(navigate, place, noteId);
   }
+
+  if (unreadable) return <UnknownFormat {...props} />;
 
   const color = current?.color ?? null;
   const pinned = current?.pinned ?? false;
@@ -214,25 +228,13 @@ function OpenNote({ initial, id, current, place, folders, back, onMoved }: NoteE
                 value={color}
                 onChange={(next) => void act((noteId) => repos.notes.update(noteId, { color: next }))}
               />
-              <IconButton icon={FolderInput} label="Переместить в папку" onClick={() => setDialog('move')} />
+              <IconButton icon={FolderInput} label="Переместить в папку" onClick={() => setMoving(true)} />
               <IconButton icon={Trash2} label="В корзину" onClick={() => void toTrash()} />
             </div>
           )}
         </div>
 
-        {locked && (
-          <div className={styles.notice} role="status">
-            <p>{gone === 'deleted' ? 'Эту запись удалили навсегда в другом месте.' : 'Запись в корзине, поэтому её нельзя править.'}</p>
-            <Button size="sm" onClick={() => void attempt(() => untrashNote(id))}>
-              Вернуть
-            </Button>
-            {gone === 'trashed' && (
-              <Button size="sm" variant="danger" onClick={() => setDialog('purge')}>
-                Удалить навсегда
-              </Button>
-            )}
-          </div>
-        )}
+        {gone && <GoneNotice id={id} gone={gone} place={place} />}
 
         <textarea
           ref={titleField}
@@ -248,8 +250,8 @@ function OpenNote({ initial, id, current, place, folders, back, onMoved }: NoteE
             if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
             event.preventDefault();
             // Команда `focus` ждёт следующего кадра, и быстрая буква попала бы в название.
-        editor.commands.setTextSelection(0);
-        editor.view.focus();
+            editor.commands.setTextSelection(0);
+            editor.view.focus();
           }}
         />
         <h2 className="visually-hidden">Текст записи</h2>
@@ -257,27 +259,57 @@ function OpenNote({ initial, id, current, place, folders, back, onMoved }: NoteE
         <EditorContent editor={editor} className={styles.text} />
       </Card>
 
-      {dialog === 'move' && (
+      {moving && (
         <MoveDialog
           title="Куда переместить запись"
           folders={folders}
           current={folder?.id ?? null}
           rootLabel="Без папки"
-          onClose={() => setDialog(null)}
+          onClose={() => setMoving(false)}
           onMove={(folderId) => {
-            setDialog(null);
+            setMoving(false);
             void act((noteId) => repos.notes.update(noteId, { folderId }));
           }}
         />
       )}
-      {dialog === 'purge' && (
+    </div>
+  );
+}
+
+/** Переход к списку, когда записи на экране больше нет. */
+const leaving = { state: { focusList: true } };
+
+function leaveTrashed(navigate: NavigateFunction, place: Place, id: string): void {
+  void navigate(placePath(place), leaving);
+  showToast({
+    text: 'Запись в корзине',
+    action: { label: 'Вернуть', onSelect: () => void attempt(() => untrashNote(id)) },
+  });
+}
+
+/** Запись в корзине или удалена: вернуть либо удалить навсегда. */
+function GoneNotice({ id, gone, place }: { id: string; gone: 'trashed' | 'deleted'; place: Place }) {
+  const navigate = useNavigate();
+  const [purging, setPurging] = useState(false);
+  return (
+    <div className={styles.notice} role="status">
+      <p>{gone === 'deleted' ? 'Эту запись удалили навсегда в другом месте.' : 'Запись в корзине, поэтому её нельзя править.'}</p>
+      <Button size="sm" onClick={() => void attempt(() => untrashNote(id))}>
+        Вернуть
+      </Button>
+      {gone === 'trashed' && (
+        <Button size="sm" variant="danger" onClick={() => setPurging(true)}>
+          Удалить навсегда
+        </Button>
+      )}
+      {purging && (
         <ConfirmDialog
           title="Удалить запись навсегда?"
           confirm="Удалить навсегда"
-          onClose={() => setDialog(null)}
+          onClose={() => setPurging(false)}
           onConfirm={() => {
-            setDialog(null);
-            void attempt(() => repos.notes.softDelete(id)).then((done) => done && navigate(placePath(place)));
+            setPurging(false);
+            void attempt(() => repos.notes.softDelete(id)).then((done) => done && navigate(placePath(place), leaving));
           }}
         >
           Она исчезнет на всех устройствах. Вернуть её будет нельзя.
@@ -287,17 +319,35 @@ function OpenNote({ initial, id, current, place, folders, back, onMoved }: NoteE
   );
 }
 
-/** В записи есть то, чего эта версия не знает. Показываем текст и не даём править: правка стёрла бы незнакомое. */
-function UnknownFormat({ initial, back }: NoteEditorProps) {
+/**
+ * В записи есть то, чего эта версия не знает. Показываем текст и не даём править: правка стёрла бы незнакомое.
+ * Корзина меняет только пометку записи, содержимое остаётся нетронутым.
+ */
+function UnknownFormat({ id, current, back, place }: NoteEditorProps) {
+  const navigate = useNavigate();
+  const gone = !current ? null : current.deletedAt !== null ? 'deleted' : current.trashedAt !== null ? 'trashed' : null;
   return (
     <div className={styles.shell}>
       <Card className={styles.card} bodyClassName={styles.body}>
-        {back}
+        <div className={styles.head}>
+          {back}
+          <p className={styles.info}>{current && formatDateTime(new Date(current.updatedAt))}</p>
+          {!gone && (
+            <div className={styles.actions}>
+              <IconButton
+                icon={Trash2}
+                label="В корзину"
+                onClick={() => void attempt(() => trashNote(id)).then((done) => done && leaveTrashed(navigate, place, id))}
+              />
+            </div>
+          )}
+        </div>
+        {gone && <GoneNotice id={id} gone={gone} place={place} />}
         <div className={styles.notice} role="status">
           <p>{outdatedText}</p>
         </div>
-        <h2 className={styles.title}>{initial?.title || 'Без названия'}</h2>
-        <p className={styles.plain}>{initial?.plainText}</p>
+        <h2 className={styles.title}>{current?.title || 'Без названия'}</h2>
+        <p className={styles.plain}>{current?.plainText}</p>
       </Card>
     </div>
   );

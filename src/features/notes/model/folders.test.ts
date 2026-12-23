@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { Folder } from '@/data';
-import { buildTree, canMoveInto, flattenTree, subtreeIds } from './folders';
+import { folderRows, moveTargets, subtreeIds } from './folders';
 
 const folder = (id: string, parentId: string | null = null, name = id): Folder => ({
   id,
@@ -13,7 +13,7 @@ const folder = (id: string, parentId: string | null = null, name = id): Folder =
   deletedAt: null,
   deviceId: 'd',
 });
-const shape = (folders: Folder[]) => flattenTree(buildTree(folders)).map((node) => `${node.depth}${node.folder.id}`);
+const shape = (folders: Folder[]) => folderRows(folders).map((row) => `${row.depth}${row.folder.id}`);
 
 describe('дерево папок', () => {
   test('вложенность и порядок по названию', () => {
@@ -32,8 +32,13 @@ describe('дерево папок', () => {
 
   test('нельзя переместить в себя, в своё содержимое и в несуществующую', () => {
     const folders = [folder('а'), folder('б', 'а'), folder('в', 'б'), folder('г')];
-    expect(['а', 'б', 'в', 'г', 'нет', null].map((target) => canMoveInto(folders, 'а', target))).toEqual([
-      false, false, false, true, false, true,
-    ]);
+    expect(moveTargets(folders, 'а').map(({ id }) => id)).toEqual(['г']);
+  });
+
+  test('очень глубокая вложенность не переполняет стек', () => {
+    const chain = Array.from({ length: 20_000 }, (_, index) => folder(String(index), index ? String(index - 1) : null));
+    expect(folderRows(chain).at(-1)?.depth).toBe(19_999);
+    expect(subtreeIds(chain, '0')).toHaveLength(20_000);
+    expect(moveTargets(chain, '10')).toHaveLength(10);
   });
 });

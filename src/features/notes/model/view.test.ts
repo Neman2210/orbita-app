@@ -18,6 +18,11 @@ test('поиск: все слова, без учёта регистра и «ё�
   const item = note({ title: 'Ёлка', plainText: 'Гирлянда и шары' });
   expect(matches(item, searchWords(' елка ГИРЛ '))).toBe(true);
   expect(matches(item, searchWords('ёлка снег'))).toBe(false);
+  // «й» и «ё» двумя символами: так имена файлов и текст приходят с iPhone и Mac.
+  const apart = note({ title: 'Чай'.normalize('NFD'), plainText: 'Ёжик'.normalize('NFD') });
+  expect('Чай'.normalize('NFD')).toHaveLength(4);
+  expect(matches(apart, searchWords('чай ежик'))).toBe(true);
+  expect(matches(note({ title: 'Чай' }), searchWords('чай'.normalize('NFD')))).toBe(true);
 });
 
 test('найденное в глубине текста видно в превью', () => {

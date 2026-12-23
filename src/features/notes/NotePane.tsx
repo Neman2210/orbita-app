@@ -1,12 +1,13 @@
-import { ChevronLeft, FileQuestion } from 'lucide-react';
+import { ChevronLeft, DatabaseZap, FileQuestion } from 'lucide-react';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { repos, useLive, type Folder, type Note } from '@/data';
-import { Card, EmptyState } from '@/design';
+import { Button, Card, EmptyState } from '@/design';
 import { useIsPhone } from '@/lib/useMediaQuery';
 import { loadEditor } from './editor/load';
 import { prepareNote } from './model/journal';
-import { placePath, placeTitle, type Place } from './model/view';
+import { unsaved } from './model/unsaved';
+import { isBlank, placePath, placeTitle, type Place } from './model/view';
 import styles from './NotePane.module.css';
 
 const NoteEditor = lazy(loadEditor);
@@ -26,8 +27,10 @@ export function NotePane({
   folders: readonly Folder[];
   onMoved: (id: string) => void;
 }) {
-  const [opened, setOpened] = useState<{ record: Note | null } | null>(null);
-  const live = useLive(() => repos.notes.get(id), [id]);
+  const [opened, setOpened] = useState<{ record: Note | null } | 'failed' | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  // Ошибку чтения показывает `opened`: из живого запроса она закрыла бы весь раздел.
+  const live = useLive(() => repos.notes.get(id).catch(() => undefined), [id]);
 
   useEffect(() => {
     let active = true;
@@ -35,18 +38,44 @@ export function NotePane({
       (record) => active && setOpened({ record }),
       (error: unknown) => {
         console.error('Заметки: запись не прочитана', error);
-        if (active) setOpened({ record: null });
+        if (active) setOpened('failed');
       },
     );
     return () => {
       active = false;
     };
-  }, [id]);
+  }, [id, attempt]);
 
   const back = <BackLink place={place} folders={folders} />;
   if (!opened) return <Card className={styles.pane}>{back}</Card>;
 
-  const missing = opened.record ? opened.record.deletedAt !== null : !draft;
+  if (opened === 'failed') {
+    return (
+      <Card className={styles.pane}>
+        {back}
+        <EmptyState
+          icon={DatabaseZap}
+          title="Не получилось прочитать запись"
+          text="Она на месте, но база сейчас не отвечает."
+          action={
+            <Button
+              onClick={() => {
+                setOpened(null);
+                setAttempt(attempt + 1);
+              }}
+            >
+              Попробовать ещё раз
+            </Button>
+          }
+        />
+      </Card>
+    );
+  }
+
+  const { record } = opened;
+  // Новая запись, которую начали и стёрли, продолжается с чистого листа.
+  const fresh = draft && (record === null || isBlank(record));
+  const missing = !fresh && !unsaved.find(id) && (record === null || record.deletedAt !== null);
   if (missing) {
     return (
       <Card className={styles.pane}>
@@ -58,9 +87,10 @@ export function NotePane({
   return (
     <Suspense fallback={<Card className={styles.pane}>{back}</Card>}>
       <NoteEditor
-        initial={opened.record}
+        initial={record}
+        fresh={fresh}
         id={id}
-        current={live?.id === id ? live : opened.record}
+        current={live?.id === id ? live : record}
         place={place}
         folders={folders}
         back={back}

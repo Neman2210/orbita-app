@@ -1,5 +1,6 @@
 import { atomically, deriveId, RecordOutdatedError, repos, z, type JsonValue, type Note } from '@/data';
 import { showToast } from '@/design';
+import { unsaved, type Holder } from './unsaved';
 
 /**
  * Журнал несохранённого. База пишется с задержкой и асинхронно: закрытое в эту секунду окно не дождалось бы её.
@@ -7,6 +8,9 @@ import { showToast } from '@/design';
  * Что осталось после закрытия, переносится в базу при следующем запуске.
  */
 const prefix = 'orbita.notes.unsaved.';
+/** Место в `sessionStorage` считается отдельно. Оно переживает перезагрузку, но не закрытие окна. */
+const stores = () => [localStorage, sessionStorage];
+export const retryDelay = 5_000;
 
 const entrySchema = z.object({
   id: z.uuid(),
@@ -14,6 +18,7 @@ const entrySchema = z.object({
   content: z.json(),
   plainText: z.string(),
   folderId: z.uuid().nullable(),
+  conflictOf: z.uuid().nullable().default(null),
   /** Отпечатки текста, поверх которого шла правка: сохранённого и того, что как раз сохранялся. */
   over: z.array(z.string()),
 });
@@ -25,25 +30,35 @@ export const fingerprint = (title: string, content: JsonValue): string => derive
 
 const hasLocks = 'locks' in navigator;
 
+const readRaw = (key: string) => stores().map((store) => store.getItem(key)).find((raw) => raw !== null) ?? null;
+const removeRaw = (key: string) => stores().forEach((store) => store.removeItem(key));
+
 /** Место одного открытого редактора в журнале. Пока оно занято, другое окно его не трогает. */
 export function openJournal() {
   const key = prefix + crypto.getRandomValues(new Uint32Array(3)).join('-');
   let release: (() => void) | null = null;
   return {
-    write(entry: JournalEntry): void {
+    /** `false`: текст переживёт не больше, чем перезагрузку, с базой нельзя медлить. */
+    write(entry: JournalEntry): boolean {
       if (!release) {
         const done = new Promise<void>((resolve) => (release = resolve));
         if (hasLocks) navigator.locks.request(key, () => done).catch(() => undefined);
       }
-      try {
-        localStorage.setItem(key, JSON.stringify(entry));
-      } catch {
-        // Нет места: старая строка хуже никакой, остаётся запись в базу.
-        localStorage.removeItem(key);
+      const raw = JSON.stringify(entry);
+      for (const store of stores()) {
+        try {
+          store.setItem(key, raw);
+          if (store === localStorage) sessionStorage.removeItem(key);
+          return store === localStorage;
+        } catch {
+          // Нет места. Старая строка хуже никакой: перенос вернул бы прошлый текст.
+          store.removeItem(key);
+        }
       }
+      return false;
     },
     clear(): void {
-      localStorage.removeItem(key);
+      removeRaw(key);
       release?.();
       release = null;
     },
@@ -53,7 +68,7 @@ export function openJournal() {
 /** Сохранения, которые ещё идут после закрытия редактора. */
 export const closing = new Map<string, Promise<void>>();
 
-/** Запись, готовая к открытию: всё набранное раньше уже в базе. */
+/** Запись, готовая к открытию: начатые сохранения закончены. Что база не приняла, лежит в `unsaved`. */
 export async function prepareNote(id: string): Promise<Note | null> {
   await recoverUnsaved();
   await closing.get(id);
@@ -66,27 +81,98 @@ let recovery: Promise<void> | undefined;
 export const recoverUnsaved = (): Promise<void> => (recovery ??= recoverAll());
 
 export async function recoverAll(): Promise<void> {
-  const keys = Object.keys(localStorage).filter((key) => key.startsWith(prefix));
-  await Promise.all(
-    keys.map(async (key) => {
+  const keys = new Set(stores().flatMap((store) => Object.keys(store)).filter((key) => key.startsWith(prefix)));
+  await Promise.all([...keys].map(recoverKey));
+}
+
+/** Готово, когда строка перенесена или ждёт базу в `unsaved`. Место строки занято, пока она не перенесена. */
+const recoverKey = (key: string): Promise<void> =>
+  new Promise((ready) => {
+    const work = async () => {
       try {
-        // Прошлая страница отпускает своё место не мгновенно. Не дождались: текст пишут в другом окне.
-        if (hasLocks) await navigator.locks.request(key, { signal: AbortSignal.timeout(700) }, () => recoverOne(key));
-        else await recoverOne(key);
+        await recoverOne(key);
       } catch (error) {
-        const busy = error instanceof DOMException && ['TimeoutError', 'AbortError'].includes(error.name);
-        if (!busy) console.error('Заметки: несохранённый текст пока не перенесён', error);
+        console.error('Заметки: несохранённый текст пока не перенесён', error);
+        const waiting = await waitForDatabase(key).catch(() => null);
+        ready();
+        await waiting?.done;
       }
+      ready();
+    };
+    if (!hasLocks) {
+      void work();
+      return;
+    }
+    // Прошлая страница отпускает своё место не мгновенно. Не дождались: скорее всего, текст пишут в другом окне.
+    // Очередь не бросаем: закроется то окно с несохранённым, и текст перенесётся сразу, а не при следующем запуске.
+    setTimeout(ready, 700);
+    navigator.locks.request(key, work).catch(() => ready());
+  });
+
+/**
+ * База не приняла строку журнала. Текст виден и правится, как в открытом редакторе, а перенос повторяется.
+ * Возвращает обещание внутри объекта: вызывающему нужно знать, что строка уже в `unsaved`, не дожидаясь базы.
+ */
+async function waitForDatabase(key: string): Promise<{ done: Promise<void> } | null> {
+  const entry = read(readRaw(key) ?? '');
+  if (!entry) return null;
+  const current = (await repos.notes.get(entry.id)) ?? null;
+  // Запись успели изменить в другом месте: текст станет отдельной копией, как и при удачном переносе.
+  const separate = current !== null && !entry.over.includes(fingerprint(current.title, current.content));
+  const base = separate ? null : current;
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let running: Promise<void> | undefined;
+  let moved = false;
+  let retired = false;
+  let finish: () => void = () => undefined;
+  const done = new Promise<void>((resolve) => (finish = resolve));
+
+  const holder: Holder = {
+    id: separate ? copyId(key) : entry.id,
+    failed: true,
+    draft: () => ({
+      title: separate ? copyTitle(entry.title) : entry.title,
+      content: entry.content,
+      base,
+      folderId: entry.folderId,
+      conflictOf: separate ? entry.id : entry.conflictOf,
     }),
-  );
+    async retire() {
+      retired = true;
+      clearTimeout(timer);
+      unsaved.remove(holder);
+      removeRaw(key);
+      await running;
+      finish();
+      return moved ? ((await repos.notes.get(holder.id)) ?? null) : base;
+    },
+  };
+  const again = () => {
+    timer = setTimeout(() => {
+      running = recoverOne(key).then(
+        () => {
+          moved = true;
+          unsaved.remove(holder);
+          finish();
+        },
+        () => {
+          if (!retired) again();
+        },
+      );
+    }, retryDelay);
+  };
+  unsaved.add(holder);
+  again();
+  return { done };
 }
 
 async function recoverOne(key: string): Promise<void> {
-  const raw = localStorage.getItem(key);
+  const raw = readRaw(key);
   if (raw === null) return;
   const entry = read(raw);
   if (entry) await apply(entry, key);
-  localStorage.removeItem(key);
+  removeRaw(key);
 }
 
 function read(raw: string): JournalEntry | null {
@@ -97,23 +183,19 @@ function read(raw: string): JournalEntry | null {
   }
 }
 
+/** id выводится из места в журнале: повтор после обрыва не создаст вторую копию. */
+const copyId = (key: string) => deriveId('note-unsaved', key);
+
 async function apply(entry: JournalEntry, key: string): Promise<void> {
-  const { id, title, content, plainText, folderId, over } = entry;
+  const { id, title, content, plainText, folderId, conflictOf, over } = entry;
   const text = { title, content, plainText };
   const keepSeparately = (color: Note['color'] = null) =>
-    // id выводится из места в журнале: повтор после обрыва не создаст вторую копию.
-    repos.notes.upsert(deriveId('note-unsaved', key), {
-      ...text,
-      title: copyTitle(title),
-      folderId,
-      color,
-      conflictOf: id,
-    });
+    repos.notes.upsert(copyId(key), { ...text, title: copyTitle(title), folderId, color, conflictOf: id });
   try {
     const separate = await atomically(async () => {
       const current = await repos.notes.get(id);
       if (!current) {
-        await repos.notes.upsert(id, { ...text, folderId });
+        await repos.notes.upsert(id, { ...text, folderId, conflictOf });
         return false;
       }
       const now = fingerprint(current.title, current.content);

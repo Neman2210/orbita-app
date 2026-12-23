@@ -1,12 +1,12 @@
 import { Ellipsis, FolderInput, FolderPlus, Folder as FolderIcon, NotebookPen, Pencil, Trash2, type LucideIcon } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { repos, type Folder, type Note } from '@/data';
 import { Card, IconButton, Menu, showToast } from '@/design';
 import { cx } from '@/lib/cx';
 import { ConfirmDialog, FolderNameDialog, MoveDialog } from './dialogs';
 import { attempt, deleteFolder, moveFolder, undoDeleteFolder, type RemovedFolder } from './model/actions';
-import { buildTree, canMoveInto, subtreeIds, type FolderNode } from './model/folders';
+import { folderRows, moveTargets, subtreeIds, type FolderRow } from './model/folders';
 import { placePath, placeTitles, plural, type Place } from './model/view';
 import styles from './FolderPane.module.css';
 
@@ -30,6 +30,7 @@ export function FolderPane({
   const [task, setTask] = useState<Task | null>(null);
   const navigate = useNavigate();
   const close = () => setTask(null);
+  const list = useRef<HTMLElement>(null);
 
   const live = notes.filter((note) => note.trashedAt === null);
   const counts = new Map<string, number>();
@@ -39,8 +40,9 @@ export function FolderPane({
     <PlaceLink target={target} title={title} count={count} icon={icon} current={place === target} onOpen={onOpen} />
   );
 
-  const branch = ({ folder, depth, children }: FolderNode) => (
-    <li key={folder.id}>
+  const item = ({ folder, depth }: FolderRow) => (
+    // Список плоский, уровень слышен диктору из aria-level.
+    <li key={folder.id} aria-level={depth + 1}>
       <div className={styles.row} style={{ paddingInlineStart: `${Math.min(depth, 6) * 14}px` }}>
         {row(folder.id, folder.name, counts.get(folder.id) ?? 0, FolderIcon)}
         <Menu
@@ -54,7 +56,6 @@ export function FolderPane({
           trigger={(props) => <IconButton icon={Ellipsis} label={`Действия: ${folder.name}`} {...props} />}
         />
       </div>
-      {children.length > 0 && <ul>{children.map(branch)}</ul>}
     </li>
   );
 
@@ -66,6 +67,8 @@ export function FolderPane({
     });
     if (!done || !removed) return;
     const { folderIds, noteIds } = removed;
+    // Кнопки удалённой папки больше нет: клавиатура продолжает со списка.
+    list.current?.focus({ preventScroll: true });
     if (place !== null && folderIds.includes(place)) void navigate(placePath('all'));
     showToast({
       text: `Папка «${folder.name}» удалена.${noteIds.length > 0 ? ' Записи лежат в корзине.' : ''}`,
@@ -81,9 +84,9 @@ export function FolderPane({
       }
       className={className}
     >
-      <nav aria-label="Папки заметок" className={styles.scroll}>
+      <nav ref={list} tabIndex={-1} aria-label="Папки заметок" className={styles.scroll}>
         {row('all', placeTitles.all, live.length, NotebookPen)}
-        {folders.length > 0 && <ul>{buildTree(folders).map(branch)}</ul>}
+        {folders.length > 0 && <ul>{folderRows(folders).map(item)}</ul>}
         {row('trash', placeTitles.trash, notes.length - live.length, Trash2)}
       </nav>
 
@@ -117,7 +120,7 @@ export function FolderPane({
       {task?.kind === 'move' && (
         <MoveDialog
           title={`Куда переместить «${task.folder.name}»`}
-          folders={folders.filter((folder) => canMoveInto(folders, task.folder.id, folder.id))}
+          folders={moveTargets(folders, task.folder.id)}
           current={task.folder.parentId}
           rootLabel="На верхний уровень"
           onClose={close}
@@ -143,9 +146,9 @@ export function FolderPane({
 
 /** Что именно случится с содержимым: до нажатия, а не после. */
 function deleteText(folder: Folder, folders: readonly Folder[], live: readonly Note[]): string {
-  const ids = subtreeIds(folders, folder.id);
-  const inside = live.filter((note) => note.folderId !== null && ids.includes(note.folderId)).length;
-  const nested = ids.length - 1;
+  const ids = new Set(subtreeIds(folders, folder.id));
+  const inside = live.filter((note) => note.folderId !== null && ids.has(note.folderId)).length;
+  const nested = ids.size - 1;
   return [
     nested > 0 && `Вместе с ней удалится всё вложенное: ${plural(nested, 'папка', 'папки', 'папок')}.`,
     inside > 0

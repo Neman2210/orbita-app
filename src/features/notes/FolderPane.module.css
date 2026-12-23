@@ -5,6 +5,10 @@
   overflow-y: auto;
 }
 
+.scroll:focus-visible {
+  outline: none;
+}
+
 .row {
   display: flex;
   align-items: center;

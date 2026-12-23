@@ -26,19 +26,27 @@ const lines = (note: Note) =>
 /** Без названия запись узнают по первой строке, как в заметках iPhone. */
 export const noteTitle = (note: Note): string => note.title.trim() || (lines(note)[0] ?? 'Без названия');
 
+/** Ни названия, ни текста, ни пометок: хранить нечего. */
+export const isBlank = (note: Pick<Note, 'title' | 'content' | 'color' | 'pinned'>): boolean =>
+  note.title.trim() === '' && note.content === null && note.color === null && !note.pinned;
+
 /** Начало текста, а при поиске место рядом с найденным словом. */
 export function notePreview(note: Note, words: readonly string[] = []): string {
   const text = lines(note)
     .slice(note.title.trim() ? 0 : 1)
-    .join(' ');
+    .join(' ')
+    .normalize('NFC');
   const plain = fold(text);
   const found = Math.min(...words.map((word) => plain.indexOf(word)).filter((index) => index >= 0));
   const from = Number.isFinite(found) && found > 40 ? text.lastIndexOf(' ', found - 16) + 1 : 0;
   return (from > 0 ? '…' : '') + text.slice(from, from + 240);
 }
 
-/** Регистр и «ё» на поиск не влияют. Длина строки не меняется: по ней ищется место в исходном тексте. */
-const fold = (text: string) => text.toLocaleLowerCase('ru').replaceAll('ё', 'е');
+/**
+ * Регистр, «ё» и способ записи буквы («й» бывает из двух символов) на поиск не влияют.
+ * У текста в NFC длина не меняется: по ней ищется место в превью.
+ */
+const fold = (text: string) => text.normalize('NFC').toLocaleLowerCase('ru').replaceAll('ё', 'е');
 
 export const searchWords = (text: string): string[] => fold(text).split(/\s+/).filter(Boolean);
 

@@ -1,6 +1,6 @@
 import { atomically, RecordDeletedError, RecordOutdatedError, repos, type Folder, type Note } from '@/data';
 import { showToast } from '@/design';
-import { canMoveInto, subtreeIds } from './folders';
+import { moveTargets, subtreeIds } from './folders';
 
 export const outdatedText = 'Эту запись изменила более новая версия приложения. Обнови приложение, чтобы её править.';
 
@@ -25,7 +25,8 @@ export const listFolders = () => repos.folders.list();
 /** Проверка внутри транзакции: в другом окне папки могли переставить секунду назад. */
 export const moveFolder = (id: string, parentId: string | null): Promise<void> =>
   atomically(async () => {
-    if (!canMoveInto(await listFolders(), id, parentId)) throw new Error('Папку нельзя положить внутрь самой себя');
+    const allowed = parentId === null || moveTargets(await listFolders(), id).some((folder) => folder.id === parentId);
+    if (!allowed) throw new Error('Папку нельзя положить внутрь самой себя');
     await repos.folders.update(id, { parentId });
   });
 
@@ -38,8 +39,9 @@ export interface RemovedFolder {
 export const deleteFolder = (id: string): Promise<RemovedFolder> =>
   atomically(async () => {
     const folderIds = subtreeIds(await listFolders(), id);
+    const own = new Set(folderIds);
     const inside = await repos.notes.list({
-      filter: (note) => note.trashedAt === null && note.folderId !== null && folderIds.includes(note.folderId),
+      filter: (note) => note.trashedAt === null && note.folderId !== null && own.has(note.folderId),
     });
     const trashedAt = Date.now();
     for (const note of inside) await repos.notes.update(note.id, { trashedAt });

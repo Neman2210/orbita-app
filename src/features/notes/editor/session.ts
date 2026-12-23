@@ -1,18 +1,11 @@
-import type { Node, Schema } from '@tiptap/pm/model';
-import {
-  atomically,
-  deriveId,
-  newId,
-  RecordDeletedError,
-  RecordOutdatedError,
-  repos,
-  type InputOf,
-  type JsonValue,
-  type Note,
-} from '@/data';
+import type { Node } from '@tiptap/pm/model';
+import { atomically, deriveId, newId, RecordDeletedError, RecordOutdatedError, repos, type InputOf, type Note } from '@/data';
 import { showToast } from '@/design';
-import { closing, copyTitle, fingerprint, openJournal } from '../model/journal';
-import { mergeDocs } from './merge';
+import { closing, copyTitle, fingerprint, openJournal, retryDelay } from '../model/journal';
+import { unsaved, type Draft, type Holder } from '../model/unsaved';
+import { isBlank } from '../model/view';
+import { contentOf, parseDoc, plainTextOf } from './content';
+import { mergeDocs, mergeTitles } from './merge';
 
 export interface NoteText {
   title: string;
@@ -25,6 +18,8 @@ export interface SessionState {
   status: 'saved' | 'saving' | 'failed';
   /** Запись в корзине или удалена, а несохранённого нет: править её нельзя, пока не вернут. */
   gone: 'trashed' | 'deleted' | null;
+  /** Пришла версия, которую это приложение понимает не целиком: только чтение. */
+  unreadable: boolean;
 }
 
 export interface SessionView {
@@ -33,6 +28,8 @@ export interface SessionView {
   /** Правка продолжается в новой записи: старую эта версия приложения менять не может. */
   onMoved: (id: string) => void;
 }
+
+type Fields = Pick<Note, 'title' | 'content' | 'plainText'>;
 
 /** Запись в базе уже не та, поверх которой шла правка. */
 class ChangedElsewhere extends Error {
@@ -44,24 +41,6 @@ class ChangedElsewhere extends Error {
 }
 
 const saveDelay = 300;
-const retryDelay = 5_000;
-
-/** `null` у пустой записи, как договорено в схеме. */
-export const contentOf = (doc: Node): JsonValue =>
-  doc.childCount === 1 && doc.firstChild?.type.name === 'paragraph' && doc.firstChild.childCount === 0
-    ? null
-    : (doc.toJSON() as JsonValue);
-
-/** Текст без разметки: по строке на абзац и пункт списка. */
-export const plainTextOf = (doc: Node): string => doc.textBetween(0, doc.content.size, '\n', '\n').trim();
-
-/** Документ из базы. Бросает исключение, если в нём есть то, чего эта версия не знает: молча терять нельзя. */
-export function parseDoc(schema: Schema, content: JsonValue): Node {
-  if (content === null) return schema.topNodeType.createAndFill() ?? schema.node('doc');
-  const doc = schema.nodeFromJSON(content);
-  doc.check();
-  return doc;
-}
 
 const isNewer = (a: Note, b: Note | null) =>
   !b || a.updatedAt > b.updatedAt || (a.updatedAt === b.updatedAt && a.deviceId > b.deviceId);
@@ -70,34 +49,57 @@ const isNewer = (a: Note, b: Note | null) =>
  * Одна открытая запись: что набрано, что сохранено и что лежит в базе.
  * Живёт отдельно от React: сохранение доходит до конца и после закрытия редактора.
  */
-export class NoteSession {
+export class NoteSession implements Holder {
   id: string;
 
-  private readonly schema: Schema;
-  private readonly folderId: string | null;
   private readonly journal = openJournal();
+  /** Создана в этом редакторе: если всё стереть, в базе её не остаётся. */
+  private readonly fresh: boolean;
+  private readonly conflictOf: string | null;
+  private folderId: string | null;
   private text: NoteText;
   /** Последний текст, общий у редактора и базы. */
   private saved: NoteText;
   private savedPrint: string;
-  /** Запись, поверх которой идёт правка. `null`: в базе её ещё нет. */
-  private base: Note | null;
+  /** Запись, поверх которой идёт правка. `null`: в базе её нет. */
+  private base: Note | null = null;
+  /** Новая запись, которую начали и стёрли. Первая же буква вернёт её с тем же id. */
+  private discarded: Note | null = null;
   private latest: Note | null = null;
   private sending: string | null = null;
   private running: Promise<void> | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private view: SessionView | null = null;
+  /** У кого забрать несохранённый текст, когда редактор покажется. */
+  private previous: Holder | null;
+  private retired = false;
+  private unreadable = false;
   private listeners = new Set<() => void>();
   private state: SessionState;
 
-  constructor({ id, record, text, folderId }: { id: string; record: Note | null; text: NoteText; folderId: string | null }) {
+  constructor(options: {
+    id: string;
+    record: Note | null;
+    /** Текст на экране. */
+    text: NoteText;
+    /** Текст `record`, если на экране другой: несохранённый. */
+    saved?: NoteText;
+    folderId: string | null;
+    conflictOf?: string | null;
+    fresh?: boolean;
+    previous?: Holder;
+  }) {
+    const { id, record, text, saved = text, folderId, conflictOf = null, fresh = record === null, previous = null } = options;
     this.id = id;
-    this.base = record;
-    this.text = this.saved = text;
-    this.schema = text.doc.type.schema;
-    this.savedPrint = fingerprint(record?.title ?? '', record?.content ?? null);
-    this.folderId = record?.folderId ?? folderId;
-    this.state = this.next('saved');
+    this.text = text;
+    this.saved = saved;
+    this.savedPrint = fingerprint('', null);
+    this.folderId = folderId;
+    this.conflictOf = conflictOf;
+    this.fresh = fresh;
+    this.previous = previous;
+    if (record) this.adopt(record, saved);
+    this.state = this.next(previous?.failed ? 'failed' : this.dirty ? 'saving' : 'saved');
   }
 
   subscribe = (listener: () => void) => {
@@ -106,59 +108,106 @@ export class NoteSession {
   };
   read = (): SessionState => this.state;
 
+  get failed(): boolean {
+    return this.state.status === 'failed';
+  }
+
   private get dirty(): boolean {
     return this.text.title !== this.saved.title || !this.text.doc.eq(this.saved.doc);
   }
 
+  draft(): Draft {
+    const { title, doc } = this.text;
+    return { title, content: contentOf(doc), base: this.base, folderId: this.folderId, conflictOf: this.conflictOf };
+  }
+
+  async retire(): Promise<Note | null> {
+    this.retired = true;
+    clearTimeout(this.timer);
+    unsaved.remove(this);
+    this.journal.clear();
+    await this.running;
+    return this.base;
+  }
+
   /** Смотрим на запись, которую сессия уже приняла: устаревшая из живого запроса прервала бы набор. */
   private next(status: SessionState['status']): SessionState {
-    const { base } = this;
+    const { base, unreadable } = this;
     const gone = status !== 'saved' || !base ? null : base.deletedAt !== null ? 'deleted' : base.trashedAt !== null ? 'trashed' : null;
-    return { title: this.text.title, status, gone };
+    return { title: this.text.title, status, gone, unreadable };
   }
 
   private emit(status: SessionState['status']): void {
+    const { state } = this;
     const next = this.next(status);
-    const { title, status: before, gone } = this.state;
-    if (title === next.title && before === next.status && gone === next.gone) return;
+    const same = (Object.keys(next) as (keyof SessionState)[]).every((key) => state[key] === next[key]);
+    if (same) return;
     this.state = next;
+    if (next.status !== 'saved' && !this.retired) unsaved.add(this);
     this.listeners.forEach((listener) => listener());
   }
 
   /** Правка владельца. */
   change(patch: Partial<NoteText>): void {
     this.text = { ...this.text, ...patch };
-    this.note();
-    this.emit(this.dirty ? (this.state.status === 'failed' ? 'failed' : 'saving') : 'saved');
-    if (this.dirty) this.schedule(saveDelay);
+    const safe = this.note();
+    this.emit(this.dirty ? (this.failed ? 'failed' : 'saving') : 'saved');
+    if (!this.dirty) return;
+    // Журнал полон: одна надежда на базу, ждать нельзя.
+    if (safe || this.failed) this.schedule(saveDelay);
+    else void this.flush();
   }
 
-  /** Синхронно: даже если окно закроют прямо сейчас, текст уже на диске. */
-  private note(): void {
+  /** Синхронно: даже если окно закроют прямо сейчас, текст уже на диске. `false`: в журнале нет места. */
+  private note(): boolean {
+    if (this.retired) return true;
     if (!this.dirty && !this.running) {
       this.journal.clear();
-      return;
+      unsaved.remove(this);
+      return true;
     }
+    unsaved.add(this);
     const { title, doc } = this.text;
-    this.journal.write({
+    return this.journal.write({
       id: this.id,
       title,
       content: contentOf(doc),
       plainText: plainTextOf(doc),
       folderId: this.folderId,
-      over: this.base || this.sending ? [this.savedPrint, ...(this.sending ? [this.sending] : [])] : [],
+      conflictOf: this.conflictOf,
+      over: [this.base || this.discarded ? this.savedPrint : null, this.sending].filter((print) => print !== null),
     });
   }
 
   /** Не откладывает уже назначенное сохранение: при непрерывном наборе база обновляется каждые 300 мс. */
   private schedule(delay: number): void {
+    if (this.retired) return;
     this.timer ??= setTimeout(() => void this.flush(), delay);
   }
 
   /** Подключает редактор. Возвращает закрытие: оно сохраняет остаток. */
   open(view: SessionView): () => void {
     this.view = view;
+    if (this.previous) this.takeText(this.previous);
     return () => this.close();
+  }
+
+  /** Прошлый редактор этой записи не смог сохраниться. С этой минуты за его текст отвечаем мы. */
+  private takeText(previous: Holder): void {
+    this.previous = null;
+    const base = previous.retire();
+    this.running = base
+      .then((record) => {
+        // Его последнее сохранение могло успеть, пока открывался редактор.
+        if (record && isNewer(record, this.base)) {
+          this.adopt(record, { title: record.title, doc: parseDoc(this.text.doc.type.schema, record.content) });
+        }
+      })
+      .finally(() => {
+        this.settle();
+        if (this.dirty) void this.flush();
+      });
+    this.note();
   }
 
   private close(): void {
@@ -172,26 +221,28 @@ export class NoteSession {
 
   private async finish(): Promise<void> {
     do await this.flush();
-    while (this.dirty && this.state.status !== 'failed');
+    while (this.dirty && !this.failed);
   }
 
   /** Сохраняет сейчас. `create`: записать и пустую, например чтобы поставить ей цвет. */
   flush(create = false): Promise<void> {
     clearTimeout(this.timer);
     this.timer = undefined;
-    this.running ??= this.save(create).finally(() => {
-      this.running = null;
-      const { latest } = this;
-      this.latest = null;
-      if (latest) this.receive(latest);
-      if (!this.dirty) this.note();
-      else this.schedule(saveDelay);
-    });
+    this.running ??= this.save(create).finally(() => this.settle());
     return this.running;
   }
 
+  private settle(): void {
+    this.running = null;
+    const { latest } = this;
+    this.latest = null;
+    if (latest) this.receive(latest);
+    if (this.dirty) this.schedule(saveDelay);
+    else this.note();
+  }
+
   private async save(create: boolean): Promise<void> {
-    while (this.dirty || (create && !this.base)) {
+    while (!this.retired && (this.dirty || (create && !this.base))) {
       const sent = this.text;
       const fields = { title: sent.title, content: contentOf(sent.doc), plainText: plainTextOf(sent.doc) };
       this.sending = fingerprint(fields.title, fields.content);
@@ -210,31 +261,49 @@ export class NoteSession {
         this.sending = null;
       }
       if (this.dirty && this.view) {
-        this.note();
-        this.schedule(saveDelay);
+        this.emit('saving');
+        const safe = this.note();
+        this.schedule(safe ? saveDelay : 0);
         return;
       }
     }
     this.emit(this.dirty ? 'saving' : 'saved');
   }
 
-  private write(fields: Pick<Note, 'title' | 'content' | 'plainText'>): Promise<Note> {
-    const { base } = this;
-    if (!base) return repos.notes.upsert(this.id, { ...fields, folderId: this.folderId } satisfies InputOf<'notes'>);
-    return repos.notes.update(this.id, (current) => {
-      if (current.updatedAt !== base.updatedAt || current.deviceId !== base.deviceId) throw new ChangedElsewhere(current);
-      return fields;
+  private write(fields: Fields): Promise<Note> {
+    const { base, id } = this;
+    if (!base) {
+      return repos.notes.upsert(id, {
+        ...fields,
+        folderId: this.folderId,
+        conflictOf: this.conflictOf,
+      } satisfies InputOf<'notes'>);
+    }
+    const update = () =>
+      repos.notes.update(id, (current) => {
+        if (current.updatedAt !== base.updatedAt || current.deviceId !== base.deviceId) throw new ChangedElsewhere(current);
+        return fields;
+      });
+    if (!this.fresh || !isBlank({ ...base, ...fields })) return update();
+    return atomically(async () => {
+      const blank = await update();
+      await repos.notes.softDelete(id);
+      return (await repos.notes.get(id)) ?? blank;
     });
   }
 
   private adopt(record: Note, text: NoteText): void {
-    this.base = record;
+    const discarded = this.fresh && record.deletedAt !== null && isBlank(record);
+    this.base = discarded ? null : record;
+    this.discarded = discarded ? record : null;
+    this.folderId = record.folderId;
     this.saved = text;
     this.savedPrint = fingerprint(record.title, record.content);
+    this.unreadable = false;
   }
 
   /** Ожидаемые причины отказа. После них сохранение повторяется. Остальное бросает дальше. */
-  private async recover(error: unknown, fields: Pick<Note, 'title' | 'content' | 'plainText'>): Promise<void> {
+  private async recover(error: unknown, fields: Fields): Promise<void> {
     if (error instanceof ChangedElsewhere) {
       await this.combine(error.current);
       return;
@@ -256,12 +325,12 @@ export class NoteSession {
       const record = await repos.notes.upsert(id, {
         ...fields,
         title,
-        folderId: base?.folderId ?? this.folderId,
+        folderId: this.folderId,
         color: base?.color ?? null,
         conflictOf: this.id,
       });
       this.id = id;
-      this.adopt(record, { title, doc: parseDoc(this.schema, fields.content) });
+      this.adopt(record, { title, doc: parseDoc(this.text.doc.type.schema, fields.content) });
       // Пока шла запись, могли печатать дальше: название меняем, только если его не трогали.
       if (this.text.title === fields.title) this.text = { ...this.text, title };
       this.view?.show(this.text);
@@ -291,51 +360,54 @@ export class NoteSession {
 
   /** Принимает версию из базы без потерь или возвращает `false`, ничего не меняя. */
   private takeOver(current: Note): boolean {
+    const { text, saved } = this;
     let doc: Node;
     try {
-      doc = parseDoc(this.schema, current.content);
+      doc = parseDoc(text.doc.type.schema, current.content);
     } catch {
       return false;
     }
-    const { text, saved } = this;
     const merged = mergeDocs(saved.doc, text.doc, doc);
-    const titleClash = text.title !== saved.title && current.title !== saved.title && text.title !== current.title;
-    if (!merged || titleClash) return false;
+    const title = mergeTitles(saved.title, text.title, current.title);
+    if (!merged || title === null) return false;
     this.adopt(current, { title: current.title, doc });
-    const next = { title: text.title === saved.title ? current.title : text.title, doc: merged };
-    if (next.title !== text.title || !merged.eq(text.doc)) {
-      this.text = next;
-      this.view?.show(next);
+    if (title !== text.title || !merged.eq(text.doc)) {
+      this.text = { title, doc: merged };
+      this.view?.show(this.text);
     }
     return true;
   }
 
   /** Новая версия записи из базы: своя, из другого окна или с сервера. */
   receive(record: Note): void {
-    if (record.id !== this.id || !isNewer(record, this.base)) return;
+    if (record.id !== this.id || !isNewer(record, this.base ?? this.discarded)) return;
     if (this.running) {
       if (isNewer(record, this.latest)) this.latest = record;
       return;
     }
     if (this.dirty) {
-      void this.flush();
+      // При ошибке базы попытка уже назначена.
+      if (!this.failed) void this.flush();
       return;
     }
-    // Удалённая запись остаётся на экране, над ней кнопка «Вернуть».
-    if (record.deletedAt !== null) this.base = record;
-    else if (!this.takeOver(record)) return;
+    if (record.deletedAt !== null) {
+      // Удалённая запись остаётся на экране, над ней кнопка «Вернуть». Стёртой новой возвращать нечего.
+      if (this.base) this.base = record;
+    } else if (!this.takeOver(record)) this.unreadable = true;
     this.emit('saved');
   }
 
   /** Записывает пустую новую запись, если ей нужно поставить цвет или закрепить. */
   async ensure(): Promise<string> {
-    while (!this.base && this.state.status !== 'failed') await this.flush(true);
+    do await this.flush(true);
+    while (!this.base && !this.failed);
     return this.id;
   }
 
   private fail(error: unknown): void {
-    console.error('Заметки: текст не сохранён в базе', error);
-    if (this.state.status !== 'failed') {
+    if (this.retired) return;
+    if (!this.failed) {
+      console.error('Заметки: текст не сохранён в базе', error);
       showToast({ tone: 'danger', text: 'Не получилось сохранить запись. Не закрывай окно, повторяю попытку.' });
     }
     this.emit('failed');

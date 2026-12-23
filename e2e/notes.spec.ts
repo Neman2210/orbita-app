@@ -71,6 +71,19 @@ async function seed(page: Page, path: string, notes: readonly Note[], folders: r
   await expect(page.locator('main h1')).toBeAttached();
 }
 
+/** Место на диске кончилось: база читается, но ничего не принимает. */
+const breakDatabase = (page: Page) =>
+  page.evaluate(() => {
+    const { put } = IDBObjectStore.prototype;
+    (window as { repairDatabase?: () => void }).repairDatabase = () => (IDBObjectStore.prototype.put = put);
+    IDBObjectStore.prototype.put = () => {
+      throw new DOMException('Нет места на диске', 'QuotaExceededError');
+    };
+  });
+const repairDatabase = (page: Page) => page.evaluate(() => (window as { repairDatabase?: () => void }).repairDatabase?.());
+/** Ошибки, о которых приложение само пишет в консоль, пока база не отвечает. */
+const databaseErrors = [/не сохранён в базе|пока не перенесён|действие не выполнено|запись не прочитана/];
+
 const body = (page: Page) => page.getByRole('textbox', { name: 'Текст записи' });
 const title = (page: Page) => page.getByRole('textbox', { name: 'Название записи' });
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
@@ -171,6 +184,7 @@ test('папка и запись: форматирование, чек-лист 
 });
 
 test.describe('ввод не теряется', () => {
+  test.use({ ignoredErrors: databaseErrors });
   test('при перезагрузке, закрытии вкладки и уходе сразу после последней буквы', async ({ page, context }) => {
     await seed(page, `/notes/${uuid(1)}`, [noteRow(1, 'Первая', ['начало']), noteRow(2, 'Вторая', ['другая'])]);
     const typeAtEnd = async (target: Page, text: string) => {
@@ -227,17 +241,193 @@ test.describe('ввод не теряется', () => {
     await seed(page, `/notes/${uuid(1)}`, [noteRow(1, 'Первая', ['начало'])]);
     await body(page).click();
     // База в этом окне не успела ничего записать: остаётся только журнал.
-    await page.evaluate(() => {
-      IDBDatabase.prototype.transaction = () => {
-        throw new DOMException('Окно закрывается', 'InvalidStateError');
-      };
-    });
+    await breakDatabase(page);
     await page.keyboard.press('Control+End');
     await page.keyboard.type(' и конец');
+    await expect(page.locator('[data-status="failed"]')).toBeVisible();
+    expect((await readNotes(page))[0]?.plainText).toBe('начало');
     await page.goto('/week');
     await expect.poll(async () => (await readNotes(page))[0]?.plainText).toBe('начало и конец');
   });
-  test.use({ ignoredErrors: [/Окно закрывается|не сохранён в базе/] });
+
+  test('соседнее окно закрылось, не сохранив: текст появляется в открытом сразу, без перезагрузки', async ({ page, context }) => {
+    await seed(page, `/notes/${uuid(1)}`, [noteRow(1, 'Первая', ['начало'])]);
+    const other = await context.newPage();
+    await other.goto(`/notes/${uuid(1)}`);
+    await breakDatabase(other);
+    await body(other).click();
+    await other.keyboard.press('Control+End');
+    await other.keyboard.type(' и конец');
+    await expect(other.locator('[data-status="failed"]')).toBeVisible();
+    // Это окно открылось, пока то ещё правит: место в журнале занято.
+    await page.reload();
+    await expect(body(page)).toHaveText('начало');
+    await other.close();
+    await expect(body(page)).toHaveText('начало и конец');
+    expect(await readNotes(page)).toHaveLength(1);
+  });
+
+  test('журнал полон: буквы перед мгновенной перезагрузкой целы', async ({ page }) => {
+    await seed(page, `/notes/${uuid(1)}`, [noteRow(1, 'Первая', ['начало'])]);
+    await page.evaluate(() => {
+      for (let size = 1 << 20; size >= 1; size = Math.floor(size / 2)) {
+        try {
+          for (let index = 0; ; index++) localStorage.setItem(`fill-${size}-${index}`, 'x'.repeat(size));
+        } catch {
+          // Места на такой кусок больше нет.
+        }
+      }
+    });
+    for (const word of [' раз', ' два', ' три']) {
+      await body(page).click();
+      await page.keyboard.press('Control+End');
+      await page.keyboard.type(word);
+      await page.evaluate(() => location.reload());
+      await expect(body(page)).toContainText(word.trim());
+    }
+    await expect(body(page)).toHaveText('начало раз два три');
+    expect(await readNotes(page)).toHaveLength(1);
+  });
+
+  test('начатая и полностью стёртая запись не остаётся', async ({ page }) => {
+    await openApp(page, '/notes/new');
+    await expect(title(page)).toBeFocused();
+    await page.keyboard.type('Я');
+    const live = async () => (await readNotes(page)).filter((note) => note.deletedAt === null).length;
+    await expect.poll(live).toBe(1);
+    await page.keyboard.press('Backspace');
+    await expect.poll(live).toBe(0);
+    await page.reload();
+    await expect(title(page)).toBeFocused();
+    await page.keyboard.type('Снова');
+    await expect.poll(live).toBe(1);
+    await page.reload();
+    await expect(title(page)).toHaveValue('Снова');
+  });
+});
+
+test.describe('база не принимает записи', () => {
+  test.use({ ignoredErrors: databaseErrors });
+  const failed = (page: Page) => page.getByRole('status').filter({ hasText: 'Не сохранено, повторяю' });
+  const toList = async (page: Page) => {
+    if (isPhone(page)) await page.getByRole('link', { name: 'Все записи' }).click();
+  };
+  const append = async (page: Page, text: string) => {
+    await body(page).click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type(text);
+  };
+
+  test('набранное видно после ухода и возврата, а после починки базы всё на месте без копий', async ({ page }) => {
+    await seed(page, `/notes/${uuid(1)}`, [noteRow(1, 'Первая', ['раз']), noteRow(2, 'Вторая', ['два'])]);
+    await breakDatabase(page);
+    await append(page, ' и ещё');
+    await expect(page.locator('[data-status="failed"]')).toBeVisible();
+    await toList(page);
+    await expect(failed(page).getByRole('link')).toHaveText(['Первая']);
+    await noteLink(page, 'Вторая').last().click();
+    await append(page, ' и тоже');
+    await expect(page.locator('[data-status="failed"]')).toBeVisible();
+    await goTo(page, 'Неделя');
+    await goTo(page, 'Заметки');
+    await expect(failed(page).getByRole('link')).toHaveText(['Первая', 'Вторая']);
+    // Новую запись база не видела, но она не пропадает из виду.
+    await button(page, 'Новая запись').click();
+    await expect(title(page)).toBeFocused();
+    await page.keyboard.type('Третья');
+    await expect(page.locator('[data-status="failed"]')).toBeVisible();
+    await toList(page);
+    await failed(page).getByRole('link', { name: 'Первая' }).click();
+    await expect(body(page)).toHaveText('раз и ещё');
+    await expect(page.locator('[data-status="failed"]')).toBeVisible();
+    await append(page, ' после возврата');
+    await toList(page);
+    await failed(page).getByRole('link', { name: 'Третья' }).click();
+    await expect(title(page)).toHaveValue('Третья');
+    await toList(page);
+    await noteLink(page, 'Вторая').last().click();
+    await expect(body(page)).toHaveText('два и тоже');
+
+    await repairDatabase(page);
+    await expect
+      .poll(async () => (await readNotes(page)).map((note) => `${note.title}: ${note.plainText}`).sort())
+      .toEqual(['Вторая: два и тоже', 'Первая: раз и ещё после возврата', 'Третья: ']);
+    await toList(page);
+    await expect(failed(page)).toHaveCount(0);
+    await expect(page.locator('[data-status="failed"]')).toHaveCount(0);
+    await page.reload();
+    await noteLink(page, 'Первая').click();
+    await expect(body(page)).toHaveText('раз и ещё после возврата');
+  });
+
+  test('перезагрузка с неисправной базой: текст из журнала виден и сохраняется после починки', async ({ page }) => {
+    await seed(page, `/notes/${uuid(1)}`, [noteRow(1, 'Первая', ['раз'])]);
+    await page.addInitScript(() => {
+      const { put } = IDBObjectStore.prototype;
+      if (sessionStorage.getItem('test.broken')) {
+        IDBObjectStore.prototype.put = () => {
+          throw new DOMException('Нет места на диске', 'QuotaExceededError');
+        };
+      }
+      (window as { repairDatabase?: () => void }).repairDatabase = () => (IDBObjectStore.prototype.put = put);
+    });
+    await page.evaluate(() => sessionStorage.setItem('test.broken', '1'));
+    await page.reload();
+    await append(page, ' и ещё');
+    for (let step = 0; step < 2; step++) {
+      await page.reload();
+      await expect(body(page)).toHaveText('раз и ещё');
+      await expect(page.locator('[data-status="failed"]')).toBeVisible();
+    }
+    await append(page, ' дальше');
+    await page.goto('/notes');
+    await expect(failed(page).getByRole('link', { name: 'Первая' })).toBeVisible();
+    await repairDatabase(page);
+    await expect(failed(page)).toHaveCount(0);
+    expect((await readNotes(page)).map((note) => note.plainText)).toEqual(['раз и ещё дальше']);
+  });
+
+  test('ту же запись тем временем правят в другой вкладке: обе правки целы', async ({ page, context }) => {
+    await seed(page, `/notes/${uuid(1)}`, [noteRow(1, 'Первая', ['раз', 'два']), noteRow(2, 'Вторая', ['x'])]);
+    await breakDatabase(page);
+    await append(page, ' моё');
+    await expect(page.locator('[data-status="failed"]')).toBeVisible();
+    await toList(page);
+    await noteLink(page, 'Вторая').last().click();
+    await expect(title(page)).toHaveValue('Вторая');
+    const other = await context.newPage();
+    await other.goto(`/notes/${uuid(1)}`);
+    await expect(body(other)).toHaveText('раздва');
+    await body(other).getByText('раз', { exact: true }).click();
+    await other.keyboard.press('End');
+    await other.keyboard.type(' чужое');
+    await expect.poll(async () => (await readNotes(other))[0]?.plainText).toBe('раз чужое\nдва');
+    await toList(page);
+    await noteLink(page, 'Первая').last().click();
+    await expect(body(page)).toContainText('два моё');
+    await repairDatabase(page);
+    await expect(body(other).locator('p')).toHaveText(['раз чужое', 'два моё']);
+    await expect(body(page).locator('p')).toHaveText(['раз чужое', 'два моё']);
+    expect(await readNotes(page)).toHaveLength(2);
+  });
+
+  test('база не читается: об этом сказано прямо, и можно повторить', async ({ page }) => {
+    await seed(page, '/notes', [noteRow(1, 'Первая', ['раз'])]);
+    await expect(noteLink(page, 'Первая')).toBeVisible();
+    await page.evaluate(() => {
+      const { get } = IDBObjectStore.prototype;
+      (window as { broken?: boolean }).broken = true;
+      IDBObjectStore.prototype.get = function (this: IDBObjectStore, query) {
+        if (this.name === 'notes' && (window as { broken?: boolean }).broken) throw new DOMException('Диск не отвечает', 'UnknownError');
+        return get.call(this, query);
+      };
+    });
+    await noteLink(page, 'Первая').click();
+    await expect(page.getByText('Не получилось прочитать запись')).toBeVisible();
+    await page.evaluate(() => ((window as { broken?: boolean }).broken = false));
+    await button(page, 'Попробовать ещё раз').click();
+    await expect(body(page)).toHaveText('раз');
+  });
 });
 
 test.describe('правка в двух окнах', () => {
@@ -272,17 +462,33 @@ test.describe('правка в двух окнах', () => {
   test('одновременная правка одного места ничего не теряет', async ({ page, context }) => {
     const other = await two(page, context, ['основа']);
     await body(page).click();
-    await page.keyboard.press('Control+End');
-    await page.keyboard.type(' моё');
-    // Другое окно записало своё между набором и сохранением.
-    await put(page, 'notes', [noteRow(1, 'Общая', ['основа чужое'], { updatedAt: Date.now() + 5_000, deviceId: 'other' })]);
-    await page.keyboard.type(' слово');
+    await page.keyboard.press('Control+a');
+    // Другое окно переделало то же слово между набором и сохранением.
+    await put(page, 'notes', [noteRow(1, 'Общая', ['чужое'], { updatedAt: Date.now() + 5_000, deviceId: 'other' })]);
+    await page.keyboard.type('моё слово');
     await expect(page.getByText('Запись правили в двух местах сразу')).toBeVisible();
-    await expect(body(page)).toHaveText('основа моё слово');
-    await expect(body(other)).toHaveText('основа моё слово');
+    await expect(body(page)).toHaveText('моё слово');
+    await expect(body(other)).toHaveText('моё слово');
     await expect
       .poll(async () => (await readNotes(page)).map((note) => `${note.title}: ${note.plainText}`).sort())
-      .toEqual(['Общая (копия): основа чужое', 'Общая: основа моё слово']);
+      .toEqual(['Общая (копия): чужое', 'Общая: моё слово']);
+  });
+
+  test('два окна набирают в одном месте наперегонки: все буквы целы, копий нет', async ({ page, context }) => {
+    const other = await two(page, context, ['основа']);
+    for (const target of [page, other]) {
+      await body(target).click();
+      await page.waitForTimeout(300);
+      await target.keyboard.press('Control+End');
+    }
+    const [mine, theirs] = ['абвгдежзик', '0123456789'];
+    await Promise.all([page.keyboard.type(mine, { delay: 120 }), other.keyboard.type(theirs, { delay: 135 })]);
+    await expect.poll(async () => (await readNotes(page))[0]?.plainText.length).toBe(26);
+    const notes = await readNotes(page);
+    expect(notes).toHaveLength(1);
+    expect([...(notes[0]?.plainText ?? '')].sort()).toEqual([...`основа${mine}${theirs}`].sort());
+    await expect(body(page)).toHaveText(notes[0]?.plainText ?? '');
+    await expect(body(other)).toHaveText(notes[0]?.plainText ?? '');
   });
 
   test('запись удалили, пока её правят: текст возвращает её', async ({ page }) => {
@@ -321,6 +527,41 @@ test.describe('правка в двух окнах', () => {
     await expect(page.locator('main').getByText(/Обнови приложение/)).toBeVisible();
     await expect(body(page)).toHaveCount(0);
     expect((await readNotes(page))[0]?.content).toEqual(content);
+
+    // Корзина и возврат содержимое не трогают.
+    await button(page, 'В корзину').click();
+    await expect(page).toHaveURL('/notes');
+    await page.goto(`/notes/${uuid(1)}?folder=trash`);
+    await page.locator('main').getByRole('button', { name: 'Вернуть' }).click();
+    await expect(button(page, 'В корзину')).toBeVisible();
+    expect((await readNotes(page))[0]).toMatchObject({ content, trashedAt: null });
+    await button(page, 'В корзину').click();
+    await expect(page).toHaveURL('/notes?folder=trash');
+    await page.goto(`/notes/${uuid(1)}?folder=trash`);
+    await button(page, 'Удалить навсегда').click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Удалить навсегда' }).click();
+    await expect(page.getByText('Корзина пуста')).toBeVisible();
+  });
+
+  const task = (attrs: object) => ({ type: 'doc', content: [{ type: 'taskList', content: [{ type: 'taskItem', attrs, content: [{ type: 'paragraph', content: [{ type: 'text', text: 'пункт' }] }] }] }] }) as JsonValue;
+
+  test('незнакомый атрибут из версии новее не стирается: ни при открытии, ни если пришёл в открытую запись', async ({ page, context }) => {
+    const content = task({ checked: false, due: '2027-01-01' });
+    await seed(page, `/notes/${uuid(1)}`, [noteRow(1, 'Срок', ['пункт'], { content }), noteRow(2, 'Обычная', ['пункт'], { content: task({ checked: false }) })]);
+    await expect(page.locator('main').getByText(/Обнови приложение/)).toBeVisible();
+    await expect(title(page)).toHaveCount(0);
+
+    await page.goto(`/notes/${uuid(2)}`);
+    await expect(body(page)).toBeVisible();
+    // Новую версию приносит другое окно, как это сделала бы синхронизация.
+    const other = await context.newPage();
+    await other.goto(`/notes/${uuid(2)}`);
+    await expect(body(other)).toBeVisible();
+    await put(other, 'notes', [noteRow(2, 'Обычная', ['пункт'], { content, updatedAt: Date.now() + 5_000, deviceId: 'other' })]);
+    await button(other, 'Закрепить').click();
+    await expect(page.locator('main').getByText(/Обнови приложение/)).toBeVisible();
+    await expect(title(page)).toHaveCount(0);
+    expect((await readNotes(page)).map((note) => note.content)).toEqual([content, content]);
   });
 });
 
@@ -344,7 +585,7 @@ test('папки: вложенность, переименование, пере
   await expect(page.getByRole('dialog').getByRole('radio')).toHaveCount(2);
   await page.getByRole('dialog').getByText('Личное', { exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Переместить' }).click();
-  await expect(page.locator('nav[aria-label="Папки заметок"] > ul > li')).toHaveCount(1);
+  await expect(folderLink(page, 'Учёба').locator('xpath=ancestor::li')).toHaveAttribute('aria-level', '2');
 
   await folderAction(page, 'Учёба', 'Удалить');
   const dialog = page.getByRole('dialog');
@@ -395,7 +636,12 @@ test('поиск, закрепление, цвет, корзина и удале
   await expect(page).toHaveURL('/notes');
   await expect(noteLink(page, 'Покупки')).toHaveCount(0);
   await page.goto(`/notes/${uuid(2)}`);
-  await button(page, 'В корзину').click();
+  await button(page, 'В корзину').focus();
+  await page.keyboard.press('Enter');
+  // Клавиатура продолжает со списка: следующий Tab попадает на запись.
+  await expect(page.getByRole('group', { name: 'Список записей' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(noteLink(page, 'Идеи')).toBeFocused();
   await expect(page).toHaveURL('/notes');
   await page.goto(`/notes/${uuid(1)}?folder=trash`);
   await button(page, 'Удалить навсегда').click();
