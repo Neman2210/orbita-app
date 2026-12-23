@@ -8,7 +8,8 @@ import { matchMarks } from './match';
 import { setNote, setStatus } from './marks';
 import { keepValid, publishDates } from './publish';
 import { cancelSearch, combine, needsSearch, prune, refreshList, resetSearchForTests, startSearch } from './search/search';
-import { sourcesSetting } from './settings';
+import { defaultFilters, sourcesSetting } from './settings';
+import { filterContests, groupContests, leftText, plural, shortError, toContests } from './view';
 
 const { date: today } = campusNow();
 const all = { from: '0000-01-01', to: '9999-12-31' };
@@ -233,5 +234,40 @@ describe('сроки в плане', () => {
     ]);
     expect(valid.map(({ externalId, title, url }) => [externalId, title, url])).toEqual([['1', 'А', null], ['4', 'А', null]]);
     await externalEvents.replaceRange('contests', { ...all, kinds: ['deadline'] }, valid);
+  });
+});
+
+describe('список на экране', () => {
+  const events = [
+    event({ key: 'а', title: 'Робот-шоу', url: 'https://a.example/a', geo: 'kz', priority: 2, audience: ['школьники'] }),
+    event({ key: 'б', title: 'Robotics cup', url: 'https://a.example/b', geo: 'abroad', priority: 5, isNew: true, deadline: addDays(today, 40) }),
+    event({ key: 'в', title: 'Вчерашний', url: 'https://a.example/v', deadline: addDays(today, -1) }),
+  ];
+  const show = (change: object, query = '', marks: ContestMark[] = []) =>
+    filterContests(toContests(events, marks, today), { ...defaultFilters, ...change }, query).map(({ event: { key } }) => key);
+
+  it('закрывшееся не видно, фильтры складываются, русское слово находит английское', () => {
+    expect(show({})).toEqual(['а', 'б']);
+    expect(show({}, 'роботы')).toEqual(['а', 'б']);
+    expect(show({ geo: 'mine' }, 'робот')).toEqual(['а']);
+    expect(show({ who: 'студенты' })).toEqual(['б']);
+    expect(show({ show: 'new' })).toEqual(['б']);
+    expect(show({ show: 'week' })).toEqual(['а']);
+  });
+
+  it('сохранённое с прошедшим сроком остаётся в «Сохранённых»', () => {
+    const past = mark({ eventKey: 'в', url: 'https://a.example/v', deadline: addDays(today, -1) });
+    const contests = toContests(events, [past], today);
+    const filters = { ...defaultFilters, show: 'saved' } as const;
+    expect(groupContests(filterContests(contests, filters, ''), filters).map(({ title }) => title)).toEqual(['Срок прошёл']);
+    expect(show({}, '', [past])).toEqual(['а', 'б']);
+    expect(show({}, '', [mark({ eventKey: 'а', url: 'https://a.example/a', status: 'hidden' })])).toEqual(['б']);
+  });
+
+  it('слова и причины сбоя', () => {
+    expect([1, 2, 5, 11, 21, 112].map((count) => plural(count, 'день', 'дня', 'дней'))).toEqual(['1 день', '2 дня', '5 дней', '11 дней', '21 день', '112 дней']);
+    expect([-1, 0, 1, 3].map(leftText)).toEqual(['срок прошёл', 'сегодня', 'завтра', '3 дня']);
+    expect(shortError('@а: сбой; @б: сбой; @в: сбой; @г: нет ответа')).toBe('Сбой (3 запроса). @г: нет ответа');
+    expect(shortError('сайт ответил кодом 404')).toBe('Сайт ответил кодом 404');
   });
 });

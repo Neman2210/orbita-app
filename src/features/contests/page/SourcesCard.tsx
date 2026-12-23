@@ -8,7 +8,7 @@ import { useMediaQuery } from '@/lib/useMediaQuery';
 import type { SourceRecord, StatusRow } from '../cache';
 import { sourceNames, sources, type ContestConfig, type SourceName, type SourceStatus } from '../engine';
 import type { SearchState } from '../search/search';
-import { plural } from '../view';
+import { plural, shortError } from '../view';
 import styles from './SourcesCard.module.css';
 
 type Look = 'done' | 'partial' | 'failed' | 'running' | 'off' | 'waiting';
@@ -101,7 +101,7 @@ export function SourcesCard({
                   <strong>{sources[name].title}</strong>
                   <span>{text}</span>
                 </p>
-                {error && <p className={styles.error}>{error}</p>}
+                {error && <p className={styles.error}>{shortError(error)}</p>}
               </div>
             </li>
           );

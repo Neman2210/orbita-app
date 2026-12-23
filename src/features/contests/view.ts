@@ -174,3 +174,20 @@ export function pickForWidget(contests: readonly Contest[]): Contest[] {
   );
   return [...mine, ...contests.filter(({ event, mark }) => event.isNew && !mark)];
 }
+
+/** Движок перечисляет каждый запрос: «страница 1: причина; страница 2: причина». Одинаковые причины сводим вместе. */
+export function shortError(error: string): string {
+  const reasons = new Map<string, string[]>();
+  for (const part of error.split('; ')) {
+    const at = part.indexOf(': ');
+    const [label, reason] = at < 0 ? ['', part] : [part.slice(0, at), part.slice(at + 2)];
+    reasons.set(reason, [...(reasons.get(reason) ?? []), label]);
+  }
+  const text = [...reasons]
+    .map(([reason, labels]) => {
+      if (labels.length > 2) return `${reason} (${plural(labels.length, 'запрос', 'запроса', 'запросов')})`;
+      return labels[0] ? `${labels.join('; ')}: ${reason}` : reason;
+    })
+    .join('. ');
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}

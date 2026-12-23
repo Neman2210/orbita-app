@@ -127,9 +127,10 @@ export default function ContestsPage() {
     }
     if (failed.length > 0) {
       const title = failed.length === enabled.length ? 'Ни один источник не ответил' : 'Часть источников не ответила';
+      const hasOld = failed.some((name) => status?.sources[name]?.okAt);
       return hasList && (
         <Notice tone="warning" title={title} action={retry}>
-          {titlesOf(failed)}. Их прошлые находки остались в списке.
+          {titlesOf(failed)}.{hasOld && ' Их прошлые находки остались в списке.'}
         </Notice>
       );
     }

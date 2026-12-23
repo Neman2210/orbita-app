@@ -29,6 +29,17 @@
   gap: var(--s-2);
 }
 
+/* Одна прокручиваемая строка, как переключатель над ней: список начинается выше. */
+@media (max-width: 767px) {
+  .choices {
+    flex-wrap: nowrap;
+    margin-inline: calc(-1 * var(--s-4));
+    padding: 2px var(--s-4);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+}
+
 .name {
   color: var(--text-2);
   font-weight: 500;

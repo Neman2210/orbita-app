@@ -30,8 +30,9 @@ const finished = async (view: Page) => {
 
 test('поиск через настоящий мост и Worker, кеш и отметки переживают перезапуск', async ({ userData }) => {
   const first = await launch(userData);
-  await answerWith(first, demoSites(today, 600));
+  // Подмена после открытия окна: раньше main ещё не поставил свой обработчик.
   const view = await first.firstWindow();
+  await answerWith(first, demoSites(today, 600));
   const problems: string[] = [];
   view.on('console', (message) => {
     if (['error', 'warning'].includes(message.type())) problems.push(message.text());
@@ -52,8 +53,8 @@ test('поиск через настоящий мост и Worker, кеш и о�
   await first.close();
 
   const second = await launch(userData);
-  await answerWith(second, {});
   const again = await second.firstWindow();
+  await answerWith(second, {});
   await expect(again.locator('[data-widget="contests-next"]')).toContainText('Орбитальный хакатон');
   await open(again);
   await expect(again.getByRole('button', { name: 'Сохранено' }).first()).toBeVisible();
@@ -63,13 +64,13 @@ test('поиск через настоящий мост и Worker, кеш и о�
 
 test('окно виджета показывает сроки и пускает Worker', async ({ app, view }) => {
   await answerWith(app, demoSites(today));
+  const workers: string[] = [];
+  view.on('worker', (worker) => workers.push(worker.url()));
   await open(view);
   await finished(view);
   await view.locator('main li').filter({ hasText: 'Орбитальный хакатон' }).getByRole('button', { name: 'Сохранить' }).click();
   await expect(view.getByRole('button', { name: 'Сохранено' }).first()).toBeVisible();
-  const script = await view.evaluate(
-    () => performance.getEntriesByType('resource').map(({ name }) => name).find((name) => name.includes('/assets/worker-')) ?? '',
-  );
+  const script = workers.find((url) => url.includes('/assets/worker-')) ?? '';
   expect(script).toContain('app://orbita/');
 
   await view.goto('app://orbita/widget/contests-next?size=M');

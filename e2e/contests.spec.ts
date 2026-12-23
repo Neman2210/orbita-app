@@ -11,7 +11,7 @@ const device = (page: Page) => (isPhone(page) ? '390' : '1440');
 type Sites = Record<string, DemoAnswer>;
 declare global {
   interface Window {
-    demo: { sites: Sites; offline: boolean; requests: string[]; opened: string[]; longTask: number };
+    demo: { sites: Sites; offline: boolean; requests: string[]; opened: string[]; longestBlock: number };
   }
 }
 
@@ -21,7 +21,7 @@ declare global {
  */
 async function withSites(page: Page, sites: Sites = demoSites(today)): Promise<void> {
   await page.addInitScript((initial) => {
-    window.demo = { sites: initial, offline: false, requests: [], opened: [], longTask: 0 };
+    window.demo = { sites: initial, offline: false, requests: [], opened: [], longestBlock: 0 };
     const ok = () => Promise.resolve();
     const failed = { ok: false, reason: 'unsupported', message: 'В тесте нет.' } as const;
     const cancelled = new Map<string, () => void>();
@@ -263,37 +263,42 @@ test('в вебе без моста раздел объясняет, где ра
 
 test('600 событий: разбор в Worker, интерфейс не замирает, фильтр быстрый', async ({ page }) => {
   await withSites(page, demoSites(today, 600));
+  // Пульс раз в 8 мс: самая длинная пауза между ударами это время, когда страница не отвечала.
   await page.addInitScript(() => {
-    new PerformanceObserver((list) => {
-      for (const { duration } of list.getEntries()) window.demo.longTask = Math.max(window.demo.longTask, duration);
-    }).observe({ type: 'longtask' });
+    let last = performance.now();
+    setInterval(() => {
+      const now = performance.now();
+      window.demo.longestBlock = Math.max(window.demo.longestBlock, now - last);
+      last = now;
+    }, 8);
   });
   const workers: string[] = [];
   page.on('worker', (worker) => workers.push(worker.url()));
   await openApp(page, '/contests');
+  // Загрузка самой страницы сюда не входит: меряем поиск, разбор и показ списка.
+  await page.evaluate(() => (window.demo.longestBlock = 0));
   await finished(page);
   await expect(page.getByText(/Открыто 60\d/)).toBeVisible();
   expect(workers.some((url) => /\/assets\/worker-/.test(url))).toBe(true);
   // Строки появляются частями.
   expect(await page.locator('main li h3').count()).toBeLessThanOrEqual(100);
-  const searching = await page.evaluate(() => window.demo.longTask);
+  const searching = await page.evaluate(() => window.demo.longestBlock);
   // Сам измеритель работает: нарочно занятый поток он видит.
   await page.evaluate(() => {
-    const until = performance.now() + 120;
+    const until = performance.now() + 700;
     while (performance.now() < until);
   });
-  await expect.poll(() => page.evaluate(() => window.demo.longTask)).toBeGreaterThanOrEqual(115);
+  await expect.poll(() => page.evaluate(() => window.demo.longestBlock)).toBeGreaterThanOrEqual(690);
 
-  await page.evaluate(() => (window.demo.longTask = 0));
+  await page.evaluate(() => (window.demo.longestBlock = 0));
   await page.getByRole('searchbox').pressSequentially('космос', { delay: 40 });
   await expect(page.getByText(/^Подходит/)).toBeVisible();
   await page.getByRole('searchbox').fill('');
   await expect(page.getByText(/Открыто 60\d/)).toBeVisible();
   await page.getByRole('button', { name: /^Показать ещё/ }).first().click();
-  const filtering = await page.evaluate(() => window.demo.longTask);
-  test.info().annotations.push({ type: 'самый длинный блок, мс', description: `поиск ${searching}, фильтр ${filtering}` });
+  const filtering = await page.evaluate(() => window.demo.longestBlock);
   // Запас на загруженный компьютер: рядом идут другие проверки.
-  await test.info().attach('блоки', { body: `${searching} ${filtering}` });
+  test.info().annotations.push({ type: 'самый длинный блок, мс', description: `поиск ${searching}, фильтр ${filtering}` });
   expect(searching).toBeLessThan(400);
   expect(filtering).toBeLessThan(400);
 });
