@@ -1,4 +1,4 @@
-import { campusCache, defineSetting, useLive, z, type JsonValue } from '@/data';
+import { campusCache, defineSetting, useLive, z } from '@/data';
 import type { CampusPart, CampusParts } from './engine';
 
 /** Увеличь, если форма разобранных данных меняется: старый кеш перестанет читаться, а не сломает экран. */
@@ -55,7 +55,7 @@ export async function readStatus(): Promise<CampusStatus | null> {
   return parsed.success ? parsed.data : newStatus;
 }
 
-export const writeStatus = (status: CampusStatus): Promise<void> => campusCache.put(statusKey, status as JsonValue);
+export const writeStatus = (status: CampusStatus): Promise<void> => campusCache.put(statusKey, status);
 
 export interface Stored<P extends CampusPart> {
   data: CampusParts[P];
@@ -68,7 +68,7 @@ export async function readPart<P extends CampusPart>(part: P): Promise<Stored<P>
 }
 
 export const writePart = <P extends CampusPart>(part: P, data: CampusParts[P], at: number): Promise<void> =>
-  campusCache.put(partKey(part), data as JsonValue, at);
+  campusCache.put(partKey(part), data, at);
 
 /** `undefined`, пока читается, `null`: владелец не входил. */
 export const useCampusStatus = (): CampusStatus | null | undefined => useLive(readStatus, []);

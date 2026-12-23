@@ -55,7 +55,7 @@ const getLoader = (): Promise<CampusLoader> =>
   (loaderReady ??= getSetting(requestLog).then((log) =>
     createCampusLoader({
       log,
-      onRequest: (next) => setSetting(requestLog, next),
+      onRequest: (next) => void setSetting(requestLog, next).catch(() => undefined),
       get: async (path) => {
         const response = await getPlatform().campus.get(path);
         lastFailure = response.ok ? null : response.reason;

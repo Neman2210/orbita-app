@@ -73,3 +73,61 @@
 .single .what > :last-child {
   font-size: 0.75rem;
 }
+
+.open {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  font-size: var(--t-sm);
+  font-weight: 600;
+  color: var(--accent);
+}
+
+/* Ссылка мелкая на вид, зона касания 44px. */
+.open::after {
+  content: '';
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: max(100%, 44px);
+  height: 44px;
+  transform: translate(-50%, -50%);
+}
+
+.count {
+  font-size: var(--t-sm);
+  font-weight: 650;
+  color: var(--text-2);
+}
+
+.when[data-late] strong,
+.tasksOne [data-late] {
+  color: var(--danger);
+}
+
+.tasksOne {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 2px;
+  height: 100%;
+  overflow: hidden;
+  font-size: 0.75rem;
+  color: var(--text-2);
+}
+
+.tasksOne > strong {
+  margin-bottom: auto;
+  font: 700 1.125rem / 1.15 var(--font);
+  color: var(--accent);
+}
+
+.tasksTitle {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: var(--t-sm);
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--text);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}

@@ -25,7 +25,7 @@ class FakeRequest extends EventEmitter {
 
 function reader(limits = {}, isOnline = true) {
   const sent: FakeRequest[] = [];
-  const { get, cancelAll } = createCampusReader({
+  const campus = createCampusReader({
     limits,
     isOnline: () => isOnline,
     send: (url) => {
@@ -35,12 +35,12 @@ function reader(limits = {}, isOnline = true) {
     },
   });
   const start = (path = '/ru') => {
-    const result = get(path);
+    const result = campus.get(path);
     const request = sent.at(-1);
     if (!request) throw new Error('Запрос не создан');
     return { result, request };
   };
-  return { start, cancelAll };
+  return { start, cancelAll: () => campus.cancelAll() };
 }
 
 beforeEach(() => void vi.useFakeTimers());
