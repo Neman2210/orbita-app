@@ -10,11 +10,11 @@ export const settingsFeature: FeatureModule = {
   settingsSections: [
     { id: 'settings.theme', title: 'Цвет', icon: Palette, order: 10, load: () => import('./ThemeSection') },
     {
-      id: 'settings.widgets',
-      title: 'Виджеты на экране «Сегодня»',
+      id: 'settings.screen',
+      title: 'Экран «Сегодня»',
       icon: LayoutGrid,
       order: 20,
-      load: () => import('@/app/widgets/WidgetToggles'),
+      load: () => import('./ScreenSection'),
     },
     { id: 'settings.about', title: 'О приложении', icon: Info, order: 90, load: () => import('./AboutSection') },
   ],

@@ -1,47 +1,66 @@
+/* Всё считается от размера карточки: тот же виджет живёт в сетке, на телефоне и в отдельном окне. */
 .body {
+  container-type: size;
   justify-content: space-between;
-  gap: var(--s-3);
 }
 
 .main {
+  --day: min(92cqh, 44cqw);
+  --ring: min(64cqh, 34cqw);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--s-4);
   flex: 1;
   min-height: 0;
 }
 
+.large {
+  --day: min(80cqh, 47cqw);
+  --ring: min(52cqh, 32cqw);
+}
+
+.small {
+  --day: min(90cqh, 62cqw);
+  --ring: min(84cqh, 40cqw);
+}
+
 .date {
   display: flex;
-  align-items: baseline;
-  gap: 14px;
-  min-width: 0;
+  flex-direction: column;
+  gap: calc(var(--day) * 0.12);
   font-family: var(--font-display);
-  line-height: 0.74;
 }
 
 .day {
-  font-size: clamp(9rem, 13.6vw, 13rem);
+  font-size: var(--day);
   font-weight: 780;
+  line-height: 0.72;
   letter-spacing: -0.035em;
 }
 
 .month {
-  font-size: clamp(2.25rem, 3.4vw, 3.25rem);
+  font-size: max(1.125rem, calc(var(--day) * 0.25));
   font-weight: 520;
+  line-height: 0.9;
   color: var(--text-2);
 }
 
 .time {
-  font: 680 2.25rem / 0.9 var(--font-display);
+  font: 680 calc(var(--ring) * 0.3) / 0.9 var(--font-display);
   font-variant-numeric: tabular-nums;
 }
 
 .percent {
-  margin-top: 5px;
-  font-size: 0.6875rem;
+  margin-top: calc(var(--ring) * 0.045);
+  font-size: max(0.625rem, calc(var(--ring) * 0.095));
   color: var(--text-2);
+}
+
+/* В узком маленьком виджете остаётся только дата. */
+@container (max-aspect-ratio: 19 / 10) {
+  .small .ring {
+    display: none;
+  }
 }
 
 .hours {
@@ -63,20 +82,4 @@
 .hours .current {
   background: var(--light);
   box-shadow: 0 0 16px 1px var(--accent-glow);
-}
-
-@media (max-width: 767px) {
-  .day {
-    font-size: 8.75rem;
-  }
-  .month {
-    font-size: 2rem;
-  }
-  .date {
-    flex-direction: column;
-    gap: 22px;
-  }
-  .main {
-    padding-block: 10px 6px;
-  }
 }

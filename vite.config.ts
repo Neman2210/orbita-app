@@ -26,7 +26,7 @@ export default defineConfig({
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   server: { port, strictPort: true, watch: { ignored: ['**/.worktrees/**'] } },
   preview: { port, strictPort: true },
-  build: { target: ['chrome120', 'safari17'], sourcemap: false },
+  build: { target: ['chrome120', 'safari17'], sourcemap: false, manifest: true },
   plugins: [
     react(),
     cspMeta,

@@ -1,20 +1,9 @@
 import { expect, it } from 'vitest';
+import { widgetSizes, type WidgetSize } from '../feature';
 import { packBento, type BentoCell } from './packBento';
+import { grids, type Grid } from './sizes';
 
-const items = [
-  { id: 'date', cols: 5, rows: 3 },
-  { id: 'top3', cols: 4, rows: 3 },
-  { id: 'launcher', cols: 3, rows: 3 },
-  { id: 'plan', cols: 4, rows: 4 },
-  { id: 'campus', cols: 4, rows: 2 },
-  { id: 'habits', cols: 4, rows: 2 },
-  { id: 'inbox', cols: 4, rows: 2 },
-  { id: 'goals', cols: 4, rows: 2 },
-  { id: 'notes', cols: 5, rows: 2 },
-  { id: 'projects', cols: 7, rows: 2 },
-];
-
-function coverage(cells: BentoCell[], columns: number) {
+function problems(cells: BentoCell[], columns: number) {
   const seen = new Set<string>();
   let overlaps = 0;
   for (const { col, row, cols, rows } of cells) {
@@ -29,18 +18,36 @@ function coverage(cells: BentoCell[], columns: number) {
   return { overlaps, holes: height * columns - seen.size };
 }
 
-it('полный набор занимает сетку без изменений размеров', () => {
-  const cells = packBento(items, 12);
-  expect(cells.map(({ cols, rows }) => ({ cols, rows }))).toEqual(items.map(({ cols, rows }) => ({ cols, rows })));
-  expect(coverage(cells, 12)).toEqual({ overlaps: 0, holes: 0 });
+const pack = (sizes: readonly WidgetSize[], { columns, cells }: Grid) =>
+  packBento(
+    sizes.map((size, index) => ({ id: String(index), ...cells[size] })),
+    columns,
+  );
+
+/** Повторяемые «случайные» числа: упавший набор можно воспроизвести. */
+function* sequence(seed: number) {
+  let state = seed;
+  for (;;) {
+    state = (Math.imul(state, 1103515245) + 12345) & 0x7fffffff;
+    yield state / 0x7fffffff;
+  }
+}
+
+it.each(Object.entries(grids))('сетка %s: любой порядок и размеры без наложений и дыр', (_name, grid) => {
+  const random = sequence(7);
+  const next = () => random.next().value ?? 0;
+  for (let round = 0; round < 600; round++) {
+    const sizes = Array.from({ length: 1 + Math.floor(next() * 12) }, () => widgetSizes[Math.floor(next() * 4)] ?? 'S');
+    expect({ sizes, ...problems(pack(sizes, grid), grid.columns) }).toEqual({ sizes, overlaps: 0, holes: 0 });
+  }
 });
 
-it.each([12, 6])('при любом наборе скрытых виджетов нет наложений и дыр, колонок %i', (columns) => {
-  for (let mask = 1; mask < 2 ** items.length; mask++) {
-    const visible = items.filter((_, index) => mask & (1 << index));
-    const result = coverage(packBento(visible, columns), columns);
-    expect({ mask, ...result }).toEqual({ mask, overlaps: 0, holes: 0 });
-  }
+it.each(Object.entries(grids))('сетка %s: виджет не становится меньше своего размера', (_name, grid) => {
+  const cells = pack(['M', 'S', 'XL', 'L', 'S'], grid);
+  (['M', 'S', 'XL', 'L', 'S'] as const).forEach((size, index) => {
+    expect(cells[index]?.cols).toBeGreaterThanOrEqual(grid.cells[size].cols);
+    expect(cells[index]?.rows).toBeGreaterThanOrEqual(grid.cells[size].rows);
+  });
 });
 
 it('пустой набор', () => {

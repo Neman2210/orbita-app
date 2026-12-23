@@ -1,10 +1,11 @@
 import { Orbit, Settings2 } from 'lucide-react';
 import { Suspense, useEffect, useRef } from 'react';
-import { Link, NavLink, Outlet, useLocation } from 'react-router';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { ErrorBoundary } from '@/app/ErrorBoundary';
 import { features } from '@/app/registry';
 import { Backdrop, PillNav, Toaster } from '@/design';
 import { useIsPhone } from '@/lib/useMediaQuery';
+import { getPlatform } from '@/platform';
 import { MobileNav } from './MobileNav';
 import styles from './Shell.module.css';
 
@@ -19,6 +20,9 @@ export function Shell() {
   const section = pathname.split('/')[1];
   const title = features.find((feature) => feature.id === section)?.title;
   const previous = useRef(section);
+  const navigate = useNavigate();
+
+  useEffect(() => getPlatform().onOpenSection((path) => void navigate(path)), [navigate]);
 
   useEffect(() => {
     document.title = title ? `${title} · Орбита` : 'Орбита';

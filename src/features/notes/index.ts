@@ -9,11 +9,12 @@ export const notesFeature: FeatureModule = {
   page: () => import('./NotesPage'),
   widgets: [
     {
-      id: 'notes.recent',
+      id: 'notes-recent',
       title: 'Заметки',
       description: 'Последние и закреплённые записи',
-      size: { cols: 5, rows: 2 },
-      order: 90,
+      sizes: ['S', 'M', 'L'],
+      defaultSize: { desktop: 'M', phone: 'S' },
+      order: 100,
       load: () => import('./NotesWidget'),
     },
   ],

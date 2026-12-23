@@ -2,12 +2,13 @@ import type {} from '../../electron/shared/bridge.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { noCampus } from '../noCampus.ts';
 import { _electron, expect, test as base, type ElectronApplication, type Page } from '@playwright/test';
 
 export { expect };
 
-export const launch = (userData: string): Promise<ElectronApplication> =>
-  _electron.launch({ args: ['.'], env: { ...process.env, ORBITA_USER_DATA: userData } });
+export const launch = (userData: string, args: string[] = []): Promise<ElectronApplication> =>
+  _electron.launch({ args: [noCampus, ...args, '.'], env: { ...process.env, ORBITA_USER_DATA: userData } });
 
 /** Приложение с пустым временным профилем: данные владельца не затрагиваются. */
 export const test = base.extend<{ userData: string; app: ElectronApplication; view: Page }>({

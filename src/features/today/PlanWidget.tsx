@@ -1,16 +1,25 @@
 import { CalendarClock } from 'lucide-react';
+import type { WidgetProps } from '@/app/feature';
 import { Card, EmptyState } from '@/design';
 import styles from './placeholders.module.css';
 
-export default function PlanWidget() {
+const hours = ['09:00', '12:00', '15:00', '18:00', '21:00'];
+
+export default function PlanWidget({ size }: WidgetProps) {
   return (
     <Card icon={CalendarClock} caption="План дня">
-      <EmptyState compact title="На сегодня ничего не запланировано" text="Дела со временем встанут на свои часы." />
-      <ul className={styles.timeline} aria-hidden>
-        {['09:00', '12:00', '15:00', '18:00', '21:00'].map((time) => (
-          <li key={time}>{time}</li>
-        ))}
-      </ul>
+      <EmptyState
+        compact
+        title={size === 'S' ? 'День свободен' : 'На сегодня ничего не запланировано'}
+        text={size !== 'S' && 'Дела со временем встанут на свои часы.'}
+      />
+      {(size === 'L' || size === 'XL') && (
+        <ul className={styles.timeline} aria-hidden>
+          {hours.map((time) => (
+            <li key={time}>{time}</li>
+          ))}
+        </ul>
+      )}
     </Card>
   );
 }

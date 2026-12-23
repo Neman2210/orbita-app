@@ -1,15 +1,16 @@
 .slots {
   display: grid;
-  grid-auto-rows: 1fr;
+  grid-template-rows: repeat(3, minmax(0, 1fr));
   gap: var(--s-2);
   flex: 1;
+  min-height: 0;
 }
 
 .slots li {
   display: flex;
   align-items: center;
   gap: var(--s-3);
-  min-height: 52px;
+  min-width: 0;
   padding: 0 14px;
   border: 1px dashed var(--line-strong);
   border-radius: var(--r-md);
@@ -19,22 +20,28 @@
 
 .number {
   width: 18px;
-  font: 700 1.875rem / 1 var(--font-display);
+  font: 700 1.625rem / 1 var(--font-display);
   color: var(--accent);
+}
+
+.hint {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .timeline {
   display: grid;
-  grid-auto-rows: 1fr;
-  flex: 3;
-  margin-top: var(--s-3);
+  grid-auto-rows: minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  margin-top: var(--s-4);
 }
 
 .timeline li {
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  min-height: 34px;
   font-size: 0.6875rem;
   line-height: 1;
   color: var(--text-3);

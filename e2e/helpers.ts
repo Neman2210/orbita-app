@@ -1,4 +1,5 @@
 import { expect, test as base, type Page } from '@playwright/test';
+import type { CampusEventInput } from '../src/data/schema.ts';
 
 export const sections = [
   { path: '/today', title: 'Сегодня' },
@@ -60,6 +61,43 @@ export async function reloadOffline(page: Page): Promise<void> {
   await page.context().setOffline(true);
   await page.reload();
   await expect(page.locator('main h1')).toBeVisible();
+}
+
+/**
+ * Кладёт события кампуса прямо в базу и перезагружает страницу. Приложение уже должно быть открыто.
+ * Только выдуманные данные: `campusWeek()` из src/test/campusFixture.ts.
+ */
+export async function seedCampusEvents(page: Page, events: readonly CampusEventInput[]): Promise<void> {
+  const records = events.map((event) => ({
+    courseId: null,
+    startTime: null,
+    endTime: null,
+    room: null,
+    teachers: [],
+    online: false,
+    url: null,
+    status: null,
+    ...event,
+    updatedAt: Date.now(),
+  }));
+  await page.evaluate(
+    (rows) =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open('orbita');
+        open.onerror = () => reject(new Error(open.error?.message));
+        open.onsuccess = () => {
+          const transaction = open.result.transaction('campusEvents', 'readwrite');
+          rows.forEach((row) => transaction.objectStore('campusEvents').put(row));
+          transaction.oncomplete = () => {
+            open.result.close();
+            resolve();
+          };
+          transaction.onerror = () => reject(new Error(transaction.error?.message));
+        };
+      }),
+    records,
+  );
+  await page.reload();
 }
 
 /** Страница не прокручивается вбок. */

@@ -1,0 +1,76 @@
+.list li {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--s-3);
+  height: 56px;
+  border-top: 1px solid var(--line);
+}
+
+.when {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 0.6875rem;
+  white-space: nowrap;
+  color: var(--text-2);
+}
+
+.when strong {
+  font: 680 1.5rem / 0.9 var(--font-display);
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+}
+
+.what {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.what > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.what > :first-child {
+  font-weight: 600;
+}
+
+.what > :last-child {
+  font-size: var(--t-sm);
+  color: var(--text-2);
+}
+
+/* Одно ближайшее событие: время крупно, название в две строки. */
+.single li {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 100%;
+}
+
+.single .when {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 8px;
+  font-size: var(--t-sm);
+}
+
+.single .when strong {
+  font-size: 2.5rem;
+}
+
+.single .what > :first-child {
+  display: -webkit-box;
+  font-size: var(--t-sm);
+  line-height: 1.25;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.single .what > :last-child {
+  font-size: 0.75rem;
+}

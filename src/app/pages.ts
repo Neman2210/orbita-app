@@ -1,10 +1,10 @@
-import type { FeatureId, Lazy } from './feature';
+import type { FeatureId } from './feature';
 import { preload, withParts } from './lazy';
 import { features, settingsSections, widgets } from './registry';
 
-const parts: Partial<Record<FeatureId, Lazy[]>> = {
-  today: widgets.map((widget) => widget.load),
-  settings: settingsSections.map((section) => section.load),
+const parts: Partial<Record<FeatureId, (() => Promise<void>)[]>> = {
+  today: widgets.map((widget) => () => preload(widget.load)),
+  settings: settingsSections.map((section) => () => preload(section.load)),
 };
 
 export const pages = features.map(({ id, path, page }) => ({ id, path, load: withParts(page, parts[id] ?? []) }));

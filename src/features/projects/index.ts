@@ -9,11 +9,12 @@ export const projectsFeature: FeatureModule = {
   page: () => import('./ProjectsPage'),
   widgets: [
     {
-      id: 'projects.stats',
+      id: 'projects-stats',
       title: 'Проекты',
       description: 'Цифры YouTube и GitHub',
-      size: { cols: 7, rows: 2 },
-      order: 100,
+      sizes: ['S', 'M', 'L', 'XL'],
+      defaultSize: { desktop: 'XL', phone: 'S' },
+      order: 90,
       load: () => import('./ProjectsWidget'),
     },
   ],

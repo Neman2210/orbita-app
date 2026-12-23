@@ -1,0 +1,22 @@
+.window {
+  display: grid;
+  width: 100vw;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.window > * {
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Подложка в цвете темы: без неё текст терялся бы на светлых обоях. */
+.transparent {
+  border-radius: var(--r-card);
+  background: color-mix(in srgb, var(--bg) var(--backing), transparent);
+}
+
+:global(html[data-transparent]),
+:global(html[data-transparent] body) {
+  background: transparent;
+}

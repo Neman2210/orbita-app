@@ -67,28 +67,6 @@ test('выбор цвета сохраняется в базе, а не толь
   await expect(page.getByRole('radio', { name: 'Розовая' })).toBeChecked();
 });
 
-test('скрытый виджет не возвращается после перезагрузки, пока его не включат', async ({ page }) => {
-  await openApp(page);
-  const widget = page.locator('[data-widget="campus.deadlines"]');
-  await expect(widget).toBeVisible();
-
-  await page.getByRole('button', { name: 'Выбрать виджеты' }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByText('Кампус', { exact: true }).click();
-  await expect(widget).toHaveCount(0);
-  await page.keyboard.press('Escape');
-  await expect(dialog).toHaveCount(0);
-
-  await page.reload();
-  await expect(page.locator('[data-widget="today.date"]')).toBeVisible();
-  await expect(widget).toHaveCount(0);
-
-  await goTo(page, 'Настройки');
-  await page.getByRole('switch', { name: 'Кампус' }).press('Space');
-  await goTo(page, 'Сегодня');
-  await expect(widget).toBeVisible();
-});
-
 test('после первой загрузки всё открывается без сети', async ({ page }) => {
   await openApp(page);
   await reloadOffline(page);
@@ -111,7 +89,14 @@ test('карточки не накладываются и не обрезают 
     await page.setViewportSize({ width, height: 900 });
     await openApp(page);
     await expectNoSideScroll(page);
-    const problems = await page.locator('[data-widget]').evaluateAll((slots) => {
+    const problems = await page.locator('main [data-widget]').evaluateAll((slots) => {
+      // Список, который прокручивается или сам прячет лишние строки, ничего не обрезает по ошибке.
+      const scrollsInside = (element: Element, slot: Element) => {
+        for (let box = element.parentElement; box && box !== slot; box = box.parentElement) {
+          if (getComputedStyle(box).overflowY !== 'visible') return true;
+        }
+        return false;
+      };
       const boxes = slots.map((slot) => ({ id: slot.getAttribute('data-widget'), box: slot.getBoundingClientRect() }));
       const overlaps = boxes.flatMap((a, index) =>
         boxes
@@ -128,7 +113,7 @@ test('карточки не накладываются и не обрезают 
       const clipped = slots.flatMap((slot) => {
         const { bottom, right } = slot.getBoundingClientRect();
         return [...slot.querySelectorAll('*')]
-          .filter((element) => !element.closest('.visually-hidden') && !element.closest('dialog'))
+          .filter((element) => !element.closest('.visually-hidden') && !scrollsInside(element, slot))
           .filter((element) => {
             const box = element.getBoundingClientRect();
             return box.width > 0 && (box.bottom > bottom + 1 || box.right > right + 1);
@@ -164,12 +149,19 @@ test('доступность: разметка, имена и контраст �
   }
 });
 
-test('с клавиатуры: ссылка к содержанию, фокус остаётся в окне и возвращается', async ({ page }) => {
+test('с клавиатуры: ссылка к содержанию', async ({ page }) => {
   await openApp(page);
   await page.keyboard.press('Tab');
-  await expect(page.getByRole('link', { name: 'К содержанию' })).toBeFocused();
+  const link = page.getByRole('link', { name: 'К содержанию' });
+  await expect(link).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('main')).toBeFocused();
+});
 
-  const button = page.getByRole('button', { name: 'Выбрать виджеты' });
+test('окно держит фокус внутри и возвращает его кнопке', async ({ page }) => {
+  test.skip(!isPhone(page), 'Окно «Ещё» есть только на телефоне');
+  await openApp(page);
+  const button = page.getByRole('button', { name: 'Ещё' });
   await button.focus();
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog');

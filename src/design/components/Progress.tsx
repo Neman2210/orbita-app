@@ -24,12 +24,18 @@ export function ProgressRing({
   value,
   label,
   size = 96,
-  stroke = 8,
+  thickness = 8,
   className,
   children,
-}: ProgressProps & { size?: number; stroke?: number; children?: ReactNode }) {
-  const radius = 50 - (stroke / size) * 50;
-  const width = (stroke / size) * 100;
+}: ProgressProps & {
+  /** Пиксели или длина CSS: `min(60cqh, 30cqw)`. */
+  size?: number | string;
+  /** Толщина в процентах от диаметра. */
+  thickness?: number;
+  children?: ReactNode;
+}) {
+  const width = thickness;
+  const radius = 50 - width / 2;
   const angle = share(value) * 2 * Math.PI - Math.PI / 2;
   return (
     <div className={cx(styles.ring, className)} style={{ width: size, height: size }} {...ariaProgress(label, value)}>

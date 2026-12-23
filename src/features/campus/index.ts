@@ -9,10 +9,11 @@ export const campusFeature: FeatureModule = {
   page: () => import('./CampusPage'),
   widgets: [
     {
-      id: 'campus.deadlines',
+      id: 'campus-next',
       title: 'Кампус',
-      description: 'Дедлайны, задания и новые уведомления',
-      size: { cols: 4, rows: 2 },
+      description: 'Ближайшие занятия, экзамены и дедлайны',
+      sizes: ['S', 'M', 'L', 'XL'],
+      defaultSize: { desktop: 'M', phone: 'M' },
       order: 50,
       load: () => import('./CampusWidget'),
     },

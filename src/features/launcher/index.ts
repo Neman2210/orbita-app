@@ -9,10 +9,11 @@ export const launcherFeature: FeatureModule = {
   page: () => import('./LauncherPage'),
   widgets: [
     {
-      id: 'launcher.quick',
+      id: 'launcher-quick',
       title: 'Быстрый запуск',
       description: 'Приложения по одной кнопке',
-      size: { cols: 3, rows: 3 },
+      sizes: ['S', 'M', 'L'],
+      defaultSize: { desktop: 'S', phone: 'S' },
       order: 30,
       load: () => import('./LauncherWidget'),
     },
