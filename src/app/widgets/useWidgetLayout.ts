@@ -4,7 +4,10 @@ import type { LayoutDevice } from '../feature';
 import { widgets } from '../registry';
 import { moveBy, reconcile, visibleWidgets, type LayoutItem } from './layout';
 
-const schema = z.array(z.object({ id: z.string(), size: z.string(), hidden: z.boolean() })).nullable();
+/** `looseObject` не выбрасывает поля, которые добавила версия новее. В типе их нет намеренно. */
+const schema = z
+  .array(z.looseObject({ id: z.string(), size: z.string(), hidden: z.boolean() }))
+  .nullable() as unknown as z.ZodType<LayoutItem[] | null>;
 
 const layoutSetting = (device: LayoutDevice) =>
   defineSetting<LayoutItem[] | null>({ key: `today.layout.${device}`, schema, fallback: null, scope: 'synced' });
@@ -20,11 +23,12 @@ export function useWidgetLayout(device: LayoutDevice) {
   const layout = useMemo(() => {
     if (saved === undefined) return undefined;
     const items = reconcile(saved, widgets, device);
-    const known = new Set(widgets.map((widget) => widget.id));
     return {
       saved,
-      visible: visibleWidgets(items, widgets),
-      hidden: items.filter((item) => item.hidden && known.has(item.id)).map((item) => item.id),
+      visible: visibleWidgets(items, widgets, device),
+      hidden: widgets
+        .filter((widget) => !widget.required && items.some((item) => item.id === widget.id && item.hidden))
+        .map((widget) => widget.id),
     };
   }, [saved, device]);
 
@@ -40,7 +44,7 @@ export function useWidgetLayout(device: LayoutDevice) {
       let place = 0;
       await change((items) => {
         const next = moveBy(items, widgets, id, delta);
-        place = visibleWidgets(next, widgets).findIndex(({ widget }) => widget.id === id) + 1;
+        place = visibleWidgets(next, widgets, device).findIndex(({ widget }) => widget.id === id) + 1;
         return next;
       });
       return place;

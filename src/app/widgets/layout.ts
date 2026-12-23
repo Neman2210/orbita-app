@@ -19,30 +19,16 @@ export const isAllowedSize = (widget: WidgetDefinition, size: string | null): si
 /**
  * Сводит сохранённую раскладку с виджетами этой версии приложения.
  * - Новый виджет встаёт после своего соседа из порядка по умолчанию.
- * - Незнакомый id остаётся в данных: его может знать версия на другом устройстве. На экране его нет.
- * - Размер, которого у виджета больше нет, заменяется размером по умолчанию.
+ * - Незнакомые id, размеры и поля остаются в данных как есть: их записала версия новее на другом устройстве.
+ *   Что показать вместо них, решает `visibleWidgets`.
  */
 export function reconcile(
   saved: readonly LayoutItem[] | null,
   widgets: readonly WidgetDefinition[],
   device: LayoutDevice,
 ): LayoutItem[] {
-  const byId = new Map(widgets.map((widget) => [widget.id, widget]));
   const seen = new Set<string>();
-  const items: LayoutItem[] = [];
-  for (const item of saved ?? []) {
-    if (seen.has(item.id)) continue;
-    seen.add(item.id);
-    const widget = byId.get(item.id);
-    if (!widget) items.push(item);
-    else {
-      items.push({
-        id: item.id,
-        size: isAllowedSize(widget, item.size) ? item.size : widget.defaultSize[device],
-        hidden: item.hidden && !widget.required,
-      });
-    }
-  }
+  const items = (saved ?? []).filter(({ id }) => !seen.has(id) && seen.add(id));
   widgets.forEach((widget, index) => {
     if (seen.has(widget.id)) return;
     const previous = widgets[index - 1];
@@ -52,11 +38,17 @@ export function reconcile(
   return items;
 }
 
-export function visibleWidgets(items: readonly LayoutItem[], widgets: readonly WidgetDefinition[]): VisibleWidget[] {
+/** Виджеты на экране. Незнакомый размер показываем размером по умолчанию, обязательный виджет виден всегда. */
+export function visibleWidgets(
+  items: readonly LayoutItem[],
+  widgets: readonly WidgetDefinition[],
+  device: LayoutDevice,
+): VisibleWidget[] {
   const byId = new Map(widgets.map((widget) => [widget.id, widget]));
   return items.flatMap(({ id, size, hidden }) => {
     const widget = byId.get(id);
-    return widget && !hidden && isAllowedSize(widget, size) ? [{ widget, size }] : [];
+    if (!widget || (hidden && !widget.required)) return [];
+    return [{ widget, size: isAllowedSize(widget, size) ? size : widget.defaultSize[device] }];
   });
 }
 
@@ -77,7 +69,8 @@ export function moveBy(
   id: string,
   delta: number,
 ): LayoutItem[] {
-  const visible = visibleWidgets(items, widgets).map(({ widget }) => widget.id);
+  // Устройство влияет только на размер, а не на то, что видно.
+  const visible = visibleWidgets(items, widgets, 'desktop').map(({ widget }) => widget.id);
   const target = visible[visible.indexOf(id) + delta];
   return target && visible.includes(id) ? moveTo(items, id, target) : [...items];
 }
