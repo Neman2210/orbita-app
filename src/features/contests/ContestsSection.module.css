@@ -1,0 +1,129 @@
+.part {
+  border-top: 1px solid var(--line);
+}
+
+.part:first-child {
+  border-top: 0;
+}
+
+.part summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  min-height: 44px;
+  font-weight: 600;
+  border-radius: var(--r-sm);
+  cursor: pointer;
+}
+
+.part summary::after {
+  content: '';
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin: 0 6px 3px 0;
+  border: solid var(--text-3);
+  border-width: 0 2px 2px 0;
+  rotate: 45deg;
+}
+
+.part[open] summary::after {
+  margin-bottom: -5px;
+  rotate: 225deg;
+}
+
+.count {
+  margin-left: auto;
+  font-size: var(--t-sm);
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.hint {
+  max-width: 62ch;
+  margin-bottom: var(--s-3);
+  font-size: var(--t-sm);
+  color: var(--text-2);
+}
+
+.toggles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 0 var(--s-6);
+  padding-bottom: var(--s-3);
+}
+
+.items li {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: 44px;
+  border-top: 1px solid var(--line);
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.name small {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--text-3);
+}
+
+.on {
+  color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+
+.add {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--s-2);
+  padding: var(--s-3) 0 var(--s-4);
+}
+
+.add > :first-child {
+  flex: 1;
+}
+
+/* Под полем бывает строка с ошибкой: кнопка остаётся напротив поля. */
+.add:has(p) {
+  align-items: center;
+}
+
+.prize {
+  max-width: 220px;
+  margin-bottom: var(--s-3);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
+.chips li {
+  display: flex;
+  align-items: center;
+  padding-left: 12px;
+  border-radius: var(--r-pill);
+  font-size: var(--t-sm);
+  background: var(--hover);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+@media (max-width: 767px) {
+  .chips li {
+    min-height: 44px;
+  }
+  .chips button,
+  .items button {
+    min-width: 44px;
+    height: 44px;
+  }
+}

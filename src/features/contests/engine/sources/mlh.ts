@@ -5,6 +5,8 @@ import { isEvent, recognised, type Source } from '../source';
 import { between, inside, textOf } from '../text';
 
 const cardMark = 'itemType="https://schema.org/Event"';
+/** Есть на странице и тогда, когда событий ещё нет: в июле начинается новый сезон. */
+const listMark = 'data-testid="event-listing-results"';
 
 export const parseMlh = (page: string): ContestEvent[] =>
   page
@@ -34,6 +36,6 @@ export const mlh: Source = {
     const [year, month] = context.today.split('-').map(Number);
     // Сезон лиги начинается в июле и называется по следующему году.
     const season = (year ?? 0) + ((month ?? 0) >= 7 ? 1 : 0);
-    return parseMlh(recognised(await context.get(`https://www.mlh.com/seasons/${season}/events`), cardMark));
+    return parseMlh(recognised(await context.get(`https://www.mlh.com/seasons/${season}/events`), cardMark, listMark));
   },
 };

@@ -118,7 +118,7 @@ describe('чужие данные', () => {
 
   it('слова в угловых скобках остаются', () => {
     for (const text of ['<k-12 всероссийский конкурс 2027>', '<b 2027>', '<math olympiad>', 'if a <b and c> d']) expect(plain(text)).toBe(text);
-    for (const text of ['<b>', '</p>', '<br/>', '<a href="x">', '<script defer>', '<IMG src=x onerror=alert(1)>', '<!--']) {
+    for (const text of ['<b>', '</p>', '<br/>', '<a href="x">', '<script defer>', '<IMG src=x onerror=alert(1)>', '<!--', '<wbr>', '<dl>', '<marquee loop="1">']) {
       expect(plain(text), text).toBe(' ');
     }
   });
