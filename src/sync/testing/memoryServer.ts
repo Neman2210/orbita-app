@@ -42,8 +42,8 @@ export class MemoryServer {
       return this.account(user);
     };
     return {
-      push: async (items) => this.push(signedIn(), JSON.stringify(items)),
-      pull: async (after) => this.pull(signedIn(), after),
+      push: (items) => Promise.resolve().then(() => this.push(signedIn(), JSON.stringify(items))),
+      pull: (after) => Promise.resolve().then(() => this.pull(signedIn(), after)),
     };
   }
 

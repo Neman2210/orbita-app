@@ -66,9 +66,9 @@ export function connectSupabase(project: Project, vault: Vault): Connection {
   async function call<T>(name: string, args: Record<string, unknown>): Promise<T> {
     if (!navigator.onLine) throw new SyncError('offline');
     if (!(await session())) throw new SyncError('expired');
-    const { data, error, status } = await client.rpc(name, args);
-    if (error) throw callProblem(status, error.code, error.message);
-    return data as T;
+    const answer = await client.rpc(name, args);
+    if (answer.error) throw callProblem(answer.status, answer.error.code, answer.error.message);
+    return answer.data as T;
   }
 
   return {
@@ -84,7 +84,7 @@ export function connectSupabase(project: Project, vault: Vault): Connection {
         return page;
       },
     },
-    isPersistent: vault.isPersistent,
+    isPersistent: () => vault.isPersistent(),
     async restore() {
       // Без сети сессию не обновить, но кто вошёл, известно: `getSession` ошибку сети не считает выходом.
       const saved = await vault.read();
@@ -102,7 +102,7 @@ export function connectSupabase(project: Project, vault: Vault): Connection {
       if (error) throw authProblem(error);
       return userOf(data.session);
     },
-    keep: vault.keep,
+    keep: () => vault.keep(),
     async signOut() {
       // Без сети сервер не узнает о выходе, но на устройстве сессии уже не будет.
       await client.auth.signOut({ scope: 'local' }).catch(() => undefined);

@@ -96,8 +96,10 @@ export interface Queue {
 }
 
 export async function readQueue(store: DataStore): Promise<Queue> {
-  const held = new Set(await store.db.quarantine.toCollection().primaryKeys());
-  const rows = (await store.db.outbox.toArray()).filter(({ key }) => !held.has(key));
+  // Оба чтения начинаются сразу: после первого await живой запрос может потерять слежение за вторым.
+  const [keys, all] = await Promise.all([store.db.quarantine.toCollection().primaryKeys(), store.db.outbox.toArray()]);
+  const held = new Set(keys);
+  const rows = all.filter(({ key }) => !held.has(key));
   const rejected = rows.filter(({ lastError }) => lastError !== null);
   return {
     waiting: rows.length - rejected.length,
