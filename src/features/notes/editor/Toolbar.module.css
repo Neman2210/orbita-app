@@ -1,0 +1,26 @@
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  flex: none;
+  gap: 2px;
+  margin-inline: -4px;
+  padding: 3px;
+  border-radius: var(--r-md);
+  background: var(--field);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+/* Одна строка под пальцем: стоит у верхнего края, пока листают длинную запись. */
+@media (max-width: 767px) {
+  .bar {
+    position: sticky;
+    top: calc(var(--safe-top) + var(--s-2));
+    z-index: 1;
+    flex-wrap: nowrap;
+    /* Последняя видимая кнопка срезана наполовину: понятно, что строка листается. */
+    gap: var(--s-2);
+    background: var(--solid);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+}
