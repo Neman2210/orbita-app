@@ -121,7 +121,7 @@
 .segments {
   display: inline-flex;
   max-width: 100%;
-  padding: 3px;
+  padding: 0 3px;
   border-radius: var(--r-pill);
   background: var(--field);
   box-shadow: inset 0 0 0 1px var(--line);
@@ -129,9 +129,11 @@
   scrollbar-width: none;
 }
 
+/* Отступ внутри пункта: нажатие у края полосы тоже попадает в него. */
 .segment {
   position: relative;
   flex: 1;
+  padding: 3px 0;
   cursor: pointer;
 }
 

@@ -1,0 +1,284 @@
+.shell {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-height: 0;
+}
+
+.card {
+  isolation: isolate;
+}
+
+/* Цвет записи: тон сверху карточки, под текстом он сходит на нет. */
+.colored::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: linear-gradient(color-mix(in oklab, var(--note) 15%, transparent), transparent 280px);
+  box-shadow: inset 0 3px 0 -1px var(--note);
+  pointer-events: none;
+}
+
+.body {
+  gap: var(--s-3);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: var(--control);
+}
+
+.info {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--t-sm);
+  color: var(--text-2);
+}
+
+.failed {
+  color: var(--danger);
+}
+
+.actions {
+  display: flex;
+  flex: none;
+}
+
+.notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+  padding: 10px 14px;
+  border-radius: var(--r-md);
+  font-size: var(--t-sm);
+  background: var(--accent-soft);
+}
+
+.notice p {
+  flex: 1 1 200px;
+}
+
+.title {
+  flex: none;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  font: 680 var(--t-xl) / 1.2 var(--font);
+  letter-spacing: -0.01em;
+  background: none;
+  resize: none;
+  overflow-wrap: anywhere;
+  /* Длинное название занимает столько строк, сколько нужно. */
+  field-sizing: content;
+}
+
+.title::placeholder {
+  color: var(--text-3);
+  opacity: 1;
+}
+
+.title:focus-visible {
+  outline: none;
+}
+
+.plain {
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.text {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  margin-inline: -6px;
+  overflow-y: auto;
+}
+
+/* Текст записи. Классы внутри задаёт Tiptap. */
+.text :global(.tiptap) {
+  flex: 1;
+  min-width: 0;
+  max-width: 76ch;
+  padding: 2px 6px var(--s-5);
+  font-size: 1rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  outline: none;
+}
+
+.text :global(.tiptap) > * + * {
+  margin-top: 0.55em;
+}
+
+.text h2,
+.text h3 {
+  line-height: 1.25;
+}
+
+.text h2 {
+  font-size: 1.375rem;
+  font-weight: 680;
+}
+
+.text h3 {
+  font-size: 1.125rem;
+  font-weight: 650;
+}
+
+.text :global(.tiptap) > * + h2 {
+  margin-top: 1em;
+}
+
+.text strong {
+  font-weight: 700;
+}
+
+.text a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.text ul:not([data-type]),
+.text ol {
+  padding-left: 1.5em;
+}
+
+.text ul:not([data-type]) {
+  list-style: disc;
+}
+
+.text ol {
+  list-style: decimal;
+}
+
+.text li::marker {
+  color: var(--accent);
+}
+
+.text [data-mark='textColor'] {
+  color: var(--mark);
+}
+
+.text mark {
+  padding: 1px 0;
+  border-radius: 3px;
+  color: inherit;
+  background: color-mix(in oklab, var(--mark) 28%, transparent);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+/* Цветной текст на цветном выделении: выделение слабее, чтобы буквы читались. */
+.text [data-mark='textColor'] mark,
+.text mark:has([data-mark='textColor']) {
+  background: color-mix(in oklab, var(--mark) 14%, transparent);
+}
+
+.text ul[data-type='taskList'] li {
+  display: flex;
+  align-items: flex-start;
+}
+
+.text ul[data-type='taskList'] li > label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 1.55em;
+  margin-left: -5px;
+  cursor: pointer;
+}
+
+.text ul[data-type='taskList'] li > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.text ul[data-type='taskList'] li + li {
+  margin-top: 0.3em;
+}
+
+.text input[type='checkbox'] {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  width: 21px;
+  height: 21px;
+  margin: 0;
+  border-radius: 50%;
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1.75px color-mix(in oklab, currentColor 62%, transparent);
+  cursor: pointer;
+}
+
+.text input[type='checkbox']:checked {
+  background: currentColor;
+  box-shadow: 0 0 14px -2px currentColor;
+}
+
+/* Галочка из двух сторон квадрата. */
+.text input[type='checkbox']:checked::after {
+  content: '';
+  width: 6px;
+  height: 11px;
+  border: solid var(--bg);
+  border-width: 0 2.5px 2.5px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+
+.text li[data-checked='true'] > div > p {
+  color: var(--text-3);
+  text-decoration: line-through;
+  text-decoration-color: var(--text-3);
+}
+
+.text :global(.is-editor-empty:first-child)::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  color: var(--text-3);
+  pointer-events: none;
+}
+
+@media (max-width: 767px) {
+  .head {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    row-gap: 0;
+  }
+  .info {
+    flex-basis: 100%;
+    order: 1;
+  }
+  .card {
+    min-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - var(--nav-height) - 32px);
+  }
+  .text {
+    overflow: visible;
+  }
+  /* Строка чек-листа высотой с палец: соседние зоны касания не перекрываются. */
+  .text ul[data-type='taskList'] li > label {
+    width: 44px;
+    height: 44px;
+    margin-left: -11px;
+  }
+  .text ul[data-type='taskList'] li > div {
+    padding-block: 9px;
+  }
+  .text ul[data-type='taskList'] li + li {
+    margin-top: 0;
+  }
+  .text ul[data-type='taskList'] ul[data-type='taskList'] {
+    margin-bottom: -9px;
+  }
+}

@@ -1,0 +1,52 @@
+.text {
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.options {
+  display: flex;
+  flex-direction: column;
+}
+
+.option {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding-block: var(--s-1);
+  padding-inline-end: var(--s-3);
+  border-radius: var(--r-md);
+  cursor: pointer;
+}
+
+.option:hover {
+  background: var(--hover);
+}
+
+.option:has(input:checked) {
+  background: var(--accent-soft);
+}
+
+.option:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.dot {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.75px var(--text-3);
+}
+
+.option input:checked + .dot {
+  box-shadow: inset 0 0 0 5px var(--accent);
+}
+
+.name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

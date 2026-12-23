@@ -1,0 +1,79 @@
+import { campusCache, defineSetting, useLive, z } from '@/data';
+import type { CampusPart, CampusParts } from './engine';
+
+/** Увеличь, если форма разобранных данных меняется: старый кеш перестанет читаться, а не сломает экран. */
+const cacheVersion = 1;
+const partKey = (part: CampusPart) => `${part}@${cacheVersion}`;
+const statusKey = 'status';
+
+/** Почему последнее чтение не удалось целиком. */
+const problems = ['expired', 'queue', 'offline', 'timeout', 'overloaded', 'server-error', 'unavailable'] as const;
+export type CampusProblem = (typeof problems)[number];
+
+const partStateSchema = z.object({
+  /**
+   * `format-changed`: сайт изменился. `incomplete`: дошло не всё. `failed`: сайт ответил ошибкой.
+   * `not-shared`: данные есть, но в «Сегодня» и «Неделю» не попали.
+   */
+  result: z.enum(['ok', 'incomplete', 'format-changed', 'failed', 'not-shared']),
+  /** Последний ответ хуже прежнего, поэтому на экране прежние данные. */
+  kept: z.boolean(),
+  skipped: z.number(),
+  /** Коды движка: `page.missing`, `assignments[].deadline`. Только имена полей, без значений. */
+  problems: z.array(z.string()).default([]),
+  /** Сохранённые данные сами неполные: их заменит любой следующий ответ. */
+  isStoredPartial: z.boolean(),
+});
+export type PartState = z.output<typeof partStateSchema>;
+
+const statusSchema = z.object({
+  problem: z.enum(problems).nullable(),
+  /** Когда приложение в последний раз спрашивало кампус. */
+  checkedAt: z.number().nullable(),
+  /** Когда последний раз пришли данные. */
+  loadedAt: z.number().nullable(),
+  parts: z.record(z.string(), partStateSchema),
+});
+type StoredStatus = z.output<typeof statusSchema>;
+
+/** Есть запись: владелец входил на этом устройстве и не выходил. */
+export type CampusStatus = Omit<StoredStatus, 'parts'> & { parts: Partial<Record<CampusPart, PartState>> };
+
+export const newStatus: CampusStatus = { problem: null, checkedAt: null, loadedAt: null, parts: {} };
+
+/** Отметки запросов живут отдельно от кеша: выход и перезапуск не обходят ограничение частоты. */
+export const requestLog = defineSetting({
+  key: 'campus.requests',
+  schema: z.record(z.string(), z.number()),
+  fallback: {},
+  scope: 'device',
+});
+
+export async function readStatus(): Promise<CampusStatus | null> {
+  const row = await campusCache.get(statusKey);
+  if (!row) return null;
+  const parsed = statusSchema.safeParse(row.data);
+  // Непонятная запись всё равно значит, что вход был.
+  return parsed.success ? parsed.data : newStatus;
+}
+
+export const writeStatus = (status: CampusStatus): Promise<void> => campusCache.put(statusKey, status);
+
+export interface Stored<P extends CampusPart> {
+  data: CampusParts[P];
+  fetchedAt: number;
+}
+
+export async function readPart<P extends CampusPart>(part: P): Promise<Stored<P> | null> {
+  const row = await campusCache.get(partKey(part));
+  return row ? { data: row.data as CampusParts[P], fetchedAt: row.fetchedAt } : null;
+}
+
+export const writePart = <P extends CampusPart>(part: P, data: CampusParts[P], at: number): Promise<void> =>
+  campusCache.put(partKey(part), data, at);
+
+/** `undefined`, пока читается, `null`: владелец не входил. */
+export const useCampusStatus = (): CampusStatus | null | undefined => useLive(readStatus, []);
+
+/** `undefined`, пока читается, `null`: этих данных ещё нет. */
+export const usePart = <P extends CampusPart>(part: P): Stored<P> | null | undefined => useLive(() => readPart(part), [part]);
