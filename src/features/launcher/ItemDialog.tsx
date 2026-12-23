@@ -1,11 +1,12 @@
-import { AppWindow, RotateCcw } from 'lucide-react';
+import { FolderOpen, List, RotateCcw } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { newId } from '@/data';
 import { Button, Dialog, Input, SegmentedControl, showToast } from '@/design';
-import { getPlatform } from '@/platform';
+import { getPlatform, type BoundProgram } from '@/platform';
 import { iconOf } from './icons';
 import { LookFields } from './LookFields';
 import { addItem, defaultIcon, parseSite, restoreItem, safeLink, saveItem, type Item } from './model';
+import { ProgramPicker } from './ProgramPicker';
 import styles from './launcher.module.css';
 
 interface Props {
@@ -33,6 +34,7 @@ export function ItemDialog({ item, removed, program, onClose, onProgramsChanged 
   const [chosen, setChosen] = useState(program);
   const [errors, setErrors] = useState<{ title?: string; address?: string; phoneLink?: string; program?: string }>({});
   const [busy, setBusy] = useState(false);
+  const [picking, setPicking] = useState(false);
   /** Программу для ещё не созданного ярлыка main уже запомнил: при отмене её нужно забыть. */
   const orphan = useRef(false);
 
@@ -43,18 +45,20 @@ export function ItemDialog({ item, removed, program, onClose, onProgramsChanged 
     [id],
   );
 
+  const accept = async ({ name }: BoundProgram) => {
+    orphan.current = item === null;
+    setChosen(name);
+    setErrors({});
+    if (!title) setTitle(name.replace(/\.exe$/i, ''));
+    await onProgramsChanged();
+  };
+
   const choose = async () => {
     if (!desktop) return;
     setBusy(true);
     try {
       const picked = await desktop.pickProgram(id);
-      if (picked) {
-        orphan.current = item === null;
-        setChosen(picked.name);
-        setErrors({});
-        if (!title) setTitle(picked.name.replace(/\.exe$/i, ''));
-        await onProgramsChanged();
-      }
+      if (picked) await accept(picked);
     } catch {
       setErrors({ program: notProgram });
     } finally {
@@ -106,103 +110,118 @@ export function ItemDialog({ item, removed, program, onClose, onProgramsChanged 
   const look = icon ?? defaultIcon({ kind, builtinId: item?.builtinId ?? null });
 
   return (
-    <Dialog
-      open
-      onClose={onClose}
-      title={item ? 'Ярлык' : 'Новый ярлык'}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            Отмена
-          </Button>
-          <Button type="submit" form={formId} variant="primary" disabled={busy}>
-            {item ? 'Сохранить' : 'Добавить'}
-          </Button>
-        </>
-      }
-    >
-      <form id={formId} className={styles.form} noValidate onSubmit={(event) => void submit(event)}>
-        {!item && removed.length > 0 && (
-          <fieldset className={styles.group}>
-            <legend>Вернуть удалённый</legend>
-            <div className={styles.row}>
-              {removed.map((old) => (
-                <Button
-                  key={old.id}
-                  icon={iconOf(old.icon, defaultIcon(old))}
-                  onClick={() => void restoreItem(old.id).then(onClose)}
-                >
-                  {old.title}
+    <>
+      <Dialog
+        open
+        onClose={onClose}
+        title={item ? 'Ярлык' : 'Новый ярлык'}
+        footer={
+          <>
+            <Button variant="ghost" onClick={onClose}>
+              Отмена
+            </Button>
+            <Button type="submit" form={formId} variant="primary" disabled={busy}>
+              {item ? 'Сохранить' : 'Добавить'}
+            </Button>
+          </>
+        }
+      >
+        <form id={formId} className={styles.form} noValidate onSubmit={(event) => void submit(event)}>
+          {!item && removed.length > 0 && (
+            <fieldset className={styles.group}>
+              <legend>Вернуть удалённый</legend>
+              <div className={styles.row}>
+                {removed.map((old) => (
+                  <Button
+                    key={old.id}
+                    icon={iconOf(old.icon, defaultIcon(old))}
+                    onClick={() => void restoreItem(old.id).then(onClose)}
+                  >
+                    {old.title}
+                  </Button>
+                ))}
+              </div>
+            </fieldset>
+          )}
+          {!item && desktop && (
+            <SegmentedControl
+              label="Что открывать"
+              options={[
+                { value: 'url', label: 'Сайт' },
+                { value: 'program', label: 'Программа' },
+              ]}
+              value={kind === 'program' ? 'program' : 'url'}
+              onChange={(next) => {
+                setKind(next);
+                setErrors({});
+              }}
+            />
+          )}
+          {kind === 'url' && (
+            <Input
+              label="Адрес"
+              type="url"
+              inputMode="url"
+              placeholder="youtube.com"
+              value={address}
+              error={errors.address}
+              onChange={(event) => setAddress(event.target.value)}
+            />
+          )}
+          {kind !== 'url' && desktop && (
+            <div className={styles.group} role="group" aria-label="Программа на этом ПК">
+              <p className={styles.label}>Программа на этом ПК</p>
+              <div className={styles.row}>
+                <span className={styles.program}>{chosen ?? 'Не выбрана'}</span>
+                <Button icon={List} disabled={busy} onClick={() => setPicking(true)}>
+                  Из меню «Пуск»
                 </Button>
-              ))}
-            </div>
-          </fieldset>
-        )}
-        {!item && desktop && (
-          <SegmentedControl
-            label="Что открывать"
-            options={[
-              { value: 'url', label: 'Сайт' },
-              { value: 'program', label: 'Программа' },
-            ]}
-            value={kind === 'program' ? 'program' : 'url'}
-            onChange={(next) => {
-              setKind(next);
-              setErrors({});
-            }}
-          />
-        )}
-        {kind === 'url' && (
-          <Input
-            label="Адрес"
-            type="url"
-            inputMode="url"
-            placeholder="youtube.com"
-            value={address}
-            error={errors.address}
-            onChange={(event) => setAddress(event.target.value)}
-          />
-        )}
-        {kind !== 'url' && desktop && (
-          <div className={styles.group} role="group" aria-label="Программа на этом ПК">
-            <p className={styles.label}>Программа на этом ПК</p>
-            <div className={styles.row}>
-              <span className={styles.program}>{chosen ?? 'Не выбрана'}</span>
-              <Button icon={AppWindow} disabled={busy} onClick={() => void choose()}>
-                {chosen ? 'Выбрать другую' : 'Выбрать программу'}
-              </Button>
-              {item?.kind === 'builtin' && (
-                <Button variant="ghost" icon={RotateCcw} disabled={busy} onClick={() => void searchAgain()}>
-                  Найти снова
+                <Button icon={FolderOpen} disabled={busy} onClick={() => void choose()}>
+                  Выбрать файл
                 </Button>
+                {item?.kind === 'builtin' && (
+                  <Button variant="ghost" icon={RotateCcw} disabled={busy} onClick={() => void searchAgain()}>
+                    Найти снова
+                  </Button>
+                )}
+              </div>
+              {errors.program && (
+                <p className={styles.error} role="alert">
+                  {errors.program}
+                </p>
               )}
             </div>
-            {errors.program && (
-              <p className={styles.error} role="alert">
-                {errors.program}
-              </p>
-            )}
-          </div>
-        )}
-        <Input
-          label="Название"
-          value={title}
-          maxLength={60}
-          placeholder={kind === 'url' ? 'Можно не писать, возьмём адрес' : undefined}
-          error={errors.title}
-          onChange={(event) => setTitle(event.target.value)}
-        />
-        {kind === 'program' && (
+          )}
           <Input
-            label="Ссылка для iPhone, если есть"
-            value={phoneLink}
-            placeholder="https://"
-            error={errors.phoneLink}
-            onChange={(event) => setPhoneLink(event.target.value)}
+            label="Название"
+            value={title}
+            maxLength={60}
+            placeholder={kind === 'url' ? 'Можно не писать, возьмём адрес' : undefined}
+            error={errors.title}
+            onChange={(event) => setTitle(event.target.value)}
           />
-        )}
-        <LookFields icon={look} color={color} onIcon={setIcon} onColor={setColor} />
-      </form>
-    </Dialog>
+          {kind === 'program' && (
+            <Input
+              label="Ссылка для iPhone, если есть"
+              value={phoneLink}
+              placeholder="https://"
+              error={errors.phoneLink}
+              onChange={(event) => setPhoneLink(event.target.value)}
+            />
+          )}
+          <LookFields icon={look} color={color} onIcon={setIcon} onColor={setColor} />
+        </form>
+      </Dialog>
+      {picking && (
+        <ProgramPicker
+          itemId={id}
+          onClose={() => setPicking(false)}
+          onPicked={(picked) => {
+            setPicking(false);
+            void accept(picked);
+          }}
+        />
+      )}
+    </>
   );
 }

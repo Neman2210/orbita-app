@@ -60,8 +60,8 @@ const openLauncher = async (view: Page) => {
 test('готовые ярлыки: поиск в меню «Пуск», запуск, ненайденное видно', async ({ userData, probe }) => {
   const list = join(userData, 'start-apps.json');
   writeFileSync(list, JSON.stringify([
-    { Name: 'Claude', AppID: 'Test_1!Claude' },
-    { Name: 'Telegram', AppID: 'Test.Telegram' },
+    { Name: 'Claude', AppID: 'Test_1!Claude', Package: 'Test_1' },
+    { Name: 'Telegram', AppID: 'Test.Telegram', Target: 'C:\\t\\Telegram.exe' },
     { Name: 'Удалить Telegram', AppID: 'C:\\t\\unins000.exe' },
   ]));
   const { app, view } = await open(userData, { ORBITA_START_APPS: list, ORBITA_APP_OPENER: probe });
@@ -77,7 +77,7 @@ test('готовые ярлыки: поиск в меню «Пуск», запу
 
   // Ненайденная программа ведёт сразу к выбору.
   await view.getByRole('button', { name: 'ChatGPT Не найдено' }).click();
-  await expect(view.getByRole('dialog').getByRole('button', { name: 'Выбрать программу' })).toBeVisible();
+  await expect(view.getByRole('dialog').getByRole('button', { name: 'Из меню «Пуск»' })).toBeVisible();
   await app.close();
 });
 
@@ -142,7 +142,7 @@ test('свой ярлык и набор с частичным отказом, в
   await answerDialog(first.app, program);
   await first.view.getByRole('button', { name: 'Добавить ярлык' }).click();
   await first.view.getByText('Программа', { exact: true }).first().click();
-  await first.view.getByRole('button', { name: 'Выбрать программу' }).click();
+  await first.view.getByRole('button', { name: 'Выбрать файл' }).click();
   await expect(first.view.getByLabel('Название')).toHaveValue('проба');
   await first.view.getByRole('button', { name: 'Добавить', exact: true }).click();
   await expect(first.view.getByRole('dialog')).toHaveCount(0);
@@ -168,6 +168,98 @@ test('свой ярлык и набор с частичным отказом, в
   await second.view.getByRole('button', { name: 'проба' }).click();
   await expect.poll(() => runs(program)).toHaveLength(3);
   await second.app.close();
+});
+
+test('программа из меню «Пуск»: поиск, запуск, наружу только имя, чужой id отклоняется', async ({ userData, probe }) => {
+  const list = join(userData, 'start-apps.json');
+  const discord = { Name: 'Discord', AppID: 'com.squirrel.Discord.Discord', Target: 'C:\\u\\Update.exe', Arguments: '--processStart Discord.exe' };
+  const store = { Name: 'Калькулятор', AppID: 'Test.Calc_1!App', Package: 'Test.Calc_1' };
+  writeFileSync(list, JSON.stringify([
+    store,
+    discord,
+    { Name: 'Сценарий', AppID: 'Test.Script', Target: 'C:\\u\\run.bat' },
+    { Name: 'Консоль с командой', AppID: 'Test.Cmd', Target: 'C:\\Windows\\System32\\cmd.exe', Arguments: '/c del x' },
+    { Name: 'Сайт', AppID: 'https://evil.test/' },
+  ]));
+  const { app, view } = await open(userData, { ORBITA_START_APPS: list, ORBITA_APP_OPENER: probe });
+  await openLauncher(view);
+  for (const [query, name] of [['disc', 'Discord'], ['кальк', 'Калькулятор']] as const) {
+    await view.getByRole('button', { name: 'Добавить ярлык' }).click();
+    await view.getByText('Программа', { exact: true }).first().click();
+    await view.getByRole('button', { name: 'Из меню «Пуск»' }).click();
+    const picker = view.getByRole('dialog', { name: 'Программы на этом ПК' });
+    await expect(picker.getByRole('listitem')).toHaveText(['Калькулятор', 'Discord']);
+    if (query === 'disc') await view.screenshot({ path: 'test-results/electron-picker.png' });
+    await picker.getByRole('searchbox').fill(query);
+    await expect(picker.getByRole('listitem')).toHaveCount(1);
+    await picker.getByRole('button', { name }).click();
+    await expect(view.getByRole('textbox', { name: 'Название' })).toHaveValue(name);
+    await view.getByRole('button', { name: 'Добавить', exact: true }).click();
+    await expect(view.getByRole('dialog')).toHaveCount(0);
+  }
+  await view.getByRole('button', { name: 'Discord', exact: true }).click();
+  await expect.poll(() => runs(probe).at(-1)).toMatch(/\|shell:AppsFolder\\com\.squirrel\.Discord\.Discord$/);
+  await view.getByRole('button', { name: 'Калькулятор', exact: true }).click();
+  await expect.poll(() => runs(probe).at(-1)).toMatch(/\|shell:AppsFolder\\Test\.Calc_1!App$/);
+
+  const answers = await view.evaluate(async () => {
+    const desktop = window.orbita?.desktop;
+    if (!desktop) throw new Error('Нет моста');
+    const item = crypto.randomUUID();
+    const attempt = (id: string) => desktop.bindInstalled(item, id).then(() => 'принято', () => 'отклонено');
+    const old = await desktop.listInstalled();
+    const next = await desktop.listInstalled();
+    return {
+      keys: [...new Set(next.flatMap(Object.keys))].sort(),
+      text: JSON.stringify(next),
+      tries: [
+        await attempt(crypto.randomUUID()),
+        await attempt('com.squirrel.Discord.Discord'),
+        await attempt(old[0]?.id ?? ''),
+        await attempt(next[0]?.id ?? ''),
+      ],
+    };
+  });
+  expect(answers.keys).toEqual(['id', 'name']);
+  expect(answers.text).not.toMatch(/squirrel|Test\.Calc|Update/);
+  expect(answers.tries).toEqual(['отклонено', 'отклонено', 'отклонено', 'принято']);
+
+  // Программу удалили, пока приложение было закрыто: Проводник не вызывается, предлагаем выбрать заново.
+  await app.close();
+  writeFileSync(list, JSON.stringify([store]));
+  const count = runs(probe).length;
+  const again = await open(userData, { ORBITA_START_APPS: list, ORBITA_APP_OPENER: probe });
+  await openLauncher(again.view);
+  await again.view.getByRole('button', { name: 'Discord', exact: true }).click();
+  await expect(again.view.getByText('Discord больше нет в меню «Пуск»')).toBeVisible();
+  expect(runs(probe)).toHaveLength(count);
+  await again.app.close();
+});
+
+test('«Оставаться в трее» меняется в настройках, действует сразу и сохраняется', async ({ userData }) => {
+  const first = await open(userData);
+  expect(await first.view.evaluate(() => window.orbita?.desktop.getCloseToTray())).toBeNull();
+  await first.view.getByRole('link', { name: 'Настройки' }).click();
+  const toggle = first.view.getByRole('switch', { name: 'Оставаться в трее' });
+  await expect(toggle).toBeEnabled();
+  await expect(toggle).not.toBeChecked();
+  await first.view.getByText('Оставаться в трее', { exact: true }).click();
+  await expect(toggle).toBeChecked();
+  await expect.poll(() => first.view.evaluate(() => window.orbita?.desktop.getCloseToTray())).toBe(true);
+  await first.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.close());
+  await first.view.waitForTimeout(500);
+  expect(await first.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1);
+  await first.view.screenshot({ path: 'test-results/electron-settings.png' });
+  await first.app.close();
+
+  const second = await open(userData);
+  await second.view.getByRole('link', { name: 'Настройки' }).click();
+  await expect(second.view.getByRole('switch', { name: 'Оставаться в трее' })).toBeChecked();
+  await second.view.getByText('Оставаться в трее', { exact: true }).click();
+  await expect.poll(() => second.view.evaluate(() => window.orbita?.desktop.getCloseToTray())).toBe(false);
+  const child = second.app.process();
+  await second.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.close()).catch(() => undefined);
+  await expect.poll(() => child.exitCode).toBe(0);
 });
 
 test('крестик прячет в трей, второй экземпляр возвращает, выход настоящий и сохраняет набранное', async ({ userData }) => {

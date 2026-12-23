@@ -1,34 +1,43 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { showToast, Toggle } from '@/design';
 import { getPlatform } from '@/platform';
 import styles from './launcher.module.css';
 
-/** Настройки приложения Windows. Поведение крестика хранит main, меняется оно в меню трея. */
+interface State {
+  autostart: boolean;
+  /** `null`: ещё не выбрано, приложение спросит при первом закрытии. */
+  closeToTray: boolean | null;
+}
+
+/** Настройки приложения Windows. Хранит их main, те же переключатели есть в меню трея. */
 export default function DesktopSection() {
   const { desktop } = getPlatform();
-  const [autostart, setAutostart] = useState<boolean>();
+  const [state, setState] = useState<State>();
 
-  useEffect(() => {
-    let ignore = false;
-    void desktop
-      ?.getAutostart()
-      .catch(() => false)
-      .then((value) => {
-        if (!ignore) setAutostart(value);
-      });
-    return () => {
-      ignore = true;
-    };
+  const reload = useCallback(async () => {
+    if (!desktop) return;
+    const [autostart, closeToTray] = await Promise.all([
+      desktop.getAutostart().catch(() => false),
+      desktop.getCloseToTray().catch(() => null),
+    ]);
+    setState({ autostart, closeToTray });
   }, [desktop]);
 
-  const change = async (enabled: boolean) => {
-    if (!desktop) return;
+  useEffect(() => {
+    const refresh = () => void reload();
+    refresh();
+    // В трее могли переключить то же самое.
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, [reload]);
+
+  const change = async (save: Promise<void> | undefined, problem: string) => {
     try {
-      await desktop.setAutostart(enabled);
-      setAutostart(await desktop.getAutostart());
+      await save;
     } catch {
-      showToast({ text: 'Автозапуск включается только в установленном приложении.', tone: 'danger' });
+      showToast({ text: problem, tone: 'danger' });
     }
+    await reload();
   };
 
   return (
@@ -36,14 +45,25 @@ export default function DesktopSection() {
       <Toggle
         label="Запускать вместе с Windows"
         hint="«Орбита» откроется в трее, без окна"
-        checked={autostart ?? false}
-        disabled={autostart === undefined}
-        onChange={(enabled) => void change(enabled)}
+        checked={state?.autostart ?? false}
+        disabled={!state}
+        onChange={(enabled) =>
+          void change(desktop?.setAutostart(enabled), 'Автозапуск включается только в установленном приложении.')
+        }
       />
-      <p className={styles.hint}>
-        Когда закрываешь окно, «Орбита» может остаться в трее или выйти. При первом закрытии она спросит, а потом выбор
-        меняется в меню значка рядом с часами, там же есть «Выйти».
-      </p>
+      <Toggle
+        label="Оставаться в трее"
+        hint={
+          state?.closeToTray === null
+            ? 'Когда закрываешь окно. Пока не выбрано: приложение спросит при первом закрытии'
+            : 'Когда закрываешь окно. Выйти совсем можно в меню значка рядом с часами'
+        }
+        checked={state?.closeToTray ?? false}
+        disabled={!state}
+        onChange={(enabled) =>
+          void change(desktop?.setCloseToTray(enabled), 'Выбор действует, но сохранить его не получилось.')
+        }
+      />
     </div>
   );
 }

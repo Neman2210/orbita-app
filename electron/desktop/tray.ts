@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { app, Menu, nativeImage, Tray, type MenuItemConstructorOptions } from 'electron';
 import { getAutostart, setAutostart } from './autostart.ts';
-import { initClosing, setCloseToTray, staysInTray } from './closing.ts';
+import { chooseCloseToTray, initClosing, staysInTray } from './closing.ts';
 import { hidden } from './env.ts';
 
 let tray: Tray | undefined;
@@ -14,7 +14,7 @@ export function trayMenu(showWindow: () => void, refresh: () => void): MenuItemC
       label: 'Оставаться в трее при закрытии окна',
       type: 'checkbox',
       checked: staysInTray(),
-      click: ({ checked }) => void setCloseToTray(checked),
+      click: ({ checked }) => void chooseCloseToTray(checked),
     },
     {
       label: 'Запускать вместе с Windows',

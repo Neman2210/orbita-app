@@ -17,15 +17,19 @@ let changed: () => void = () => undefined;
 let quitting = false;
 let asking = false;
 
+/** `null`: ещё не выбрано. */
+export const getCloseToTray = (): boolean | null => closeToTray;
 export const staysInTray = (): boolean => closeToTray === true;
 
 export async function setCloseToTray(value: boolean): Promise<void> {
   closeToTray = value;
   changed();
-  await store()
-    .update(() => ({ closeToTray: value }))
-    .catch(() => console.error('Не удалось сохранить поведение при закрытии окна'));
+  await store().update(() => ({ closeToTray: value }));
 }
+
+/** До перезапуска выбор действует, даже если записать его не удалось. */
+export const chooseCloseToTray = (value: boolean): Promise<void> =>
+  setCloseToTray(value).catch(() => console.error('Не удалось сохранить поведение при закрытии окна'));
 
 export async function initClosing(onChange: () => void): Promise<void> {
   changed = onChange;
@@ -45,7 +49,7 @@ async function ask(window: BrowserWindow): Promise<void> {
       message: 'Что делать, когда закрываешь окно?',
       detail:
         '«Орбита» может остаться в трее, рядом с часами, и открываться оттуда сразу. ' +
-        'Выбор запомнится. Изменить его можно в меню значка в трее.',
+        'Выбор запомнится. Изменить его можно в настройках или в меню значка в трее.',
       buttons: ['Оставлять в трее', 'Выходить из приложения', 'Отмена'],
       defaultId: 0,
       cancelId: 2,
@@ -53,7 +57,7 @@ async function ask(window: BrowserWindow): Promise<void> {
     })
     .finally(() => (asking = false));
   if (response === 2) return;
-  await setCloseToTray(response === 0);
+  await chooseCloseToTray(response === 0);
   if (response === 0) window.hide();
   else app.quit();
 }

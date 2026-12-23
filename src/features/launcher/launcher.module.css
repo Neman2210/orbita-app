@@ -237,6 +237,31 @@
   font-weight: 600;
 }
 
+.programs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  margin-top: var(--s-3);
+}
+
+.programs button {
+  width: 100%;
+  min-height: 44px;
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-md);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.programs button:hover:enabled {
+  background: var(--accent-soft);
+}
+
+/* Высота окна не прыгает, пока список сужается. */
+.picker {
+  height: 420px;
+}
+
 .check {
   min-height: var(--control);
 }

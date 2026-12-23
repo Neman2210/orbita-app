@@ -1,19 +1,21 @@
+import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { app, dialog, shell, type BrowserWindow, type OpenDialogOptions } from 'electron';
 import { z } from 'zod';
 import type { ActionResult, BoundProgram, FailReason, Failure } from '../../src/platform/types.ts';
 import { builtinIds } from '../../src/features/launcher/builtin.ts';
 import { getAutostart, setAutostart } from '../desktop/autostart.ts';
+import { getCloseToTray, setCloseToTray } from '../desktop/closing.ts';
 import { hidden } from '../desktop/env.ts';
 import { createJsonFile } from '../desktop/jsonFile.ts';
 import { isExistingProgram, isProgramPath, programName, start, type Program } from '../desktop/programs.ts';
-import { appIdSchema, builtinItemId, isBuiltinItem, listStartApps, matchBuiltins } from '../desktop/startApps.ts';
+import { appIdSchema, builtinItemId, isBuiltinItem, listStartApps, matchBuiltins, type StartApp } from '../desktop/startApps.ts';
 import { handle } from './guard.ts';
 
 const itemId = z.uuid();
 
 const programSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('app'), appId: appIdSchema, name: z.string().min(1) }),
+  z.object({ kind: z.literal('app'), appId: appIdSchema, name: z.string().min(1), chosen: z.boolean().optional() }),
   z.object({ kind: z.literal('file'), path: z.string().refine(isProgramPath) }),
 ]);
 /** Пути живут только здесь, в профиле этого ПК: ни страница, ни синхронизация их не видят. */
@@ -33,9 +35,17 @@ const webUrl = z
 export function registerLauncher(getWindow: () => BrowserWindow | null): void {
   const file = createJsonFile(join(app.getPath('userData'), 'launcher.json'), storeSchema, { programs: {} });
 
+  /** Что есть в меню «Пуск» сейчас. `undefined`: прочитать ещё не удалось. */
+  let present: ReadonlySet<string> | undefined;
+  async function readStartMenu(): Promise<StartApp[]> {
+    const apps = await listStartApps();
+    if (apps.length > 0) present = new Set(apps.map(({ appId }) => appId));
+    return apps;
+  }
+
   /** Ищет готовые ярлыки в меню «Пуск». Выбранное вручную не трогает. Ошибка поиска оставляет прежнее. */
   async function search(): Promise<void> {
-    const apps = await listStartApps();
+    const apps = await readStartMenu();
     // Пустого меню «Пуск» не бывает: это сбой чтения, найденное раньше ещё пригодится.
     if (apps.length === 0) return;
     const found = matchBuiltins(apps);
@@ -43,7 +53,8 @@ export function registerLauncher(getWindow: () => BrowserWindow | null): void {
       const next: Record<string, Program> = { ...programs };
       for (const builtin of builtinIds) {
         const id = builtinItemId(builtin);
-        if (next[id]?.kind === 'file') continue;
+        const current = next[id];
+        if (current && (current.kind === 'file' || current.chosen)) continue;
         const match = found[builtin];
         if (match) next[id] = { kind: 'app', ...match };
         else delete next[id];
@@ -77,10 +88,19 @@ export function registerLauncher(getWindow: () => BrowserWindow | null): void {
   handle('launcher:open-item', [itemId], async (id): Promise<ActionResult> => {
     // Программу могли удалить: Проводник вместо неё открыл бы папку.
     await searching;
-    const program = (await file.read()).programs[id];
+    let program = (await file.read()).programs[id];
     if (!program) return missing(id);
     if (program.kind === 'file' && !(await isExistingProgram(program.path))) {
       return fail('not-configured', `Файл ${programName(program)} пропал. Выбери программу заново.`);
+    }
+    if (program.kind === 'app' && present && !present.has(program.appId)) {
+      // Программа могла обновиться и сменить имя в меню, пока «Орбита» открыта.
+      await refresh();
+      program = (await file.read()).programs[id];
+      if (!program) return missing(id);
+      if (program.kind === 'app' && !present.has(program.appId)) {
+        return fail('not-configured', `${programName(program)} больше нет в меню «Пуск». Выбери программу заново.`);
+      }
     }
     const result = await start(program);
     if (result === 'started') return { ok: true };
@@ -111,6 +131,22 @@ export function registerLauncher(getWindow: () => BrowserWindow | null): void {
     return { itemId: id, name: programName(program) };
   });
 
+  /** Последний показанный список: временный id и программа. Страница получает только id и имя. */
+  let offered = new Map<string, StartApp>();
+  handle('launcher:list-installed', [], async () => {
+    const apps = await readStartMenu();
+    apps.sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+    offered = new Map(apps.map((app) => [randomUUID(), app]));
+    return [...offered].map(([id, { name }]) => ({ id, name }));
+  });
+  handle('launcher:bind-installed', [itemId, z.uuid()], async (id, programId) => {
+    const app = offered.get(programId);
+    if (!app) throw new Error('Такой программы в списке нет');
+    const program: Program = { kind: 'app', ...app, chosen: true };
+    await file.update(({ programs }) => ({ programs: { ...programs, [id]: program } }));
+    return { itemId: id, name: programName(program) };
+  });
+
   handle('launcher:list-programs', [], async () => {
     await searching;
     const { programs } = await file.read();
@@ -127,6 +163,8 @@ export function registerLauncher(getWindow: () => BrowserWindow | null): void {
     if (isBuiltinItem(id)) await refresh();
   });
 
+  handle('desktop:get-close-to-tray', [], getCloseToTray);
+  handle('desktop:set-close-to-tray', [z.boolean()], setCloseToTray);
   handle('launcher:get-autostart', [], getAutostart);
   handle('launcher:set-autostart', [z.boolean()], setAutostart);
 }

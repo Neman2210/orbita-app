@@ -108,6 +108,13 @@ export interface BoundProgram {
   name: string;
 }
 
+/** Программа из меню «Пуск». */
+export interface InstalledProgram {
+  /** Временный: действует до следующего `listInstalled`. Что это за программа, знает только main. */
+  id: string;
+  name: string;
+}
+
 /** Положение обоев, как в параметрах Windows. */
 export type WallpaperFit = 'fill' | 'fit' | 'stretch' | 'center' | 'tile' | 'span';
 
@@ -126,6 +133,10 @@ export interface BackgroundState {
 export interface DesktopApi {
   /** Системный диалог выбора программы для ярлыка. `null`: владелец передумал. */
   pickProgram(itemId: string): Promise<BoundProgram | null>;
+  /** Программы из меню «Пуск» по алфавиту, в том числе из Microsoft Store. */
+  listInstalled(): Promise<InstalledProgram[]>;
+  /** Связывает ярлык с программой из последнего `listInstalled`. Незнакомый `programId` отклоняется. */
+  bindInstalled(itemId: string, programId: string): Promise<BoundProgram>;
   listPrograms(): Promise<BoundProgram[]>;
   forgetProgram(itemId: string): Promise<void>;
   /** Обои рабочего стола для фона «Стекло» и «Прозрачный». */
@@ -136,6 +147,9 @@ export interface DesktopApi {
   onBackground: (listener: (state: BackgroundState) => void) => () => void;
   getAutostart(): Promise<boolean>;
   setAutostart(enabled: boolean): Promise<void>;
+  /** Оставаться в трее при закрытии окна. `null`: владелец ещё не выбирал, приложение спросит. */
+  getCloseToTray(): Promise<boolean | null>;
+  setCloseToTray(enabled: boolean): Promise<void>;
 }
 
 export interface Platform {

@@ -75,13 +75,31 @@ describe('поиск в меню «Пуск»', () => {
       { name: 'Telegram', appId: 'Telegram.TelegramDesktop' },
     ];
     expect(matchBuiltins(apps)).toEqual({ claude: apps[1], chatgpt: apps[3], browser: apps[4], telegram: apps[6] });
-    expect(matchBuiltins([{ name: 'Telegram', appId: 'https://evil.test/' }, { name: 'Claude', appId: 'a",b' }])).toEqual({});
   });
 
   it('читает ответ PowerShell: пусто, один элемент, список', () => {
     expect(parseStartApps('')).toEqual([]);
-    expect(parseStartApps('\uFEFF{"Name":"А","AppID":"a"}')).toEqual([{ name: 'А', appId: 'a' }]);
-    expect(parseStartApps('[{"Name":"А","AppID":"a"},{"Name":null,"AppID":"b"}]')).toHaveLength(1);
+    expect(parseStartApps('\uFEFF{"Name":"А","AppID":"P_1!a","Package":"P_1"}')).toEqual([{ name: 'А', appId: 'P_1!a' }]);
+    expect(parseStartApps('[{"Name":"А","AppID":"P!a","Package":"P"},{"Name":null,"AppID":"b"}]')).toHaveLength(1);
+  });
+
+  it('оставляет Microsoft Store и .exe, даже с аргументами, остальное отсеивает', () => {
+    const row = (Name: string, AppID: string, Target?: string, Arguments?: string, Package?: string) => ({ Name, AppID, Target, Arguments, Package });
+    const rows = [
+      row('Store', 'P_1!App', undefined, undefined, 'P_1'),
+      row('Discord', 'com.squirrel.Discord', 'C:\\D\\Update.exe', '--processStart Discord.exe'),
+      row('Notepad++', '{6D80-A}\\Notepad++\\notepad++.exe', 'C:\\N\\notepad++.exe'),
+      row('PowerShell', 'Ps', 'C:\\W\\powershell.exe', ' '),
+      row('Скрипт', 'a', 'C:\\a.bat'),
+      row('Документ', 'b', 'C:\\a.pdf'),
+      row('Консоль', 'c', 'C:\\W\\CMD.exe', '/c x'),
+      row('Удалить', 'd', 'C:\\W\\msiexec.exe', '/x {1}'),
+      row('Сеть', 'e', '\\\\srv\\a.exe'),
+      row('Сайт', 'https://evil.test/', 'C:\\a.exe'),
+      row('Кавычки', 'a",b', 'C:\\a.exe'),
+      row('Без цели', 'f'),
+    ];
+    expect(parseStartApps(JSON.stringify(rows)).map(({ name }) => name)).toEqual(['Store', 'Discord', 'Notepad++', 'PowerShell']);
   });
 });
 

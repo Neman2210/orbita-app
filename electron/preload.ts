@@ -36,6 +36,8 @@ const bridge: OrbitaBridge = {
   },
   desktop: {
     pickProgram: (itemId) => call('launcher:pick-program', itemId),
+    listInstalled: () => call('launcher:list-installed'),
+    bindInstalled: (itemId, programId) => call('launcher:bind-installed', itemId, programId),
     listPrograms: () => call('launcher:list-programs'),
     forgetProgram: (itemId) => call('launcher:forget-program', itemId),
     getBackground: () => call('background:get'),
@@ -43,6 +45,8 @@ const bridge: OrbitaBridge = {
     onBackground: subscribe(backgroundEvent),
     getAutostart: () => call('launcher:get-autostart'),
     setAutostart: (enabled) => call('launcher:set-autostart', enabled),
+    getCloseToTray: () => call('desktop:get-close-to-tray'),
+    setCloseToTray: (enabled) => call('desktop:set-close-to-tray', enabled),
   },
   getAppVersion: () => call('app:version'),
   openSection: (path) => call('app:open-section', path),

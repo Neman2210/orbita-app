@@ -4,8 +4,8 @@ import { join, win32 } from 'node:path';
 import { hidden } from './env.ts';
 
 export type Program =
-  /** Найдена в меню «Пуск». */
-  | { kind: 'app'; appId: string; name: string }
+  /** Из меню «Пуск». `chosen`: выбрал владелец, поиск её не меняет. */
+  | { kind: 'app'; appId: string; name: string; chosen?: boolean }
   /** Выбрана владельцем в системном окне. */
   | { kind: 'file'; path: string };
 
