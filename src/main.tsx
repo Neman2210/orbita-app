@@ -1,8 +1,9 @@
 import '@/design/global.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { App, preloadPage } from '@/app/App';
+import { App } from '@/app/App';
 import { keepStorage, registerOffline } from '@/app/offline';
+import { preloadPage } from '@/app/pages';
 import { applyCachedTheme } from '@/app/theme/useTheme';
 import { initPlatform } from '@/platform';
 

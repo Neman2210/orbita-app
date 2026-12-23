@@ -12,6 +12,7 @@ html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
   scrollbar-color: var(--track) transparent;
+  scrollbar-width: thin;
 }
 
 body {
