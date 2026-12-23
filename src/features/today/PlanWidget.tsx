@@ -1,7 +1,7 @@
 import { CalendarClock, Plus } from 'lucide-react';
 import type { WidgetProps } from '@/app/feature';
 import { Card, EmptyState, IconButton } from '@/design';
-import { byStart, detailText, isTimed, timeText, type PlanItem } from '../planner/items';
+import { byStart, detailText, isTimed, isUnclear, timeText, type PlanItem } from '../planner/items';
 import { PlanList } from '../planner/PlanList';
 import { TimeGrid } from '../planner/TimeGrid';
 import { isPast, useClock, usePlan, type Clock } from '../planner/usePlan';
@@ -11,7 +11,8 @@ import styles from './PlanWidget.module.css';
 /** Что сейчас или дальше: сначала по времени, потом дела без времени. */
 function nextOf(items: readonly PlanItem[], clock: Clock): PlanItem | undefined {
   const left = [...items].sort(byStart).filter((item) => !item.done && !isPast(item, clock));
-  return left.find(isTimed) ?? left[0];
+  const sure = left.filter((item) => !isUnclear(item));
+  return sure.find(isTimed) ?? sure[0] ?? left[0];
 }
 
 /** Дела дня вместе с парами и сроками. */
@@ -25,7 +26,7 @@ export default function PlanWidget({ size }: WidgetProps) {
   const isEmpty = items?.length === 0;
   // Прошедшая пара своё отслужила, а несделанное дело ждёт дальше.
   const isOver = (item: PlanItem) => item.done || (item.kind === 'event' && isPast(item, clock));
-  const left = items?.filter((item) => !isOver(item)) ?? [];
+  const left = items?.filter((item) => !isOver(item) && !isUnclear(item)) ?? [];
   const away = clock.isAway && !isEmpty && <p className={styles.away}>Пары и сроки по времени Алматы</p>;
 
   return (
@@ -36,7 +37,7 @@ export default function PlanWidget({ size }: WidgetProps) {
       action={
         <>
           {size !== 'S' && left.length > 0 && <span className={styles.count}>осталось {left.length}</span>}
-          <IconButton size="sm" icon={Plus} label="Добавить дело" onClick={planner.quickAdd} />
+          <IconButton size="sm" icon={Plus} label="Новое дело" onClick={planner.quickAdd} />
         </>
       }
     >

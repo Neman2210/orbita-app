@@ -304,9 +304,9 @@ export function TimeGrid({
       <p id={hintId} hidden>
         Стрелки вверх и вниз меняют время, влево и вправо день, с Shift вверх и вниз длину. Enter открывает.
       </p>
-      <p className="visually-hidden" role="status">
+      <div className="visually-hidden" role="status">
         {announcement}
-      </p>
+      </div>
     </>
   );
 }

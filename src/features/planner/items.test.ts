@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ExternalEvent, Task } from '@/data';
-import { eventItem, findOverlaps, layoutDay, span, statusOf, taskItem, taskItems, timeText, type PlanItem } from './items';
+import { eventItem, findOverlaps, isUnclear, itemColor, itemName, layoutDay, span, statusOf, taskItem, taskItems, timeText, type PlanItem } from './items';
 
 const task = (id: string, startTime: string | null, endTime: string | null, fields: Partial<Task> = {}): Task => ({
   id, createdAt: 0, updatedAt: 0, deletedAt: null, deviceId: 'd', title: id, note: '', date: '2026-12-23', startTime, endTime,
@@ -63,12 +63,23 @@ describe('сроки', () => {
     expect(layoutDay([deadline('00:10')], 3).blocks[0]).toMatchObject({ from: 0, to: 30 });
   });
 
+  it('неясный срок серый и с подписью, не сделан и не обычный долг', () => {
+    const unclear = deadline('18:00', null, 'UNCLEAR');
+    expect(itemName(unclear)).toBe('эссе, до 18:00, Срок, уточняется');
+    expect([unclear.done, isUnclear(unclear), itemColor(unclear)]).toEqual([false, true, 'var(--swatch-gray)']);
+    const unknown = deadline('18:00', null, 'NEW_THING');
+    expect(itemName(unknown)).toBe('эссе, до 18:00, Срок');
+    expect([unknown.done, isUnclear(unknown), itemColor(unknown)]).toEqual([false, false, 'var(--swatch-orange)']);
+  });
+
   it('все статусы кампуса понятны, незнакомый не показывается', () => {
     const known = ['OPEN', 'SUBMITTED', 'GRADED', 'RETURNED', 'CLOSED', 'NO_SUBMISSION'].map((status) => [statusOf({ status })?.title, deadline('18:00', null, status).done]);
     expect(known).toEqual([
       ['Не сдано', false], ['Сдано', true], ['Оценено', true], ['Вернули на доработку', false], ['Приём закрыт', false], ['Сдавать не нужно', true],
     ]);
     expect(statusOf({ status: 'NEW_THING' })).toBeNull();
+    // Имена из прототипа объекта не должны сойти за статус.
+    expect(statusOf({ status: 'constructor' })).toBeNull();
     expect(statusOf({ status: null })).toBeNull();
   });
 });

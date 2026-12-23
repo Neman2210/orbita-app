@@ -63,8 +63,8 @@ interface StatusView {
   title: string;
   /** Делать больше нечего. */
   isDone: boolean;
-  /** Требует внимания. */
-  isAlert?: boolean;
+  /** Неизвестно, касается ли это владельца: серым и мимо счёта оставшегося. */
+  isUnclear?: boolean;
 }
 
 /** Слова кампуса (`deadlineStatus` в его движке) и отметок конкурсов. */
@@ -72,16 +72,20 @@ const statuses: Partial<Record<string, StatusView>> = {
   OPEN: { title: 'Не сдано', isDone: false },
   SUBMITTED: { title: 'Сдано', isDone: true },
   GRADED: { title: 'Оценено', isDone: true },
-  RETURNED: { title: 'Вернули на доработку', isDone: false, isAlert: true },
-  CLOSED: { title: 'Приём закрыт', isDone: false, isAlert: true },
+  RETURNED: { title: 'Вернули на доработку', isDone: false },
+  CLOSED: { title: 'Приём закрыт', isDone: false },
   NO_SUBMISSION: { title: 'Сдавать не нужно', isDone: true },
+  // Страница кампуса пришла неполной: неизвестно, назначено ли задание.
+  UNCLEAR: { title: 'Уточняется', isDone: false, isUnclear: true },
   saved: { title: 'Сохранено', isDone: false },
   applied: { title: 'Заявка подана', isDone: true },
 };
 
 /** Незнакомый статус не показываем: это слово источника, а не текст для владельца. */
 export const statusOf = ({ status }: Pick<ExternalEvent, 'status'>): StatusView | null =>
-  status === null ? null : (statuses[status] ?? null);
+  status !== null && Object.hasOwn(statuses, status) ? (statuses[status] ?? null) : null;
+
+export const isUnclear = (item: PlanItem): boolean => item.kind === 'event' && statusOf(item.event)?.isUnclear === true;
 
 export const kindTitles: Record<ExternalEventKind, string> = {
   lecture: 'Лекция',
@@ -121,7 +125,7 @@ export const isTimed = (item: PlanItem): item is PlanItem & { start: number } =>
 
 /** `var(--swatch-…)` или цвет темы у дела без пометки. */
 export function itemColor(item: PlanItem): string {
-  const swatch = item.kind === 'event' ? kindColors[item.event.kind] : item.task.color;
+  const swatch = isUnclear(item) ? 'gray' : item.kind === 'event' ? kindColors[item.event.kind] : item.task.color;
   return swatch ? `var(--swatch-${swatch})` : 'var(--accent)';
 }
 

@@ -213,7 +213,7 @@ test.describe('неделя', () => {
     // Воскресенье последнее в сетке: неделя листается вслед за делом.
     await page.keyboard.press('ArrowRight');
     await expect(day(page, 'понедельник, 28 декабря').getByRole('button', { name: /^Врач/ })).toBeFocused();
-    await expect(page.locator('main p[role="status"]')).toHaveText('Врач: пн, 28 декабря, 10:30–11:45');
+    await expect(page.locator('main [role="status"]')).toHaveText('Врач: пн, 28 декабря, 10:30–11:45');
     await page.keyboard.press('Enter');
     await expect(dialog(page).getByLabel('Дата')).toHaveValue('2026-12-28');
   });
@@ -272,7 +272,7 @@ test.describe('неделя', () => {
     await page.keyboard.press('Escape');
     await lecture.focus();
     await page.keyboard.press('ArrowDown');
-    await expect(page.locator('main p[role="status"]')).toContainText('перенести нельзя');
+    await expect(page.locator('main [role="status"]')).toContainText('перенести нельзя');
     await expect(lecture).toHaveAccessibleName(/14:00–14:50/);
 
     await lecture.click();
@@ -314,7 +314,7 @@ test.describe('сегодня', () => {
     await seedExternalEvents(page, campusWeek('2026-12-23'));
     const plan = slot(page, 'today-plan');
     await plan.scrollIntoViewIfNeeded();
-    await plan.getByRole('button', { name: 'Добавить дело' }).click();
+    await plan.getByRole('button', { name: 'Новое дело' }).click();
     await dialog(page).getByLabel('Что сделать').fill('обед сегодня 13:00');
     await page.keyboard.press('Enter');
     await expect(plan.getByRole('button', { name: /^обед, 13:00–14:00/ })).toBeAttached();
@@ -370,6 +370,21 @@ test.describe('сегодня', () => {
     await expect(slot(page, 'goals-habits').getByRole('checkbox', { name: 'Вода 2/2' })).toBeChecked();
     await expect(slot(page, 'goals-year')).toContainText('2 цели');
   });
+});
+
+test('неясный и незнакомый статус срока не ломают план и не считаются долгом', async ({ page }) => {
+  await openApp(page);
+  await seedExternalEvents(page, [
+    event('Неясное', { kind: 'deadline', startTime: '12:00', status: 'UNCLEAR' }),
+    event('Новое', { kind: 'deadline', startTime: '15:00', status: 'SOMETHING_NEW' }),
+  ]);
+  const plan = slot(page, 'today-plan');
+  await expect(plan.getByRole('button', { name: 'Неясное, до 12:00, Срок, уточняется' })).toBeAttached();
+  await expect(plan.getByRole('button', { name: 'Новое, до 15:00, Срок', exact: true })).toBeAttached();
+  await expect(plan).toContainText('осталось 1');
+  await openApp(page, '/week');
+  await block(page, /^Неясное/).click();
+  await expect(dialog(page)).toContainText('Уточняется');
 });
 
 test.describe('другой часовой пояс', () => {
