@@ -43,7 +43,7 @@ export function QuickAdd({
   const [isSaving, setSaving] = useState(false);
   const isEmpty = text.trim() === '';
   const parsed = parseLine(text, { today, minutes });
-  const { title, date, startTime, endTime, recurrence, problem } = parsed;
+  const { title, date, startTime, endTime, recurrence, problem, hint } = parsed;
   const around = usePlan([date ?? today]);
   const clash = date && startTime && around ? overlapsAt(around, date, startTime, endTime) : [];
   const draft: TaskDraft = { ...emptyDraft, title, date, startTime, endTime, recurrence };
@@ -86,6 +86,7 @@ export function QuickAdd({
             <>
               <strong>{title}</strong>
               <span className={styles.when}>{whenText(parsed, today)}</span>
+              {hint && <span className={styles.hint}>{hint}</span>}
               {clash.length > 0 && <span className={styles.clash}>Пересекается: {clash.map((item) => item.title).join(', ')}</span>}
             </>
           ))}

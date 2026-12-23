@@ -1,5 +1,5 @@
 import type { ExternalEvent, ExternalEventKind, SwatchName, Task, TaskOccurrence } from '@/data';
-import { toMinutes, type IsoDate } from '@/lib/date';
+import { toIsoDate, toMinutes, type IsoDate } from '@/lib/date';
 import { minutesInDay } from './dates';
 import { occursOn } from './recurrence';
 
@@ -97,6 +97,18 @@ export function taskItems(tasks: readonly Task[], marks: readonly TaskOccurrence
       .map((day) => taskItem(task, day, statuses.get(taskKey(root, day)) === 'done'));
   });
 }
+
+/**
+ * Несделанное дело прошлого дня: его видно и сегодня. Повторы, даже вынесенные отдельно, не переходят: у них
+ * есть свой следующий раз. Отмеченное сегодня остаётся до конца дня, чтобы отметку можно было снять.
+ */
+export function isCarried({ date, done, doneAt, recurrence, seriesId }: Task, today: IsoDate): boolean {
+  if (date === null || date >= today || recurrence !== null || seriesId !== null) return false;
+  return !done || (doneAt !== null && toIsoDate(new Date(doneAt)) === today);
+}
+
+/** Сначала несделанные, свежие выше. */
+export const byRecent = (a: TaskItem, b: TaskItem) => Number(a.done) - Number(b.done) || b.date.localeCompare(a.date) || byStart(a, b);
 
 interface StatusView {
   title: string;

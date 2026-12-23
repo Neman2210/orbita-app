@@ -71,6 +71,20 @@
   margin-top: var(--s-3);
 }
 
+.strip:not(:empty) {
+  flex: none;
+  margin-bottom: var(--s-2);
+}
+
+/* Пустой день: старые дела идут сразу под подписью. */
+.scroll > ul:first-child:empty {
+  display: none;
+}
+
+.old {
+  padding: 0 8px;
+}
+
 /* Широкая карточка: слева список, справа часы. Узкая: только часы. */
 .side {
   display: none;
@@ -81,6 +95,10 @@
     display: block;
     position: absolute;
     inset: 0 calc(50% + var(--s-3)) 0 0;
+  }
+  /* Старые дела уже видны в списке слева. */
+  .stripWide {
+    display: none;
   }
   .side + .grid {
     margin-left: calc(50% + var(--s-3));

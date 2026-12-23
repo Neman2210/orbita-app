@@ -31,7 +31,7 @@
   background: var(--tone);
 }
 
-/* День не по расписанию или ещё не наступил. */
+/* День не по расписанию. */
 .day:disabled {
   cursor: default;
   box-shadow: inset 0 0 0 1px var(--line);

@@ -13,7 +13,7 @@ export interface DragView {
   end: number | null;
 }
 
-/** Палец ждёт, чтобы не спорить с прокруткой. */
+/** Палец ждёт, чтобы не спорить с прокруткой: и для переноса, и для длины. */
 const holdDelay = 320;
 const holdSlack = 10;
 const mouseSlack = 4;
@@ -35,7 +35,8 @@ function swallowClick(): void {
 }
 
 /**
- * Перенос, изменение длины и создание в сетке. Мышь: сразу. Палец: после удержания, за нижний край сразу.
+ * Перенос, изменение длины и создание в сетке. Мышь: сразу. Палец: только после удержания, быстрый свайп
+ * всегда прокручивает.
  * Исходная карточка остаётся на месте до конца: если её убрать, касание оборвётся.
  */
 export function useGridDrag({
@@ -177,7 +178,7 @@ export function useGridDrag({
         Object.assign(pointer, { x: moved.clientX, y: moved.clientY });
         if (active.current) return update();
         const distance = Math.hypot(pointer.x - origin.x, pointer.y - origin.y);
-        if (isTouch && mode !== 'resize') {
+        if (isTouch) {
           if (distance > holdSlack) finish(false);
         } else if (distance > mouseSlack) activate();
       }),
@@ -205,7 +206,7 @@ export function useGridDrag({
       },
       { capture: true, signal },
     );
-    if (isTouch && mode !== 'resize') hold = window.setTimeout(activate, holdDelay);
+    if (isTouch) hold = window.setTimeout(activate, holdDelay);
   }
 
   return { drag, begin };

@@ -1,10 +1,13 @@
 import { CalendarClock, Plus } from 'lucide-react';
 import type { WidgetProps } from '@/app/feature';
-import { Card, EmptyState, IconButton } from '@/design';
+import { Button, Card, EmptyState, IconButton } from '@/design';
+import { cx } from '@/lib/cx';
+import { CarriedList } from '../planner/CarriedList';
+import { pastDayTitle, plural } from '../planner/dates';
 import { byStart, detailText, isTimed, isUnclear, timeText, type PlanItem } from '../planner/items';
 import { PlanList } from '../planner/PlanList';
 import { TimeGrid } from '../planner/TimeGrid';
-import { isPast, useClock, usePlan, type Clock } from '../planner/usePlan';
+import { isPast, useCarried, useClock, usePlan, type Clock } from '../planner/usePlan';
 import { usePlanner } from '../planner/usePlanner';
 import styles from './PlanWidget.module.css';
 
@@ -20,13 +23,18 @@ export default function PlanWidget({ size }: WidgetProps) {
   const clock = useClock();
   // День у дел по часам устройства, у пар по Алматы: в поездке это могут быть разные даты.
   const items = usePlan([clock.today], [clock.campus.date]);
+  const carried = useCarried(clock.today);
   const planner = usePlanner(items);
-  const next = items && nextOf(items, clock);
+  const waiting = carried?.filter(({ done }) => !done) ?? [];
+  // Старое дело занимает маленький виджет, только когда сегодняшние кончились.
+  const next = items && (nextOf(items, clock) ?? waiting[0]);
   const withGrid = size === 'L' || size === 'XL';
   const isEmpty = items?.length === 0;
   // Прошедшая пара своё отслужила, а несделанное дело ждёт дальше.
   const isOver = (item: PlanItem) => item.done || (item.kind === 'event' && isPast(item, clock));
   const left = items?.filter((item) => !isOver(item) && !isUnclear(item)) ?? [];
+  const over = items?.filter((item) => isOver(item)) ?? [];
+  const old = <CarriedList items={carried ?? []} today={clock.today} limit={size === 'L' ? 1 : 3} planner={planner} />;
   const away = clock.isAway && !isEmpty && <p className={styles.away}>Пары и сроки по времени Алматы</p>;
 
   return (
@@ -37,6 +45,12 @@ export default function PlanWidget({ size }: WidgetProps) {
       action={
         <>
           {size !== 'S' && left.length > 0 && <span className={styles.count}>осталось {left.length}</span>}
+          {size === 'S' && waiting.length > 0 && (
+            <Button size="sm" variant="ghost" className={styles.old} onClick={planner.showCarried}>
+              <span className="visually-hidden">С прошлых дней: {plural(waiting.length, 'дело', 'дела', 'дел')}</span>
+              <span aria-hidden>+{waiting.length}</span>
+            </Button>
+          )}
           <IconButton size="sm" icon={Plus} label="Новое дело" onClick={planner.quickAdd} />
         </>
       }
@@ -45,7 +59,7 @@ export default function PlanWidget({ size }: WidgetProps) {
         items &&
         (next ? (
           <button type="button" className={styles.next} onClick={() => planner.open(next)}>
-            <strong>{timeText(next)}</strong>
+            <strong>{next.kind === 'task' && next.date < clock.today ? pastDayTitle(next.date, clock.today) : timeText(next)}</strong>
             <span className={styles.title}>{next.title}</span>
             {detailText(next) && <span className={styles.detail}>{detailText(next)}</span>}
           </button>
@@ -59,15 +73,19 @@ export default function PlanWidget({ size }: WidgetProps) {
           text={withGrid ? 'Нажми на час или на плюс.' : 'Нажми на плюс и напиши дело обычными словами.'}
         />
       )}
-      {items && !isEmpty && (size === 'M' || size === 'XL') && (
+      {items && (!isEmpty || (carried?.length ?? 0) > 0) && (size === 'M' || size === 'XL') && (
         <div className={size === 'M' ? styles.scroll : styles.side}>
           {away}
-          <PlanList items={items} isOver={size === 'M' ? isOver : undefined} clock={clock} onOpen={planner.open} />
+          {/* Сверху то, что осталось на сегодня, потом старое, внизу законченное. */}
+          <PlanList items={items.filter((item) => !isOver(item))} around={items} clock={clock} onOpen={planner.open} />
+          {old}
+          <PlanList items={over} around={items} clock={clock} onOpen={planner.open} />
         </div>
       )}
       {items && withGrid && (
         <div className={styles.grid} data-empty={isEmpty || undefined}>
           {size === 'L' && away}
+          <div className={cx(styles.strip, size === 'XL' && styles.stripWide)}>{old}</div>
           <TimeGrid label="День по часам" columns={[{ date: clock.today, items }]} clock={clock} planner={planner} maxLanes={3} />
         </div>
       )}

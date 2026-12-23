@@ -10,20 +10,20 @@ import { isPast, type Clock } from './usePlan';
 /** Дела, пары и сроки одним списком. */
 export function PlanList({
   items,
-  isOver,
+  around = items,
   clock,
   onOpen,
 }: {
   items: readonly PlanItem[];
-  /** Законченное уходит вниз: в маленьком списке сверху должно быть то, что осталось. */
-  isOver?: ((item: PlanItem) => boolean) | undefined;
+  /** С чем искать пересечения, если список неполный. */
+  around?: readonly PlanItem[];
   clock: Clock;
   onOpen: (item: PlanItem) => void;
 }) {
-  const overlaps = findOverlaps(items);
+  const overlaps = findOverlaps(around);
   return (
     <ul className={styles.list}>
-      {[...items].sort((a, b) => Number(isOver?.(a) ?? false) - Number(isOver?.(b) ?? false) || byStart(a, b)).map((item) => {
+      {[...items].sort(byStart).map((item) => {
         const Icon = item.kind === 'event' ? kindIcons[item.event.kind] : null;
         const clash = overlaps.get(item.key);
         const detail = detailText(item);

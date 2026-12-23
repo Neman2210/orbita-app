@@ -1,16 +1,16 @@
 import type { CSSProperties } from 'react';
 import type { Habit } from '@/data';
 import { cx } from '@/lib/cx';
-import { formatDayMonth, formatWeekday, formatWeekdayShort, parseIsoDate, weekDates, type IsoDate } from '@/lib/date';
+import { addDays, formatDayMonth, formatWeekday, formatWeekdayShort, parseIsoDate, type IsoDate } from '@/lib/date';
 import { attempt } from '../planner/actions';
 import { countOn, isHabitDone, markColor, isScheduled, tapHabit, type HabitCounts } from './goals';
 import styles from './HabitWeek.module.css';
 
-/** Неделя привычки: семь кружков, нажатие отмечает день. */
+/** Последние семь дней, справа сегодня: вчерашнее можно отметить и в понедельник. */
 export function HabitWeek({ habit, counts, today }: { habit: Habit; counts: HabitCounts; today: IsoDate }) {
   return (
-    <div role="group" aria-label={`${habit.title}: неделя`} className={styles.week}>
-      {weekDates(today).map((date) => {
+    <div role="group" aria-label={`${habit.title}: последние 7 дней`} className={styles.week}>
+      {Array.from({ length: 7 }, (_, index) => addDays(today, index - 6)).map((date) => {
         const day = parseIsoDate(date);
         const count = countOn(counts, habit, date);
         const isDone = isHabitDone(counts, habit, date);
@@ -19,7 +19,7 @@ export function HabitWeek({ habit, counts, today }: { habit: Habit; counts: Habi
           <button
             key={date}
             type="button"
-            disabled={date > today || (isOff && count === 0)}
+            disabled={isOff && count === 0}
             aria-pressed={isDone}
             className={cx(styles.day, date === today && styles.today, isDone && styles.done, isOff && styles.off)}
             style={{ '--tone': markColor(habit), '--share': isDone ? 0 : count / habit.targetPerDay } as CSSProperties}

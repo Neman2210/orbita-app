@@ -118,9 +118,9 @@
     linear-gradient(var(--hover), var(--hover));
 }
 
+/* Карточки лежат поверх линии: по тексту она выглядела бы зачёркиванием. */
 .now {
   position: absolute;
-  z-index: 2;
   top: calc(var(--at) / 60 * var(--hour));
   right: 0;
   left: 0;
@@ -310,7 +310,6 @@
   left: 0;
   height: 9px;
   cursor: ns-resize;
-  touch-action: none;
 }
 
 .resize::after {
@@ -328,6 +327,26 @@
 
 .block:hover .resize::after {
   opacity: 1;
+}
+
+/* Узко: только название целыми словами. Время слышит диктор и видно по нажатию. */
+.narrow .open {
+  padding: 3px 3px 2px 7px;
+}
+
+.narrow .title {
+  font-size: 0.6875rem;
+  overflow-wrap: normal;
+  hyphens: none;
+}
+
+.narrow .time {
+  display: none;
+}
+
+/* На телефоне «+3» занимает узкую полоску, остальное достаётся карточке. */
+.besideMore {
+  width: calc(100% - 36px);
 }
 
 .held {
@@ -357,6 +376,19 @@
   box-shadow: inset 0 0 0 1px var(--accent-line);
 }
 
+.more.moreSlim {
+  width: 30px;
+}
+
+.moreSlim::after {
+  content: '';
+  position: absolute;
+  inset: 50% 0 auto auto;
+  width: 44px;
+  height: max(100%, 44px);
+  transform: translateY(-50%);
+}
+
 .moreChip {
   padding: 2px 4px;
   border-radius: var(--r-xs);
@@ -382,6 +414,6 @@
   .chip,
   .chip .open,
   .moreChip {
-    min-height: 32px;
+    min-height: 44px;
   }
 }

@@ -12,7 +12,10 @@ describe('прогресс цели', () => {
     expect(goalProgress({ ...goal, target: 24, current: -3 })).toBe(0);
     expect(goalProgress({ ...goal, milestones: [step(true), step(false)] })).toBe(0.5);
     expect(goalProgress(goal)).toBe(0);
-    expect(goalProgress({ ...goal, target: 24, current: 6, doneAt: 1 })).toBe(1);
+    expect(goalProgress({ ...goal, doneAt: 1 })).toBe(1);
+    // Цель была простой и сделанной, потом стала числом.
+    expect(goalProgress({ ...goal, target: 10, current: 0, doneAt: 1 })).toBe(0);
+    expect(goalProgress({ ...goal, milestones: [step(false)], doneAt: 1 })).toBe(0);
   });
 
   it('доля года', () => {

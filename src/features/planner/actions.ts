@@ -13,7 +13,7 @@ import {
 import { showToast } from '@/design';
 import { addDays, fromMinutes, startOfWeek, toMinutes, weekdayOf, type IsoDate } from '@/lib/date';
 import { daysBetween, minutesInDay } from './dates';
-import { mergeStatus, seriesRoot, taskKey, type OccurrenceStatus, type TaskItem } from './items';
+import { mergeStatus, seriesRoot, taskItem, taskItems, taskKey, type OccurrenceStatus, type TaskItem } from './items';
 import { nextOccurrence, occursOn, ruleWeekdays } from './recurrence';
 
 export interface TaskDraft {
@@ -93,6 +93,17 @@ async function isDoneNow({ task, date }: TaskItem): Promise<boolean> {
   if (task.recurrence === null) return (await repos.tasks.get(task.id))?.done ?? task.done;
   const marks = await marksOf(await familyOf(task), date, date);
   return marks.some(({ status }) => status === 'done') && !marks.some(({ status }) => status === 'skipped');
+}
+
+/** Дело на его дне, как оно есть в базе: с отметкой повтора и после разделения серии. `null`: такого уже нет. */
+export async function findTask(taskId: string, date: IsoDate | null): Promise<TaskItem | null> {
+  const task = await repos.tasks.get(taskId);
+  if (!task) return null;
+  if (task.recurrence === null) return task.deletedAt === null ? taskItem(task, task.date ?? '') : null;
+  const day = date ?? task.date ?? '';
+  const family = await familyOf(task);
+  const live = family.filter(({ deletedAt }) => deletedAt === null);
+  return taskItems(live, await marksOf(family, day, day), [day])[0] ?? null;
 }
 
 /** Повтор становится отдельным делом. id выводится: два устройства без сети не создадут два дела. */
@@ -342,8 +353,28 @@ export function deleteTask({ task, date }: TaskItem, scope: Scope = 'one'): Prom
 export type Top3Slot = 1 | 2 | 3;
 export const top3Slots: readonly Top3Slot[] = [1, 2, 3];
 
+/**
+ * Дело прошлого дня на сегодня. Время остаётся, если оно ещё впереди: поставить вчерашние 10:00 на
+ * сегодняшний вечер значило бы сразу опоздать.
+ */
+function placeToday({ startTime, endTime }: Task, today: IsoDate, minutes: number): Placement {
+  const isAhead = startTime !== null && toMinutes(startTime) >= minutes;
+  return { date: today, startTime: isAhead ? startTime : null, endTime: isAhead ? endTime : null };
+}
+
+/** Возвращает новое место и отмену. */
+export async function bringToday(taskId: string, today: IsoDate, minutes: number): Promise<{ place: Placement; undo: () => Promise<unknown> }> {
+  const before = await repos.tasks.get(taskId);
+  const saved = await repos.tasks.update(taskId, (task) => ({ ...placeToday(task, today, minutes), top3Slot: null }));
+  const undo = () =>
+    before
+      ? repos.tasks.update(taskId, { date: before.date, startTime: before.startTime, endTime: before.endTime, top3Slot: before.top3Slot })
+      : Promise.resolve();
+  return { place: saved, undo };
+}
+
 /** Ставит дело на место в топ-3 дня. Прежнее дело с этого места остаётся в плане. */
-export function setTop3(item: TaskItem, date: IsoDate, slot: Top3Slot): Promise<void> {
+export function setTop3(item: TaskItem, date: IsoDate, slot: Top3Slot, minutes = 0): Promise<void> {
   return atomically(async () => {
     const current = await repos.tasks.list({
       where: { field: 'date', equals: date },
@@ -351,7 +382,12 @@ export function setTop3(item: TaskItem, date: IsoDate, slot: Top3Slot): Promise<
     });
     for (const { id } of current) await repos.tasks.update(id, { top3Slot: null });
     if (item.task.recurrence) await detach(item, { top3Slot: slot });
-    else await repos.tasks.update(item.task.id, { date, top3Slot: slot });
+    else {
+      await repos.tasks.update(item.task.id, (task) => ({
+        ...(task.date !== null && task.date < date ? placeToday(task, date, minutes) : { date }),
+        top3Slot: slot,
+      }));
+    }
   });
 }
 

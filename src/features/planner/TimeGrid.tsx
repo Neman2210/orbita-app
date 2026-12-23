@@ -138,7 +138,7 @@ export function TimeGrid({
     planner.create({ date, startTime: fromMinutes(start), endTime: fromMinutes(Math.min(minutesInDay, start + 60)) });
   };
 
-  const card = (item: PlanItem, { style, isShort, isWide, clash }: { style?: CSSProperties; isShort?: boolean; isWide?: boolean; clash?: PlanItem[] | undefined }) => {
+  const card = (item: PlanItem, { style, isShort, isWide, isNarrow, hasMore, clash }: { style?: CSSProperties; isShort?: boolean; isWide?: boolean; isNarrow?: boolean; hasMore?: boolean; clash?: PlanItem[] | undefined }) => {
     const isTask = item.kind === 'task';
     const isTimed = item.start !== null;
     const canCheck = isTask && !compact && isWide !== false;
@@ -149,6 +149,8 @@ export function TimeGrid({
           isTimed ? styles.block : styles.chip,
           isTask ? styles.movable : styles.fixed,
           isShort && styles.short,
+          isNarrow && styles.narrow,
+          hasMore && styles.besideMore,
           canCheck && styles.checked,
           item.done && styles.done,
           isPast(item, clock) && styles.past,
@@ -191,7 +193,15 @@ export function TimeGrid({
             onChange={(done) => planner.toggle(item, done)}
           />
         )}
-        {isTask && isTimed && <span className={styles.resize} data-resize aria-hidden onPointerDown={(event) => begin(event, 'resize', item)} />}
+        {isTask && isTimed && (
+          <span
+            className={styles.resize}
+            data-resize
+            aria-hidden
+            onPointerDown={(event) => begin(event, 'resize', item)}
+            onClick={() => planner.open(item)}
+          />
+        )}
       </div>
     );
   };
@@ -283,17 +293,21 @@ export function TimeGrid({
               {date === clock.today && <span className={styles.now} data-now aria-hidden style={vars({ '--at': clock.minutes })} />}
               {blocks.map(({ item, from, to, lane, lanes }) => {
                 // В узкой карточке знак пересечения занимает последнюю строку.
-                const hasSign = overlaps.has(item.key) && (compact || lanes > 2);
+                const isNarrow = lanes > (compact ? 1 : 2);
+                const hasSign = overlaps.has(item.key) && isNarrow;
                 return card(item, {
                   style: vars({ '--from': from, '--to': to, '--lane': lane, '--lanes': lanes, '--lines': linesIn(to - from - (hasSign ? 18 : 0)) }),
                   isShort: to - from < 45,
                   isWide: lanes < 3,
+                  isNarrow,
+                  hasMore: compact && more.some((rest) => rest.from < to && from < rest.to),
                   clash: overlaps.get(item.key),
                 });
               })}
               {more.map(({ key, items, from, to, lanes }) => (
-                <button key={key} type="button" className={styles.more} style={vars({ '--from': from, '--to': to, '--lanes': lanes })} onClick={() => planner.more(items)}>
-                  ещё {items.length}
+                <button key={key} type="button" className={cx(styles.more, compact && styles.moreSlim)} style={vars({ '--from': from, '--to': to, '--lanes': lanes })} onClick={() => planner.more(items)}>
+                  <span className="visually-hidden">ещё {items.length}</span>
+                  <span aria-hidden>{compact ? `+${items.length}` : `ещё ${items.length}`}</span>
                 </button>
               ))}
               {drag?.date === date && drag.start !== null && ghost(drag)}

@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { Button, Dialog } from '@/design';
-import { attempt, draftOf, emptyDraft, moveTask, nudged, nudgeTask, setDone, type Nudge, type Placement, type Scope, type TaskDraft, type Top3Slot } from './actions';
+import { Button, Dialog, showToast } from '@/design';
+import { attempt, bringToday, draftOf, emptyDraft, moveTask, nudged, nudgeTask, setDone, type Nudge, type Placement, type Scope, type TaskDraft, type Top3Slot } from './actions';
+import { AllCarried } from './CarriedList';
 import { dayTitle } from './dates';
 import { EventDialog } from './EventDialog';
 import { taskKey, type EventItem, type PlanItem, type TaskItem } from './items';
@@ -18,6 +19,7 @@ type Opened =
   | { kind: 'event'; item: EventItem }
   | { kind: 'more'; items: PlanItem[] }
   | { kind: 'top3'; slot: Top3Slot }
+  | { kind: 'carried' }
   | { kind: 'scope'; item: TaskItem; to: Placement; settle: (moved: Moved | null) => void };
 
 /** Куда попало дело и под каким ключом его теперь искать. */
@@ -34,6 +36,10 @@ export interface Planner {
   open: (item: PlanItem) => void;
   more: (items: PlanItem[]) => void;
   pickTop3: (slot: Top3Slot) => void;
+  /** Все дела прошлых дней. */
+  showCarried: () => void;
+  /** Дело прошлого дня на сегодня, с отменой. */
+  bringToday: (item: TaskItem) => void;
   toggle: (item: TaskItem, done: boolean) => void;
   /** Перенос мышью и пальцем. `null`: отменили или не вышло. */
   move: (item: TaskItem, to: Placement) => Promise<Moved | null>;
@@ -70,6 +76,18 @@ export function usePlanner(around: readonly PlanItem[] = []): Planner {
     void attempt(() => moveTask(item, to, scope)).then((key) => settle(key === null ? null : { key, place: to }));
   };
 
+  const toggle = (item: TaskItem, done: boolean) => void attempt(() => setDone(item, done));
+  const showCarried = () => setOpened({ kind: 'carried' });
+  const toToday = async (item: TaskItem) => {
+    const moved = await attempt(() => bringToday(item.task.id, clock.today, clock.minutes));
+    if (!moved) return;
+    showToast({
+      text: `На сегодня${moved.place.startTime ? `, ${moved.place.startTime}` : ''}: ${item.title}`,
+      action: { label: 'Отменить', onSelect: () => void attempt(moved.undo) },
+    });
+  };
+  const carrying = { open, toggle, showCarried, bringToday: (item: TaskItem) => void toToday(item) };
+
   const dialogs = (): ReactNode => {
     switch (opened?.kind) {
       case 'add':
@@ -86,6 +104,12 @@ export function usePlanner(around: readonly PlanItem[] = []): Planner {
         return <EventDialog item={opened.item} around={around} onClose={close} />;
       case 'top3':
         return <Top3Dialog slot={opened.slot} onClose={close} />;
+      case 'carried':
+        return (
+          <Dialog open onClose={close} title="С прошлых дней">
+            <AllCarried today={clock.today} planner={carrying} />
+          </Dialog>
+        );
       case 'more': {
         // Свежие данные: отметка в списке сразу видна.
         const keys = new Set(opened.items.map(({ key }) => key));
@@ -128,10 +152,9 @@ export function usePlanner(around: readonly PlanItem[] = []): Planner {
       if (isWindow) go({ add: '1', ...(draft.date ? { date: draft.date } : {}), ...(draft.startTime ? { time: draft.startTime } : {}) });
       else setOpened({ kind: 'new', draft: { ...emptyDraft, ...draft } });
     },
-    open,
     more: (items) => setOpened({ kind: 'more', items }),
     pickTop3: (slot) => (isWindow ? go({ top3: String(slot) }) : setOpened({ kind: 'top3', slot })),
-    toggle: (item, done) => void attempt(() => setDone(item, done)),
+    ...carrying,
     move,
     async nudge(item, by) {
       const { date, task } = item;

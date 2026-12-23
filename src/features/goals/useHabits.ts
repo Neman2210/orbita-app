@@ -12,8 +12,7 @@ export const useHabits = (today: IsoDate): Habits | undefined =>
   useLive(async () => {
     const [habits, logs] = await Promise.all([
       repos.habits.list({ filter: ({ archivedAt }) => archivedAt === null, sort: byOrder }),
-      // До конца недели вперёд: страница показывает всю неделю.
-      repos.habitLogs.list({ range: { field: 'date', from: addDays(today, -streakDays), to: addDays(today, 7) } }),
+      repos.habitLogs.list({ range: { field: 'date', from: addDays(today, -streakDays), to: today } }),
     ]);
     return { habits, counts: countsOf(logs) };
   }, [today]);

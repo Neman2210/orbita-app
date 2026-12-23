@@ -21,6 +21,13 @@ export function dayTitle(date: IsoDate, today: IsoDate): string {
   return `${formatWeekdayShort(day)}, ${formatDayMonth(day)}${year}`;
 }
 
+/** Пометка старого дела: «вчера», «20 декабря». */
+export function pastDayTitle(date: IsoDate, today: IsoDate): string {
+  if (date === addDays(today, -1)) return 'вчера';
+  const year = date.slice(0, 4) === today.slice(0, 4) ? '' : ` ${date.slice(0, 4)}`;
+  return formatDayMonth(parseIsoDate(date)) + year;
+}
+
 /** «21–27 декабря», «28 декабря – 3 января 2027». */
 export function rangeTitle(from: IsoDate, to: IsoDate, today: IsoDate): string {
   const [first, last] = [parseIsoDate(from), parseIsoDate(to)];

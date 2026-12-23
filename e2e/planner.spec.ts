@@ -159,7 +159,7 @@ test.describe('неделя', () => {
     await expect(dialog(page)).toHaveCount(0);
 
     const handle = await center(target.locator('..').locator('[data-resize]'));
-    await drag(page, handle, { x: handle.x, y: handle.y + hour }, 0);
+    await drag(page, handle, { x: handle.x, y: handle.y + hour });
     await expect(block(page, /^Врач, 11:30–13:30/)).toBeVisible();
     await page.reload();
     await expect(day(page, 'четверг, 24 декабря').getByRole('button', { name: /^Врач, 11:30–13:30/ })).toBeAttached();
@@ -342,7 +342,6 @@ test.describe('сегодня', () => {
     await page.getByRole('button', { name: /^Вода, вторник/ }).click();
     await page.getByRole('button', { name: /^Вода, вторник/ }).click();
     await expect(page.locator('main')).toContainText('2 дня подряд');
-    await expect(page.getByRole('button', { name: /^Вода, четверг/ })).toBeDisabled();
 
     await page.getByRole('button', { name: 'Цель', exact: true }).click();
     await dialog(page).getByLabel('Название').fill('Прочитать книги');
@@ -364,6 +363,22 @@ test.describe('сегодня', () => {
     await dialog(page).getByRole('button', { name: 'Сохранить' }).click();
     await page.getByText('Теория', { exact: true }).click();
     await expect(page.getByRole('progressbar', { name: 'Права' })).toHaveAttribute('aria-valuenow', '50');
+
+    // Простая и сделанная цель стала числом: прежняя отметка не держит её на 100%.
+    await page.getByRole('button', { name: 'Цель', exact: true }).click();
+    await dialog(page).getByLabel('Название').fill('Бег');
+    await dialog(page).getByText('Сделано', { exact: true }).click();
+    await dialog(page).getByRole('button', { name: 'Сохранить' }).click();
+    await page.getByRole('checkbox', { name: 'Сделано' }).click({ force: true });
+    await expect(page.getByRole('progressbar', { name: 'Бег' })).toHaveAttribute('aria-valuenow', '100');
+    await page.getByRole('button', { name: 'Изменить цель: Бег' }).click();
+    await dialog(page).getByText('Число', { exact: true }).click();
+    await dialog(page).getByLabel('Нужно', { exact: true }).fill('10');
+    await dialog(page).getByRole('button', { name: 'Сохранить' }).click();
+    await expect(page.locator('main')).toContainText('0 из 10');
+    await expect(page.getByRole('progressbar', { name: 'Бег' })).toHaveAttribute('aria-valuenow', '0');
+    await page.getByRole('button', { name: 'Изменить цель: Бег' }).click();
+    await dialog(page).getByRole('button', { name: 'Удалить' }).click();
 
     await goTo(page, 'Сегодня');
     await expect(slot(page, 'goals-habits')).toContainText('1 из 1');
@@ -388,6 +403,167 @@ test('неясный и незнакомый статус срока не лом
   await expect(block(page, /^Неясное/)).toContainText('уточняется, до 12:00');
   await block(page, /^Неясное/).click();
   await expect(dialog(page)).toContainText('Уточняется');
+});
+
+test('в понедельник можно отметить привычку за вчера', async ({ page }) => {
+  await page.clock.setSystemTime(new Date('2026-12-28T04:20:00Z'));
+  await openApp(page, '/goals');
+  await page.getByRole('button', { name: 'Привычка', exact: true }).click();
+  await dialog(page).getByLabel('Название').fill('Вода');
+  await dialog(page).getByRole('button', { name: 'Сохранить' }).click();
+  const yesterday = page.getByRole('button', { name: /^Вода, воскресенье, 27 декабря/ });
+  await yesterday.click();
+  await expect(yesterday).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('быстрый свайп от нижнего края карточки прокручивает, а длину не меняет', async ({ page }) => {
+  test.skip(!isPhone(page), 'Проверка пальца');
+  await openApp(page, '/week');
+  await quickAdd(page, 'Врач сегодня 10:00-11:00');
+  const target = block(page, /^Врач/);
+  const grid = page.getByRole('region', { name: 'Сетка недели по часам' });
+  const scrolled = () => grid.evaluate((element) => element.scrollTop);
+  for (const by of [-90, 90]) {
+    await target.scrollIntoViewIfNeeded();
+    const box = await target.boundingBox();
+    if (!box) throw new Error('Карточка не видна');
+    const before = await scrolled();
+    const from = { x: box.x + box.width / 2, y: box.y + box.height - 5 };
+    await drag(page, from, { x: from.x, y: from.y + by }, 0);
+    await expect.poll(async () => Math.abs((await scrolled()) - before)).toBeGreaterThan(20);
+    await expect(page.locator('[data-ghost]')).toHaveCount(0);
+    await expect(target).toHaveAccessibleName(/10:00–11:00/);
+  }
+  await expect(dialog(page)).toHaveCount(0);
+  await page.reload();
+  await expect(block(page, /^Врач, 10:00–11:00/)).toBeAttached();
+});
+
+test('ссылка из окна виджета на сделанный повтор не теряет отметку', async ({ page }) => {
+  await openApp(page, '/week');
+  await quickAdd(page, 'Зал каждый день 12:00');
+  const today = day(page, 'среда, 23 декабря').getByRole('button', { name: /^Зал/ });
+  await today.click();
+  await dialog(page).getByText('Сделано', { exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(today).toHaveAccessibleName(/сделано/);
+  const id = (await today.getAttribute('data-item'))?.split(':')[0] ?? '';
+  await page.goto(`/week?date=2026-12-23&task=${id}`);
+  await expect(dialog(page).getByRole('checkbox', { name: 'Сделано' })).toBeChecked();
+  await dialog(page).getByLabel('Название').fill('Зал и бассейн');
+  await dialog(page).getByRole('button', { name: 'Сохранить' }).click();
+  await expect(block(page, /^Зал и бассейн/)).toHaveAccessibleName(/сделано/);
+});
+
+test('заполненный день: кнопки на телефоне не ниже 44px, линия «сейчас» под карточками', async ({ page }) => {
+  await openApp(page);
+  await seedExternalEvents(page, campusWeek('2026-12-23'));
+  for (const text of ['Врач сегодня 14:30-15:30', 'Купить цветы сегодня', 'Старое вчера', 'Старое 2 вчера', 'Старое 3 вчера', 'Старое 4 вчера', 'Старое 5 вчера', 'мысль']) {
+    await slot(page, 'today-plan').getByRole('button', { name: 'Новое дело' }).click();
+    await dialog(page).getByLabel('Что сделать').fill(text);
+    await page.keyboard.press('Enter');
+    await expect(dialog(page)).toHaveCount(0);
+  }
+  await expect(slot(page, 'today-plan').getByRole('button', { name: /с прошлых дней/ })).toBeVisible();
+  if (!isPhone(page)) {
+    expect(await page.locator('[data-now]').evaluate((line) => getComputedStyle(line).zIndex)).toBe('auto');
+    return;
+  }
+  const small = await page.locator('main button, main a').evaluateAll((elements) =>
+    elements.flatMap((element) => {
+      const { width, height } = element.getBoundingClientRect();
+      const after = getComputedStyle(element, '::after');
+      const area = [Math.max(width, parseFloat(after.width) || 0), Math.max(height, parseFloat(after.height) || 0)];
+      return area.some((side) => side < 44) ? [`${element.textContent}: ${area.join('×')}`] : [];
+    }),
+  );
+  expect(small).toEqual([]);
+});
+
+test.describe('дела прошлых дней', () => {
+  const plan = (page: Page) => slot(page, 'today-plan');
+  const old = (page: Page) => plan(page).getByRole('list', { name: 'С прошлых дней' }).filter({ visible: true });
+
+  test('переход через полночь: пометка, «сделано», «на сегодня», в «Неделе» без двойников', async ({ page }) => {
+    // 23 декабря, 23:58 в Алматы.
+    await page.clock.setSystemTime(new Date('2026-12-23T18:58:00Z'));
+    await openApp(page, '/week');
+    for (const text of ['Отчёт сегодня 10:00', 'Посылка сегодня', 'Зал каждый день 7:00', 'Идея без даты']) await quickAdd(page, text);
+    await seedExternalEvents(page, [event('Пара', { startTime: '10:00', endTime: '11:00' }), event('Срок', { kind: 'deadline', startTime: '18:00', status: 'OPEN' })]);
+    await openApp(page);
+    await expect(plan(page)).toContainText('Посылка');
+    await expect(old(page)).toHaveCount(0);
+    await expect(plan(page)).not.toContainText('вчера');
+
+    await page.clock.fastForward('03:00');
+    await expect(old(page)).toContainText('вчера');
+    if (!isPhone(page)) await plan(page).getByRole('button', { name: /^Ещё|^Отчёт|^Посылка/ }).first().scrollIntoViewIfNeeded();
+    await expect(old(page).getByRole('button', { name: 'Отчёт, вчера, 10:00' })).toBeVisible();
+    await expect(old(page).getByRole('button', { name: 'Посылка, вчера' })).toBeVisible();
+    // Повтор, пара, срок и мысль не переходят. Вчерашнее время ни с чем не пересекается.
+    await expect(old(page).getByRole('listitem')).toHaveCount(2);
+    await expect(plan(page)).not.toContainText('Пересекается');
+    await expect(plan(page)).not.toContainText('Пара');
+    await expect(plan(page)).toContainText('осталось 1');
+
+    await old(page).getByText('Сделано: Отчёт').locator('..').click();
+    await expect(old(page).getByRole('checkbox', { name: 'Сделано: Отчёт' })).toBeChecked();
+    await page.reload();
+    await expect(old(page).getByRole('checkbox', { name: 'Сделано: Отчёт' })).toBeChecked();
+
+    await old(page).getByRole('button', { name: 'На сегодня: Посылка' }).click();
+    await expect(old(page)).not.toContainText('Посылка');
+    await expect(plan(page)).toContainText('осталось 2');
+    await page.getByRole('button', { name: 'Отменить' }).click();
+    await expect(old(page)).toContainText('Посылка');
+    await old(page).getByRole('button', { name: 'На сегодня: Посылка' }).click();
+    await expect(plan(page)).toContainText('осталось 2');
+    await page.reload();
+    await expect(plan(page)).toContainText('осталось 2');
+
+    await openApp(page, '/week');
+    if (isPhone(page)) await page.getByRole('button', { name: 'среда, 23 декабря', exact: true }).click();
+    await expect(block(page, /^Отчёт/)).toHaveCount(1);
+    await expect(day(page, 'среда, 23 декабря').getByRole('button', { name: /^Отчёт, 10:00–11:00, сделано/ })).toBeAttached();
+    await expect(block(page, /^Посылка/)).toHaveCount(1);
+
+    // Ещё через сутки сделанное вчера уже не показывается.
+    await page.clock.setSystemTime(new Date('2026-12-24T19:01:00Z'));
+    await openApp(page);
+    await expect(old(page)).toContainText('Посылка');
+    await expect(old(page)).not.toContainText('Отчёт');
+  });
+
+  test('длинный хвост свёрнут, даты у старых, топ-3 берёт их на сегодня', async ({ page }) => {
+    await openApp(page, '/week');
+    for (const text of ['Сегодняшнее сегодня', 'Старое 1 вчера', 'Старое 2 вчера', 'Старое 3 вчера', 'Старое 4 вчера', 'Старое 5 позавчера']) await quickAdd(page, text);
+    await openApp(page);
+    await expect(old(page).getByRole('button', { name: /^Старое/ })).toHaveCount(isPhone(page) ? 3 : 1);
+    await expect(plan(page)).toContainText('осталось 1');
+    await old(page).getByRole('button', { name: /^Ещё \d с прошлых дней/ }).click();
+    await expect(dialog(page).getByRole('listitem')).toHaveCount(5);
+    await expect(dialog(page).getByRole('button', { name: 'Старое 5, 21 декабря' })).toBeVisible();
+    await expectAccessible(page);
+    await dialog(page).getByRole('button', { name: 'На сегодня: Старое 5' }).click();
+    await expect(dialog(page).getByRole('listitem')).toHaveCount(4);
+    await page.keyboard.press('Escape');
+
+    await slot(page, 'today-top3').getByRole('button', { name: /^Место 1/ }).click();
+    await dialog(page).getByRole('button', { name: /^Старое 1/ }).click();
+    await expect(slot(page, 'today-top3')).toContainText('Старое 1');
+    await expect(plan(page)).toContainText('осталось 3');
+    await expectAccessible(page);
+
+    // Отдельное окно: маленькое показывает старое, только когда сегодняшнее кончилось.
+    await page.setViewportSize({ width: 260, height: 200 });
+    await page.goto('/widget/today-plan?size=S');
+    await expect(page.getByRole('button', { name: 'С прошлых дней: 3 дела' })).toBeVisible();
+    await expect(page.locator('main')).not.toContainText('вчера');
+    await page.setViewportSize({ width: 380, height: 420 });
+    await page.goto('/widget/today-plan?size=M');
+    await page.locator('main').getByRole('button', { name: 'На сегодня: Старое 2' }).click();
+    await expect(page.locator('main')).toContainText('осталось 4');
+  });
 });
 
 test.describe('другой часовой пояс', () => {

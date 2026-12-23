@@ -1,14 +1,13 @@
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { repos, useLive } from '@/data';
+import { useLive } from '@/data';
 import { Button, Card, IconButton, PageHeader } from '@/design';
 import { cx } from '@/lib/cx';
 import { addDays, formatDayMonth, formatWeekday, formatWeekdayShort, parseIsoDate, startOfWeek, weekDates, type IsoDate } from '@/lib/date';
 import { useIsPhone } from '@/lib/useMediaQuery';
-import { draftOf, emptyDraft, type Top3Slot } from '../planner/actions';
+import { draftOf, emptyDraft, findTask, type Top3Slot } from '../planner/actions';
 import { rangeTitle } from '../planner/dates';
-import { taskItem } from '../planner/items';
 import { TaskDialog } from '../planner/TaskDialog';
 import { TimeGrid } from '../planner/TimeGrid';
 import { Top3Dialog } from '../planner/Top3Dialog';
@@ -116,14 +115,14 @@ function LinkedDialog({ params, onClose }: { params: URLSearchParams; onClose: (
   const date = params.get('date');
   const time = params.get('time');
   const slot = Number(params.get('top3'));
-  const task = useLive(async () => (taskId ? repos.tasks.get(taskId) : undefined), [taskId]);
+  const day = isDate(date) ? date : null;
+  const item = useLive(async () => (taskId ? findTask(taskId, day) : null), [taskId, day]);
 
   if (slot === 1 || slot === 2 || slot === 3) return <Top3Dialog slot={slot satisfies Top3Slot} onClose={onClose} />;
   if (params.has('add')) {
     const startTime = isDate(date) && time && /^([01]\d|2[0-3]):[0-5]\d$/.test(time) ? time : null;
     return <TaskDialog item={null} initial={{ ...emptyDraft, date: isDate(date) ? date : null, startTime }} onClose={onClose} />;
   }
-  if (!task || task.id !== taskId || task.deletedAt !== null) return null;
-  const item = taskItem(task, isDate(date) ? date : (task.date ?? ''));
-  return <TaskDialog key={item.key} item={item} initial={draftOf(item)} onClose={onClose} />;
+  if (!taskId || !item) return null;
+  return <TaskDialog key={`${taskId}:${date ?? ''}`} item={item} initial={draftOf(item)} onClose={onClose} />;
 }

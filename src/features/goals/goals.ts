@@ -3,10 +3,10 @@ import { addDays, weekdayOf, type IsoDate } from '@/lib/date';
 
 /** От 0 до 1: число, шаги или просто «сделано». */
 export function goalProgress({ target, current, milestones, doneAt }: Pick<Goal, 'target' | 'current' | 'milestones' | 'doneAt'>): number {
-  if (doneAt !== null) return 1;
   if (target !== null) return Math.min(1, Math.max(0, current / target));
   if (milestones.length > 0) return milestones.filter(({ done }) => done).length / milestones.length;
-  return 0;
+  // Отметка «сделано» есть только у простой цели.
+  return doneAt === null ? 0 : 1;
 }
 
 const number = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });

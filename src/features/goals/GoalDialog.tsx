@@ -55,6 +55,7 @@ export function GoalDialog({ goal, year, onClose }: { goal: Goal | null; year: n
       current: measure === 'number' ? currentNumber : 0,
       unit: measure === 'number' ? unit.trim() : '',
       milestones: measure === 'steps' ? allSteps : [],
+      doneAt: measure === 'simple' ? (goal?.doneAt ?? null) : null,
       deadline: deadline || null,
       color,
     };

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { repos, store, type SyncedTable } from '@/data';
 import { addDays } from '@/lib/date';
-import { createTask, deleteTask, emptyDraft, moveTask, nudged, nudgeTask, saveTask, draftOf, setDone, setTop3, top3Of, type TaskDraft } from './actions';
+import { bringToday, createTask, deleteTask, emptyDraft, moveTask, nudged, nudgeTask, saveTask, draftOf, setDone, setTop3, top3Of, type TaskDraft } from './actions';
 import { taskItems, type TaskItem } from './items';
 import { nextOccurrence } from './recurrence';
 
@@ -288,6 +288,19 @@ describe('топ-3', () => {
     await addGym();
     await setTop3(await on('2026-12-23'), '2026-12-23', 2);
     expect((await load()).filter(({ task }) => task.top3Slot).map(({ date }) => date)).toEqual(['2026-12-23']);
+  });
+
+  it('дело прошлого дня на сегодня: прошедшее время снимается, будущее остаётся, отмена возвращает всё', async () => {
+    const today = '2026-12-22';
+    const early = await add({ title: 'Рано', date: monday, startTime: '10:00', endTime: '11:00' });
+    await repos.tasks.update(early.id, { top3Slot: 1 });
+    const late = await add({ title: 'Поздно', date: monday, startTime: '18:00', endTime: '19:00' });
+    const { undo } = await bringToday(early.id, today, 12 * 60);
+    await bringToday(late.id, today, 12 * 60);
+    expect(await repos.tasks.get(early.id)).toMatchObject({ date: today, startTime: null, endTime: null, top3Slot: null });
+    expect(await repos.tasks.get(late.id)).toMatchObject({ date: today, startTime: '18:00', endTime: '19:00' });
+    await undo();
+    expect(await repos.tasks.get(early.id)).toMatchObject({ date: monday, startTime: '10:00', endTime: '11:00', top3Slot: 1 });
   });
 
   it('одно место с двух устройств: видны оба дела', async () => {

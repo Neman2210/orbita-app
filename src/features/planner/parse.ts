@@ -11,6 +11,8 @@ export interface ParsedLine {
   recurrence: Recurrence | null;
   /** Почему нельзя сохранить: «Такого времени нет: 25:00». Остальные поля тогда не готовы. */
   problem: string | null;
+  /** Сохранить можно, но дату лучше уточнить: догадка была бы наугад, поэтому слова остались в названии. */
+  hint: string | null;
 }
 
 export interface ParseContext {
@@ -40,8 +42,15 @@ const count = String.raw`(\d{1,3}|два|две|три|четыре|пять)`;
 
 /** Стёртое место в строке: дальше его не прочтут, а в названии его не будет. */
 const gone = '\uE000';
+/** Место, которое не читаем, но в названии оставляем. */
+const kept = '\uE001';
 
 class Problem extends Error {}
+/** День назван неясно. Сообщение становится подсказкой. */
+class Unsure extends Error {}
+const severalDays = 'Несколько дней: для повтора напиши «каждый»';
+const somePeriod = 'Период: выбери дату в «Подробнее»';
+const pastDay = 'Непонятно, какой день: выбери дату в «Подробнее»';
 const acrossMidnight = 'Дело не может идти через полночь: раздели его на два';
 
 /** Строка, из которой вынимают понятые части. Остаток становится названием. */
@@ -55,12 +64,16 @@ class Line {
   }
 
   /** Находит часть и убирает её. `accept` вернул `false`: это не она, ищем дальше. */
-  take<T>(pattern: string, accept: (groups: (string | undefined)[], whole: string) => T | false): T | null {
+  take<T>(
+    pattern: string,
+    accept: (groups: (string | undefined)[], whole: string, before: string, after: string) => T | false,
+    stamp = gone,
+  ): T | null {
     for (const match of this.low.matchAll(new RegExp(`${begin}(?:${pattern})${finish}`, 'gu'))) {
-      const found = accept(match.slice(1), match[0]);
-      if (found === false) continue;
       const end = match.index + match[0].length;
-      this.low = this.low.slice(0, match.index) + gone.repeat(match[0].length) + this.low.slice(end);
+      const found = accept(match.slice(1), match[0], this.low.slice(0, match.index), this.low.slice(end));
+      if (found === false) continue;
+      this.low = this.low.slice(0, match.index) + stamp.repeat(match[0].length) + this.low.slice(end);
       return found;
     }
     return null;
@@ -109,10 +122,14 @@ function takeDate(line: Line, today: IsoDate, at: string): IsoDate | null {
     line.take(String.raw`${at}(\d{1,2})(?:-?(?:го|е))?\s+(${month})(?:\.?\s+(\d{4})(?!:)(?:\s*(?:года|г))?)?`, ([d, m, y], whole) =>
       resolveDate(whole, Number(d), monthIn(m ?? ''), y, today),
     ) ??
-    line.take(String.raw`${at}(\d{1,2})[./](\d{2})(?:[./](\d{4}|\d{2}))?(?![.:/]\d)`, ([d, m, y], whole) => {
+    line.take(String.raw`${at}(\d{1,2})[./](\d{2})(?:[./](\d{4}|\d{2}))?(?![.:/]\d)`, ([d = '', m, y], whole, before, after) => {
       // «в 10.30» это время, «99.10» и «1.75» просто числа.
       const isTime = y === undefined && /^[вк]\s/.test(whole);
       if (isTime || Number(m) < 1 || Number(m) > 12 || Number(d) < 1 || Number(d) > 31) return false;
+      // «версия 1.10», «молоко 3.05»: датой считаем, только если это видно по предлогу, числу или соседям.
+      const isBeside = d.length === 2 && (before.trimEnd().endsWith(gone) || after.trimStart().startsWith(gone));
+      const afterDay = new RegExp(`${begin}${day}\\.?\\s*$`, 'u').test(before);
+      if (y === undefined ? !(/^\p{L}/u.test(whole) || Number(d) > 12 || isBeside || afterDay) : y.length === 2 && d.length < 2) return false;
       return resolveDate(whole, Number(d), Number(m), y, today);
     }) ??
     line.take(String.raw`${at}(\d{1,2})(?:-?го(?:\s+числа)?|-?е\s+число|\s+числ[ао])`, ([d], whole) => {
@@ -186,8 +203,12 @@ function takeHour(line: Line): Times | null {
   return start === null ? null : { start, end: null };
 }
 
-/** «на 2 часа», «на 45 минут», «на полчаса». */
+const decimal = String.raw`(\d{1,2})[.,](\d{1,2})`;
+const decimalHours = (whole = '', part = '') => Math.round(Number(`${whole}.${part}`) * 60);
+
+/** «на 2 часа», «на 1,5 часа», «на 45 минут», «на полчаса». */
 const takeDuration = (line: Line): number | null =>
+  line.take(String.raw`на\s+${decimal}\s+час[а-я]*`, ([whole, part]) => decimalHours(whole, part) || false) ??
   line.take(String.raw`на\s+${count}\s*(час|ч|мин)[а-я]*`, ([n, unit]) => numberIn(n) * (unit === 'мин' ? 1 : 60) || false) ??
   line.take(String.raw`на\s+(полчаса|час|полтора\s+часа)`, ([word]) => (word === 'час' ? 60 : word === 'полчаса' ? 30 : 90));
 
@@ -236,8 +257,11 @@ function takeRecurrence(line: Line): { rule: Recurrence; dayOfMonth: number | nu
       return whole(rule(unit.startsWith('д') ? 'daily' : unit.startsWith('н') ? 'weekly' : 'monthly', interval));
     }) ??
     line.take('еженедельно', () => whole(rule('weekly'))) ??
-    // «работа пн-пт 9:00» без слова «каждый».
-    line.take(String.raw`(${day}\s*${dash}\s*${day})`, ([list = '']) => whole(rule('weekly', 1, weekdaysIn(list))));
+    // «работа пн-пт 9:00» без слова «каждый»: рабочая неделя. «сб-вс дача» скорее один раз.
+    line.take(String.raw`(${day}\s*${dash}\s*${day})`, ([list = '']) => {
+      const weekdays = weekdaysIn(list);
+      return weekdays.length >= 5 ? whole(rule('weekly', 1, weekdays)) : false;
+    });
   if (spaced?.dayOfMonth !== undefined && spaced.dayOfMonth !== null && (spaced.dayOfMonth < 1 || spaced.dayOfMonth > 31)) {
     throw new Problem(`Такого числа нет: ${spaced.dayOfMonth}`);
   }
@@ -263,8 +287,8 @@ function takeRelative(line: Line, today: IsoDate): IsoDate | null {
     return iso(year, monthNumber, Math.min(Number(today.slice(8)), last));
   };
   return (
-    line.take(String.raw`${at}(сегодня|послезавтра|завтра)`, ([word]) =>
-      addDays(today, word === 'сегодня' ? 0 : word === 'завтра' ? 1 : 2),
+    line.take(String.raw`${at}(сегодня|послезавтра|завтра|позавчера|вчера)`, ([word = '']) =>
+      addDays(today, { позавчера: -2, вчера: -1, завтра: 1, послезавтра: 2 }[word] ?? 0),
     ) ??
     line.take(String.raw`через\s+(?:${count}\s+)?(день|дня|дней|недел[юиь]|месяц(?:а|ев)?)`, ([n, unit = '']) => {
       const amount = numberIn(n);
@@ -273,16 +297,40 @@ function takeRelative(line: Line, today: IsoDate): IsoDate | null {
   );
 }
 
+/** «1-5 января», «с 28 декабря по 3 января», «25.12-10.01»: первый и последний день. */
+function takePeriod(line: Line, today: IsoDate, stamp: string): { from: IsoDate; to: IsoDate } | null {
+  const between = String.raw`\s*(?:${dash}|по|до)\s*`;
+  const period = (whole: string, d1: string | undefined, m1: number, d2: string | undefined, m2: number) => {
+    const to = resolveDate(whole, Number(d2), m2, undefined, today);
+    const from = resolveDate(whole, Number(d1), m1, undefined, today);
+    // Период уже идёт.
+    return { from: from > to ? today : from, to };
+  };
+  return (
+    line.take(
+      String.raw`(?:с\s+)?(?<!:)(\d{1,2})(?:-?го)?(?:\s+(${month}))?${between}(\d{1,2})(?:-?го)?\s+(${month})`,
+      ([d1, m1, d2, m2 = ''], whole) => period(whole, d1, monthIn(m1 ?? m2), d2, monthIn(m2)),
+      stamp,
+    ) ??
+    line.take(
+      String.raw`(?:с\s+)?(\d{1,2})\.(\d{2})${between}(\d{1,2})\.(\d{2})(?![.\d])`,
+      ([d1, m1, d2, m2], whole) => (Number(m1) >= 1 && Number(m1) <= 12 && Number(m2) >= 1 && Number(m2) <= 12 ? period(whole, d1, Number(m1), d2, Number(m2)) : false),
+      stamp,
+    )
+  );
+}
+
 /** «через полчаса», «через 2 часа», «через 15 минут»: сразу и день, и время. */
 const takeDelay = (line: Line): number | null =>
-  line.take(String.raw`через\s+(полчаса|(?:${count}\s+)?(?:час(?:а|ов)?|минут[уы]?|мин))`, ([word = '', n]) =>
-    word === 'полчаса' ? 30 : numberIn(n) * (word.includes('час') ? 60 : 1),
+  line.take(String.raw`через\s+${decimal}\s+час[а-я]*`, ([whole, part]) => decimalHours(whole, part) || false) ??
+  line.take(String.raw`через\s+(полчаса|полтора\s+часа|(?:${count}\s+)?(?:час(?:а|ов)?|минут[уы]?|мин))`, ([word = '', n]) =>
+    word === 'полчаса' ? 30 : word.startsWith('полтора') ? 90 : numberIn(n) * (word.includes('час') ? 60 : 1),
   );
 
 /** Час по умолчанию: так дело сразу видно в сетке. */
 const usualLength = 60;
 
-function read(text: string, { today, minutes }: ParseContext): Omit<ParsedLine, 'problem'> {
+function read(text: string, { today, minutes }: ParseContext): Omit<ParsedLine, 'problem' | 'hint'> {
   const line = new Line(text);
   const timed = (date: IsoDate, { start, end }: Times) => {
     // Полночь в конце дня это 00:00 следующего.
@@ -305,14 +353,33 @@ function read(text: string, { today, minutes }: ParseContext): Omit<ParsedLine, 
   }
 
   // Порядок важен: сначала однозначное, «в 16» в самом конце.
+  const fromDayToDay = String.raw`с\s+(${day}\s+(?:по|до)\s+${day})`;
+  const workDays = line.take(fromDayToDay, ([list = '']) => weekdaysIn(list.replace(/\s(?:по|до)\s/, '-')), kept);
   const repeat = takeRecurrence(line);
-  const until = repeat ? takeDate(line, today, String.raw`(?:до|по)\s+`) : null;
+  if (repeat?.rule.freq === 'weekly' && workDays) {
+    repeat.rule.weekdays = workDays;
+    line.low = line.low.replaceAll(kept, gone);
+  }
+  // Без повтора период и список дней не превращаем в одну дату: слова остаются.
+  const period = takePeriod(line, today, repeat ? gone : kept);
+  const vague =
+    (period && somePeriod) ??
+    (workDays && severalDays) ??
+    line.take(String.raw`(?:в\s+|во\s+|на\s+)?прошл[а-я]*\s+(?:${day}|неделе)`, () => pastDay, kept) ??
+    (repeat ? null : line.take(String.raw`(?:в\s+|во\s+|на\s+)?(${dayList})`, ([list = '']) => (weekdaysIn(list).length > 1 ? severalDays : false), kept));
+  const until = repeat ? (period?.to ?? takeDate(line, today, String.raw`(?:до|по)\s+`)) : null;
   const clockTimes = takeTime(line);
-  const exact = takeDate(line, today, String.raw`(?:(?:до|на|к|с|в)\s+)?`);
+  const anyDate = String.raw`(?:(?:до|на|к|с|в)\s+)?`;
+  const exact = (repeat && period?.from) ?? takeDate(line, today, anyDate);
   const isNextWeek = line.take(String.raw`на\s+следующей\s+неделе`, () => true) ?? false;
   const relative = exact ? null : takeRelative(line, today);
   const named = repeat || relative ? null : takeWeekday(line);
   const times = clockTimes ?? takeHour(line);
+  if (!repeat) {
+    if (vague && !exact && !relative && !named) throw new Unsure(vague);
+    // «пн обед, ср кино», «1 января и 5 января»: какой из дней, решать не нам.
+    if ((named && takeWeekday(line)) || (exact && takeDate(line, today, anyDate))) throw new Unsure(severalDays);
+  }
   if (times && times.end === null) {
     const length = takeDuration(line);
     if (length !== null) times.end = (times.start % minutesInDay) + length;
@@ -359,9 +426,10 @@ export function parseLine(text: string, context: ParseContext): ParsedLine {
   const empty = { date: null, startTime: null, endTime: null, recurrence: null };
   try {
     const parsed = read(text, context);
-    return { ...parsed, problem: parsed.title ? null : 'Напиши, что сделать' };
+    return { ...parsed, hint: null, problem: parsed.title ? null : 'Напиши, что сделать' };
   } catch (error) {
-    if (error instanceof Problem) return { title: text.trim(), ...empty, problem: error.message };
+    if (error instanceof Problem) return { title: text.trim(), ...empty, problem: error.message, hint: null };
+    if (error instanceof Unsure) return { title: text.trim(), ...empty, problem: null, hint: error.message };
     throw error;
   }
 }

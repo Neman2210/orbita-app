@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ExternalEvent, Task } from '@/data';
-import { eventItem, findOverlaps, isUnclear, itemColor, itemName, layoutDay, span, statusOf, taskItem, taskItems, timeText, type PlanItem } from './items';
+import { eventItem, findOverlaps, isCarried, isUnclear, itemColor, itemName, layoutDay, span, statusOf, taskItem, taskItems, timeText, type PlanItem } from './items';
 
 const task = (id: string, startTime: string | null, endTime: string | null, fields: Partial<Task> = {}): Task => ({
   id, createdAt: 0, updatedAt: 0, deletedAt: null, deviceId: 'd', title: id, note: '', date: '2026-12-23', startTime, endTime,
@@ -47,6 +47,33 @@ describe('пересечения', () => {
     const narrow = layoutDay(items, 2);
     expect(narrow.blocks.map(({ item: { title } }) => title)).toEqual(['а', 'г']);
     expect(narrow.more.map(({ items: rest, from, to }) => [rest.length, from, to])).toEqual([[3, 600, 675]]);
+  });
+});
+
+it('занятие через полночь не теряет конец', () => {
+  const late = eventItem(event('ночная', '23:00', '01:00'));
+  expect(timeText(late)).toBe('23:00–01:00');
+  expect(layoutDay([late], 3).blocks[0]).toMatchObject({ from: 1380, to: 1440 });
+  expect(findOverlaps([late, item('созвон', '23:40', '24:00')]).size).toBe(2);
+});
+
+describe('дела прошлых дней', () => {
+  const today = '2026-12-23';
+  const past = (fields: Partial<Task>) => isCarried(task('а', '10:00', '11:00', { date: '2026-12-22', ...fields }), today);
+
+  it('переходят только разовые несделанные', () => {
+    expect(past({})).toBe(true);
+    expect(past({ date: '2025-01-01' })).toBe(true);
+    expect(past({ date: today })).toBe(false);
+    expect(past({ date: null })).toBe(false);
+    expect(past({ recurrence: { freq: 'daily', interval: 1, weekdays: [], until: null } })).toBe(false);
+    expect(past({ seriesId: 'серия' })).toBe(false);
+  });
+
+  it('отмеченное сегодня видно до конца дня, отмеченное раньше нет', () => {
+    expect(past({ done: true, doneAt: new Date(2026, 11, 23, 0, 5).getTime() })).toBe(true);
+    expect(past({ done: true, doneAt: new Date(2026, 11, 22, 23, 55).getTime() })).toBe(false);
+    expect(past({ done: true, doneAt: null })).toBe(false);
   });
 });
 

@@ -1,8 +1,8 @@
 import { useMemo } from 'react';
 import { repos, useExternalEvents, useLive } from '@/data';
-import { campusNow, toIsoDate, type IsoDate } from '@/lib/date';
+import { addDays, campusNow, toIsoDate, type IsoDate } from '@/lib/date';
 import { useNow } from '@/lib/useNow';
-import { eventItem, taskItems, type PlanItem } from './items';
+import { byRecent, eventItem, isCarried, taskItem, taskItems, type PlanItem, type TaskItem } from './items';
 
 export interface Clock {
   /** Дела владельца живут по часам устройства. */
@@ -50,3 +50,13 @@ export function usePlan(days: readonly IsoDate[], eventDays: readonly IsoDate[] 
     [tasks, events],
   );
 }
+
+/** Дела прошлых дней, которые всё ещё ждут. Дата у них прежняя, поэтому в «Неделе» они на своём месте. */
+export const useCarried = (today: IsoDate): TaskItem[] | undefined =>
+  useLive(async () => {
+    const tasks = await repos.tasks.list({
+      range: { field: 'date', from: '', to: addDays(today, -1) },
+      filter: (task) => isCarried(task, today),
+    });
+    return tasks.map((task) => taskItem(task, task.date ?? '')).sort(byRecent);
+  }, [today]);
