@@ -51,6 +51,8 @@ async function withSites(page: Page, sites: Sites = demoSites(today)): Promise<v
       },
       desktop: {
         pickProgram: () => Promise.resolve(null),
+        listInstalled: () => Promise.resolve([]),
+        bindInstalled: () => Promise.reject(new Error('В тесте нет')),
         listPrograms: () => Promise.resolve([]),
         forgetProgram: ok,
         getBackground: () => Promise.reject(new Error('В тесте нет')),
@@ -58,6 +60,8 @@ async function withSites(page: Page, sites: Sites = demoSites(today)): Promise<v
         onBackground: () => () => undefined,
         getAutostart: () => Promise.resolve(false),
         setAutostart: ok,
+        getCloseToTray: () => Promise.resolve(null),
+        setCloseToTray: ok,
       },
       getAppVersion: () => Promise.resolve('0.0.0'),
       openSection: ok,

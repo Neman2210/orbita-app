@@ -8,6 +8,7 @@ import type {
   Failure,
   HttpRequest,
   HttpResponse,
+  InstalledProgram,
   SecretsApi,
 } from '../../src/platform/types.ts';
 
@@ -45,10 +46,14 @@ export interface Channels {
   'launcher:open-item': { args: [id: string]; result: ActionResult };
   'launcher:open-url': { args: [url: string]; result: ActionResult };
   'launcher:pick-program': { args: [itemId: string]; result: BoundProgram | null };
+  'launcher:list-installed': { args: []; result: InstalledProgram[] };
+  'launcher:bind-installed': { args: [itemId: string, programId: string]; result: BoundProgram };
   'launcher:list-programs': { args: []; result: BoundProgram[] };
   'launcher:forget-program': { args: [itemId: string]; result: void };
   'launcher:get-autostart': { args: []; result: boolean };
   'launcher:set-autostart': { args: [enabled: boolean]; result: void };
+  'desktop:get-close-to-tray': { args: []; result: boolean | null };
+  'desktop:set-close-to-tray': { args: [enabled: boolean]; result: void };
   'secrets:is-persistent': { args: []; result: boolean };
   'secrets:get': { args: [key: string]; result: string | null };
   'secrets:set': { args: [key: string, value: string]; result: void };

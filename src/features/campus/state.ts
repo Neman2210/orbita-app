@@ -13,9 +13,10 @@ export type CampusProblem = (typeof problems)[number];
 const partStateSchema = z.object({
   /**
    * `format-changed`: сайт изменился. `incomplete`: дошло не всё. `failed`: сайт ответил ошибкой.
+   * `queue`, `offline`, `timeout`, `overloaded`: до этой части очередь не дошла, и почему.
    * `not-shared`: данные есть, но в «Сегодня» и «Неделю» не попали.
    */
-  result: z.enum(['ok', 'incomplete', 'format-changed', 'failed', 'not-shared']),
+  result: z.enum(['ok', 'incomplete', 'format-changed', 'failed', 'not-shared', 'queue', 'offline', 'timeout', 'overloaded']),
   /** Последний ответ хуже прежнего, поэтому на экране прежние данные. */
   kept: z.boolean(),
   skipped: z.number(),

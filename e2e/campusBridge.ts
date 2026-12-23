@@ -49,6 +49,10 @@ export async function useFakeCampus(page: Page): Promise<FakeCampus> {
       campus: { openLogin: () => call('login'), logout: () => call('logout'), get: (path) => call('get', path) },
       http: { request: () => Promise.resolve({ ok: false, reason: 'offline', message: 'Нет сети.' }), cancel: nothing },
       desktop: {
+        listInstalled: () => Promise.resolve([]),
+        bindInstalled: () => Promise.reject(new Error('В тесте нет')),
+        getCloseToTray: () => Promise.resolve(null),
+        setCloseToTray: nothing,
         pickProgram: () => Promise.resolve(null),
         listPrograms: () => Promise.resolve([]),
         forgetProgram: nothing,

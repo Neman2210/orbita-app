@@ -1,6 +1,6 @@
 import { BrowserWindow, type Session } from 'electron';
 import { campusOrigin, type ActionResult } from '../../src/platform/types.ts';
-import { isCampusUrl, isPastSignIn } from './campusAddress.ts';
+import { isCampusUrl, isPastSignIn, siteName, type SignInState } from './campusAddress.ts';
 import { fail, failureOf } from './campusReader.ts';
 
 export interface CampusLogin {
@@ -8,6 +8,10 @@ export interface CampusLogin {
   open(): Promise<ActionResult>;
   close(): void;
 }
+
+/** Паузы перед повторной проверкой, если сайт на неё не ответил. Дальше ждём нового перехода или закрытия окна. */
+const retryPauses = [2_000, 5_000, 10_000];
+const host = new URL(campusOrigin).host;
 
 const cancelled = () => fail('cancelled', 'Вход в кампус не завершён.');
 /** Прерванная загрузка: владелец или сайт перешёл дальше. Это не сбой. */
@@ -28,11 +32,13 @@ export function createCampusLogin({
   parent: () => BrowserWindow | null;
   hidden: boolean;
   isOnline: () => boolean;
-  isSignedIn: () => Promise<boolean>;
+  isSignedIn: () => Promise<SignInState>;
 }): CampusLogin {
   let current: { window: BrowserWindow; result: Promise<ActionResult>; cancel: () => void } | null = null;
 
   function open(): Promise<ActionResult> {
+    // Окно уже закрыто, но сайт ещё отвечает, вошёл ли владелец. Не вошёл: открываем новое.
+    if (current?.window.isDestroyed()) return current.result.then((result) => (result.ok ? result : open()));
     if (current) {
       if (!hidden) {
         current.window.show();
@@ -49,7 +55,7 @@ export function createCampusLogin({
       ...(owner ? { parent: owner } : {}),
       show: !hidden,
       // Адрес виден всегда: владелец вводит здесь пароль.
-      title: `Вход в кампус · ${new URL(campusOrigin).host}`,
+      title: `Вход в кампус · ${host}`,
       autoHideMenuBar: true,
       webPreferences: {
         session: session(),
@@ -66,28 +72,50 @@ export function createCampusLogin({
     const { webContents } = window;
 
     let cancel = () => undefined as void;
+    let refuse: (event: { preventDefault: () => void; url: string }) => void = (event) => event.preventDefault();
     const result = new Promise<ActionResult>((resolve) => {
       let isDone = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
       const finish = (value: ActionResult) => {
         if (isDone) return;
         isDone = true;
+        clearTimeout(timer);
         current = null;
         resolve(value);
         if (!window.isDestroyed()) window.destroy();
       };
       cancel = () => finish(cancelled());
-      let checks: Promise<unknown> = Promise.resolve();
+      /** Номер последнего перехода: повторы для прежней страницы прекращаются. */
+      let visit = 0;
       /** Адрес ничего не доказывает: открытые страницы есть и без входа. Спрашиваем сайт с этой сессией. */
-      const check = () => {
-        checks = checks.then(async () => {
-          if (!isDone && (await isSignedIn())) finish({ ok: true });
-        });
-        return checks;
+      const check = async (own: number, attempt = 0) => {
+        // Страница может сменить адрес много раз подряд: сайту уходит по одному запросу, затем один для последнего перехода.
+        if (isChecking) return;
+        isChecking = true;
+        const state = await isSignedIn().finally(() => (isChecking = false));
+        if (state === 'yes') return finish({ ok: true });
+        if (!isDone && own !== visit && isPast && !window.isDestroyed()) return void check(visit);
+        const pause = retryPauses[attempt];
+        if (isDone || state === 'no' || own !== visit || window.isDestroyed() || pause === undefined) return;
+        timer = setTimeout(() => void check(own, attempt + 1), pause);
       };
+      let isChecking = false;
       let isPast = false;
+      let isShown = false;
       const arrived = (address: string) => {
+        visit += 1;
+        clearTimeout(timer);
+        isShown = true;
+        window.setTitle(`Вход в кампус · ${host}`);
         isPast = isPastSignIn(address);
-        if (isPast) void check();
+        if (isPast) void check(visit);
+      };
+      refuse = (event) => {
+        event.preventDefault();
+        const site = siteName(event.url);
+        // Страница уже есть: остаёмся на ней. Иначе осталось бы пустое окно, поэтому причину скажет приложение.
+        if (isShown) window.setTitle(`Переход на ${site} запрещён · ${host}`);
+        else setImmediate(() => finish(fail('denied', `Вместо входа кампус отправил на ${site}. Приложение туда не переходит.`)));
       };
 
       webContents.on('did-navigate', (_event, address) => arrived(address));
@@ -101,16 +129,20 @@ export function createCampusLogin({
       window.on('closed', () => {
         // Владелец мог войти и закрыть окно раньше, чем сайт ответил на проверку.
         if (isDone || !isPast) return finish(cancelled());
-        void check().then(() => finish(cancelled()));
+        clearTimeout(timer);
+        void isSignedIn().then((state) => {
+          if (state === 'yes') finish({ ok: true });
+          else finish(state === 'no' ? cancelled() : fail('failed', 'Кампус не ответил, вошёл ли ты. Попробуй войти ещё раз позже.'));
+        });
       });
     });
 
     webContents.on('will-frame-navigate', (event) => {
-      const isAllowed = event.isMainFrame ? isCampusUrl(event.url) : /^(?:https:|about:)/.test(event.url);
-      if (!isAllowed) event.preventDefault();
+      if (event.isMainFrame && !isCampusUrl(event.url)) refuse(event);
+      if (!event.isMainFrame && !/^(?:https:|about:)/.test(event.url)) event.preventDefault();
     });
     webContents.on('will-redirect', (event) => {
-      if (event.isMainFrame && !isCampusUrl(event.url)) event.preventDefault();
+      if (event.isMainFrame && !isCampusUrl(event.url)) refuse(event);
     });
     webContents.setWindowOpenHandler(({ url }) => {
       if (isCampusUrl(url)) void webContents.loadURL(url).catch(() => undefined);

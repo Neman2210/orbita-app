@@ -109,8 +109,77 @@ test('окно входа не уходит с сайта и не открыва
   await login.waitForTimeout(500);
   expect(login.url()).toBe('https://campus.example.edu/ru/login');
   expect(app.windows()).toHaveLength(2);
+  const titles = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((window) => window.getTitle()));
+  expect(titles).toContain('Переход на example.com запрещён · campus.example.edu');
   await login.close();
   await result;
+});
+
+test('перегруженный сайт: проверка входа повторяется, окно закрывается само', async ({ app, view, campus }) => {
+  let refusals = 2;
+  campus.answer = (request, response) => {
+    if (request.url !== '/api/notifications/count' || refusals === 0) return false;
+    refusals -= 1;
+    response.writeHead(503).end();
+    return true;
+  };
+  const { login, result } = await openLogin(app, view);
+  await login.fill('input', demoPassword);
+  await login.click('button');
+  expect(await result).toEqual({ ok: true });
+  expect(refusals).toBe(0);
+  expect(app.windows()).toHaveLength(1);
+});
+
+test('страница часто меняет адрес: сайту не уходит пачка проверок, вход после этого работает', async ({ app, view, campus }) => {
+  const { login, result } = await openLogin(app, view);
+  await login.evaluate(() => {
+    for (let step = 0; step < 50; step += 1) history.pushState(null, '', `/ru/step/${step}`);
+  });
+  const checks = () => campus.requests.filter((request) => request.endsWith('/api/notifications/count')).length;
+  await expect.poll(checks).toBeGreaterThan(0);
+  await login.waitForTimeout(1_500);
+  expect(checks()).toBeLessThanOrEqual(5);
+  await login.fill('input', demoPassword);
+  await login.click('button');
+  expect(await result).toEqual({ ok: true });
+});
+
+test('вход отправляет на чужой сайт: причина и домен вместо пустого окна', async ({ app, view, campus }) => {
+  campus.answer = (request, response) => {
+    if (request.url !== '/ru/login') return false;
+    response.writeHead(302, { location: 'https://sso.example.com/auth?token=secret' }).end();
+    return true;
+  };
+  await view.getByRole('link', { name: 'Кампус', exact: true }).click();
+  await view.getByRole('button', { name: 'Войти' }).click();
+  await expect(view.getByText('Вместо входа кампус отправил на sso.example.com.')).toBeVisible();
+  await expect(view.getByText('secret')).toHaveCount(0);
+  await expect.poll(() => app.windows().length).toBe(1);
+});
+
+test('повторный вход, пока закрытое окно ещё проверяется', async ({ app, view, campus }) => {
+  let release: () => void = () => undefined;
+  let isHeld = false;
+  campus.answer = (request, response) => {
+    if (request.url !== '/api/notifications/count' || isHeld) return false;
+    isHeld = true;
+    release = () => response.writeHead(401).end();
+    return true;
+  };
+  const { login, result } = await openLogin(app, view);
+  await login.click('#help');
+  await expect.poll(() => isHeld).toBe(true);
+  await login.close();
+  const opened = app.waitForEvent('window');
+  const second = view.evaluate(() => window.orbita?.campus.openLogin());
+  release();
+  expect(await result).toMatchObject({ ok: false, reason: 'cancelled' });
+  const again = await opened;
+  await again.waitForLoadState();
+  await again.fill('input', demoPassword);
+  await again.click('button');
+  expect(await second).toEqual({ ok: true });
 });
 
 test('закрытое окно это отменённый вход, без сети окно не висит пустым', async ({ app, view, campus }) => {
