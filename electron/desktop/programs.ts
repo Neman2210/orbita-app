@@ -1,5 +1,5 @@
-import { spawn } from 'node:child_process';
-import { stat } from 'node:fs/promises';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { realpath, stat } from 'node:fs/promises';
 import { join, win32 } from 'node:path';
 import { hidden } from './env.ts';
 
@@ -12,8 +12,15 @@ export type Program =
 /** Только программа с диска этого ПК: не скрипт, не документ, не сетевая папка и не поток внутри файла. */
 export const isProgramPath = (path: string): boolean => /^[a-z]:\\[^:*?"<>|/]+\.exe$/i.test(path);
 
-export const isExistingProgram = async (path: string): Promise<boolean> =>
-  isProgramPath(path) && (await stat(path).then((entry) => entry.isFile(), () => false));
+/** Настоящий путь раскрывает подключённые сетевые диски (`Z:\` это `\\сервер\папка`) и ссылки на другие файлы. */
+export async function isExistingProgram(path: string): Promise<boolean> {
+  if (!isProgramPath(path)) return false;
+  try {
+    return isProgramPath(await realpath(path)) && (await stat(path)).isFile();
+  } catch {
+    return false;
+  }
+}
 
 export const programName = (program: Program): string =>
   program.kind === 'app' ? program.name : win32.basename(program.path);
@@ -35,12 +42,13 @@ export function start(program: Program): Promise<'started' | 'elevation' | 'fail
   const command = commandFor(program);
   if (!command) return Promise.resolve('failed');
   return new Promise((resolve) => {
-    const child = spawn(command.file, command.args, {
-      cwd: command.cwd,
-      detached: true,
-      shell: false,
-      stdio: 'ignore',
-    });
+    let child: ChildProcess;
+    try {
+      child = spawn(command.file, command.args, { cwd: command.cwd, detached: true, shell: false, stdio: 'ignore' });
+    } catch {
+      resolve('failed');
+      return;
+    }
     child.once('error', (error: NodeJS.ErrnoException) => {
       // Программе нужны права администратора: их может запросить только сама Windows.
       resolve(['EACCES', 'UNKNOWN'].includes(error.code ?? '') ? 'elevation' : 'failed');

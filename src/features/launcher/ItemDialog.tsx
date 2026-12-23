@@ -35,30 +35,37 @@ export function ItemDialog({ item, removed, program, onClose, onProgramsChanged 
   const [errors, setErrors] = useState<{ title?: string; address?: string; phoneLink?: string; program?: string }>({});
   const [busy, setBusy] = useState(false);
   const [picking, setPicking] = useState(false);
-  /** Программу для ещё не созданного ярлыка main уже запомнил: при отмене её нужно забыть. */
-  const orphan = useRef(false);
+  /** Выбор до «Сохранить» лежит в main под черновым id: отмена ничего не меняет у самого ярлыка. */
+  const [draft] = useState(newId);
+  const [pending, setPending] = useState<'draft' | 'search' | null>(null);
+  const closed = useRef(false);
 
-  useEffect(
-    () => () => {
-      if (orphan.current) void getPlatform().desktop?.forgetProgram(id);
-    },
-    [id],
-  );
+  useEffect(() => {
+    closed.current = false;
+    return () => {
+      closed.current = true;
+      void getPlatform().desktop?.forgetProgram(draft).catch(() => undefined);
+    };
+  }, [draft]);
 
-  const accept = async ({ name }: BoundProgram) => {
-    orphan.current = item === null;
+  const accept = ({ name }: BoundProgram) => {
+    // Окно закрыли, пока владелец выбирал файл.
+    if (closed.current) {
+      void desktop?.forgetProgram(draft).catch(() => undefined);
+      return;
+    }
+    setPending('draft');
     setChosen(name);
     setErrors({});
     if (!title) setTitle(name.replace(/\.exe$/i, ''));
-    await onProgramsChanged();
   };
 
   const choose = async () => {
     if (!desktop) return;
     setBusy(true);
     try {
-      const picked = await desktop.pickProgram(id);
-      if (picked) await accept(picked);
+      const picked = await desktop.pickProgram(draft);
+      if (picked) accept(picked);
     } catch {
       setErrors({ program: notProgram });
     } finally {
@@ -66,19 +73,41 @@ export function ItemDialog({ item, removed, program, onClose, onProgramsChanged 
     }
   };
 
+  /** Показывает, что найдёт поиск, и возвращает прежнюю программу: сменит её только «Сохранить». */
   const searchAgain = async () => {
+    if (!desktop) return;
     setBusy(true);
     try {
-      await desktop?.forgetProgram(id);
-      const found = (await desktop?.listPrograms())?.find(({ itemId }) => itemId === id)?.name;
-      setChosen(found);
+      const nameOf = async () => (await desktop.listPrograms()).find(({ itemId }) => itemId === id)?.name;
+      const before = await nameOf();
+      if (before) await desktop.bindInstalled(draft, id);
+      let found: string | undefined;
+      try {
+        await desktop.forgetProgram(id);
+        found = await nameOf();
+      } finally {
+        if (before) await desktop.bindInstalled(id, draft);
+      }
+      if (found) {
+        setPending('search');
+        setChosen(found);
+      } else {
+        setPending(null);
+        setChosen(before);
+      }
       setErrors(found ? {} : { program: 'Программа в меню «Пуск» не нашлась. Выбери её вручную.' });
-      await onProgramsChanged();
     } catch {
       setErrors({ program: 'Поиск не удался. Выбери программу вручную.' });
     } finally {
       setBusy(false);
     }
+  };
+
+  const saveProgram = async () => {
+    if (!desktop || kind === 'url' || !pending) return;
+    if (pending === 'draft') await desktop.bindInstalled(id, draft);
+    else await desktop.forgetProgram(id);
+    await onProgramsChanged();
   };
 
   const submit = async (event: FormEvent) => {
@@ -99,10 +128,10 @@ export function ItemDialog({ item, removed, program, onClose, onProgramsChanged 
       const fields = { title: name, url, iosUrl, icon, color };
       if (item) await saveItem(item, fields);
       else await addItem(id, { kind, ...fields });
-      orphan.current = false;
+      await saveProgram();
       onClose();
     } catch {
-      showToast({ text: 'Не получилось сохранить ярлык. Возможно, его удалили на другом устройстве.', tone: 'danger' });
+      showToast({ text: 'Не получилось сохранить ярлык или программу. Попробуй ещё раз.', tone: 'danger' });
       setBusy(false);
     }
   };
@@ -214,11 +243,11 @@ export function ItemDialog({ item, removed, program, onClose, onProgramsChanged 
       </Dialog>
       {picking && (
         <ProgramPicker
-          itemId={id}
+          itemId={draft}
           onClose={() => setPicking(false)}
           onPicked={(picked) => {
             setPicking(false);
-            void accept(picked);
+            accept(picked);
           }}
         />
       )}

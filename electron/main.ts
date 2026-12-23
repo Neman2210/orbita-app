@@ -62,7 +62,7 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.on('window-all-closed', () => app.quit());
 
-  void app.whenReady().then(async () => {
+  const startUp = async () => {
     if (app.isPackaged) Menu.setApplicationMenu(null);
     serveApp();
     handle('app:version', [], () => app.getVersion());
@@ -74,8 +74,16 @@ if (!app.requestSingleInstanceLock()) {
     registerHttp();
     registerBackground(getMainWindow);
     // Сначала настройка: крестик должен работать правильно с первой секунды.
-    await initTray(() => showMainWindow());
+    const hasTray = await initTray(() => showMainWindow());
     // Второй запуск мог уже открыть окно, пока читались настройки.
-    if (!getMainWindow()) createWindow('/', { show: !process.argv.includes(autostartFlag) });
-  });
+    if (!getMainWindow()) createWindow('/', { show: !hasTray || !process.argv.includes(autostartFlag) });
+  };
+  app
+    .whenReady()
+    .then(startUp)
+    .catch((error: unknown) => {
+      console.error('«Орбита» не запустилась', error);
+      // Невидимый процесс не даёт открыть приложение снова.
+      if (!getMainWindow()) app.exit(1);
+    });
 }

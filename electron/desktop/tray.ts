@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { app, Menu, nativeImage, Tray, type MenuItemConstructorOptions } from 'electron';
 import { getAutostart, setAutostart } from './autostart.ts';
-import { chooseCloseToTray, initClosing, staysInTray } from './closing.ts';
+import { chooseCloseToTray, initClosing, setTrayReady, staysInTray } from './closing.ts';
 import { hidden } from './env.ts';
 
 let tray: Tray | undefined;
@@ -32,11 +32,27 @@ export function trayMenu(showWindow: () => void, refresh: () => void): MenuItemC
   ];
 }
 
-/** Значок рядом с часами. В автотестах его нет, остальное работает так же. */
-export async function initTray(showWindow: () => void): Promise<void> {
+/**
+ * Значок рядом с часами. В автотестах его нет, остальное работает так же.
+ * `false`: Windows значок не дала. Тогда крестик закрывает приложение, а окно показывается сразу.
+ */
+export async function initTray(showWindow: () => void): Promise<boolean> {
   const refresh = () => tray?.setContextMenu(Menu.buildFromTemplate(trayMenu(showWindow, refresh)));
   await initClosing(refresh);
-  if (hidden) return;
+  if (hidden) return true;
+  try {
+    addIcon(showWindow, refresh);
+    setTrayReady(true);
+    return true;
+  } catch {
+    console.error('Не удалось показать значок в трее');
+    tray?.destroy();
+    tray = undefined;
+    return false;
+  }
+}
+
+function addIcon(showWindow: () => void, refresh: () => void): void {
   const icon = nativeImage.createFromPath(join(__dirname, '..', 'dist', 'icons', 'icon-192.png'));
   tray = new Tray(icon.resize({ width: 32, height: 32, quality: 'best' }));
   tray.setToolTip('Орбита');

@@ -135,7 +135,10 @@ export interface DesktopApi {
   pickProgram(itemId: string): Promise<BoundProgram | null>;
   /** Программы из меню «Пуск» по алфавиту, в том числе из Microsoft Store. */
   listInstalled(): Promise<InstalledProgram[]>;
-  /** Связывает ярлык с программой из последнего `listInstalled`. Незнакомый `programId` отклоняется. */
+  /**
+   * Связывает ярлык с программой. `programId`: id из последнего `listInstalled` или id другого ярлыка,
+   * у которого программа на этом ПК уже есть. Незнакомый отклоняется.
+   */
   bindInstalled(itemId: string, programId: string): Promise<BoundProgram>;
   listPrograms(): Promise<BoundProgram[]>;
   forgetProgram(itemId: string): Promise<void>;

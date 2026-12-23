@@ -39,12 +39,15 @@ export interface JsonFile<T> {
  * Небольшой файл main в профиле приложения. Рядом лежит копия `.bak`: битый файл восстанавливается из неё,
  * а сам откладывается в `.broken`. Ошибка чтения, при которой файл цел, не превращается в пустое значение.
  */
-export function createJsonFile<T>(path: string, schema: z.ZodType<T>, empty: T): JsonFile<T> {
+export function createJsonFile<T>(path: string, schema: z.ZodType<T, unknown>, empty: T): JsonFile<T> {
   let known: T | undefined;
   let queue: Promise<unknown> = Promise.resolve();
 
   const inTurn = <R>(run: () => Promise<R>): Promise<R> => {
-    const result = queue.then(run);
+    const result = queue.then(run).catch((error: unknown) => {
+      // Текст ошибки уходит странице, а в нём путь профиля с именем владельца.
+      throw new Error(`Не удалось прочитать или сохранить данные приложения ${codeOf(error)}`.trim());
+    });
     queue = result.catch(() => undefined);
     return result;
   };

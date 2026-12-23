@@ -19,6 +19,10 @@ let asking = false;
 
 /** `null`: ещё не выбрано. */
 export const getCloseToTray = (): boolean | null => closeToTray;
+/** Нет значка, значит спрятанное окно было бы не вернуть. В автотестах значка нет намеренно. */
+let trayReady = hidden;
+export const setTrayReady = (ready: boolean): void => void (trayReady = ready);
+
 export const staysInTray = (): boolean => closeToTray === true;
 
 export async function setCloseToTray(value: boolean): Promise<void> {
@@ -64,11 +68,12 @@ async function ask(window: BrowserWindow): Promise<void> {
 
 /** Крестик прячет окно, закрывает приложение или спрашивает, что делать. */
 export function watchClosing(window: BrowserWindow): void {
-  window.on('query-session-end', () => (quitting = true));
+  // Именно session-end: после query-session-end выключение Windows ещё могут отменить.
+  window.on('session-end', () => (quitting = true));
   // Страница не дала закрыть окно: выход отменён, и крестик снова работает как настроено.
   window.webContents.on('will-prevent-unload', () => (quitting = false));
   window.on('close', (event) => {
-    if (quitting) return;
+    if (quitting || !trayReady) return;
     if (closeToTray === null && !hidden) {
       event.preventDefault();
       void ask(window);

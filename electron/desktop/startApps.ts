@@ -97,5 +97,10 @@ export async function listStartApps(): Promise<StartApp[]> {
       (error, stdout) => (error ? reject(new Error('Не удалось прочитать меню «Пуск»')) : resolve(stdout)),
     );
   });
-  return parseStartApps(output);
+  try {
+    return parseStartApps(output);
+  } catch {
+    // Ошибка JSON.parse цитирует текст, а в нём пути программ.
+    throw new Error('Не удалось разобрать меню «Пуск»');
+  }
 }

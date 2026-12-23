@@ -189,6 +189,10 @@ test('программа из меню «Пуск»: поиск, запуск, �
     await view.getByRole('button', { name: 'Из меню «Пуск»' }).click();
     const picker = view.getByRole('dialog', { name: 'Программы на этом ПК' });
     await expect(picker.getByRole('listitem')).toHaveText(['Калькулятор', 'Discord']);
+    // Фокус сразу в поиске: на «Закрыть» пробел закрыл бы окно.
+    await expect(picker.getByRole('searchbox')).toBeFocused();
+    await view.keyboard.press('Space');
+    await expect(picker).toBeVisible();
     if (query === 'disc') await view.screenshot({ path: 'test-results/electron-picker.png' });
     await picker.getByRole('searchbox').fill(query);
     await expect(picker.getByRole('listitem')).toHaveCount(1);
@@ -234,6 +238,55 @@ test('программа из меню «Пуск»: поиск, запуск, �
   await expect(again.view.getByText('Discord больше нет в меню «Пуск»')).toBeVisible();
   expect(runs(probe)).toHaveLength(count);
   await again.app.close();
+});
+
+test('«Отмена» и «Сайт» не меняют программу ярлыка', async ({ userData, probe }) => {
+  const list = join(userData, 'start-apps.json');
+  writeFileSync(list, JSON.stringify([
+    { Name: 'Claude', AppID: 'Test_1!Claude', Package: 'Test_1' },
+    { Name: 'Другая', AppID: 'Test_2!App', Package: 'Test_2' },
+  ]));
+  const { app, view } = await open(userData, { ORBITA_START_APPS: list, ORBITA_APP_OPENER: probe });
+  await openLauncher(view);
+  const names = () => view.evaluate(async () => (await window.orbita?.desktop.listPrograms())?.map(({ name }) => name));
+  const pick = async (name: string) => {
+    await view.getByRole('button', { name: 'Из меню «Пуск»' }).click();
+    await view.getByRole('dialog', { name: 'Программы на этом ПК' }).getByRole('button', { name }).click();
+    await expect(view.getByRole('dialog').getByText(name, { exact: true })).toBeVisible();
+  };
+  const edit = async () => {
+    await view.getByRole('button', { name: 'Действия: Claude' }).click();
+    await view.getByRole('menuitem', { name: 'Изменить' }).click();
+  };
+
+  await edit();
+  await pick('Другая');
+  await view.getByRole('button', { name: 'Отмена' }).click();
+  await expect.poll(names).toEqual(['Claude']);
+
+  await edit();
+  await pick('Другая');
+  await view.getByRole('button', { name: 'Сохранить' }).click();
+  await expect.poll(names).toEqual(['Другая']);
+
+  // Поиск тоже действует только после «Сохранить».
+  for (const [button, left] of [['Отмена', 'Другая'], ['Сохранить', 'Claude']] as const) {
+    await edit();
+    await view.getByRole('button', { name: 'Найти снова' }).click();
+    await expect(view.getByRole('dialog').getByText('Claude', { exact: true })).toBeVisible();
+    await view.getByRole('button', { name: button }).click();
+    await expect.poll(names).toEqual([left]);
+  }
+
+  await view.getByRole('button', { name: 'Добавить ярлык' }).click();
+  await view.getByText('Программа', { exact: true }).first().click();
+  await pick('Другая');
+  await view.getByText('Сайт', { exact: true }).click();
+  await view.getByLabel('Адрес').fill('site.test');
+  await view.getByRole('button', { name: 'Добавить', exact: true }).click();
+  await expect(view.getByRole('dialog')).toHaveCount(0);
+  await expect.poll(names).toEqual(['Claude']);
+  await app.close();
 });
 
 test('«Оставаться в трее» меняется в настройках, действует сразу и сохраняется', async ({ userData }) => {

@@ -1,24 +1,48 @@
 // @vitest-environment node
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { EventEmitter } from 'node:events';
+import type { BrowserWindow } from 'electron';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
+const files = vi.hoisted(() => ({ realpath: undefined as string | undefined }));
+const icon = vi.hoisted(() => ({ broken: false }));
 const login = vi.hoisted(() => ({
   setLoginItemSettings: vi.fn(),
   getLoginItemSettings: vi.fn(),
   quit: vi.fn(),
   on: vi.fn(),
   isPackaged: true,
+  getPath: vi.fn(() => ''),
 }));
-vi.mock('electron', () => ({ app: login, dialog: {}, Menu: {}, nativeImage: {}, Tray: class {} }));
+vi.mock('electron', () => ({
+  app: login,
+  dialog: {},
+  Menu: { buildFromTemplate: () => ({}) },
+  nativeImage: { createFromPath: () => ({ resize: () => ({}) }) },
+  Tray: class {
+    constructor() {
+      if (icon.broken) throw new Error('нет места для значка');
+    }
+    setToolTip() {}
+    setContextMenu() {}
+    on() {}
+    destroy() {}
+  },
+}));
+vi.mock('node:fs/promises', async (load) => {
+  const real = await load<{ realpath: (path: string) => Promise<string> }>();
+  return { ...real, realpath: (path: string) => (files.realpath ? Promise.resolve(files.realpath) : real.realpath(path)) };
+});
 
 const { getAutostart, setAutostart } = await import('./autostart.ts');
 const { createJsonFile } = await import('./jsonFile.ts');
-const { commandFor, isProgramPath } = await import('./programs.ts');
+const { setCloseToTray, watchClosing } = await import('./closing.ts');
+const { commandFor, isExistingProgram, isProgramPath } = await import('./programs.ts');
 const { matchBuiltins, parseStartApps } = await import('./startApps.ts');
-const { trayMenu } = await import('./tray.ts');
+const { initTray, trayMenu } = await import('./tray.ts');
 
 describe('файл main', () => {
   const schema = z.object({ count: z.number() });
@@ -50,6 +74,13 @@ describe('файл main', () => {
     expect(await file.read()).toEqual({ count: 0 });
     await file.update(() => ({ count: 1 }));
     expect(await open().read()).toEqual({ count: 1 });
+  });
+
+  it('ошибка не выдаёт путь профиля', async () => {
+    await mkdir(path);
+    const error = await open().update(() => ({ count: 1 })).then(() => '', String);
+    expect(error).toContain('Не удалось прочитать или сохранить');
+    expect(error).not.toContain('orbita-json-');
   });
 
   it('обрыв записи оставляет прежнее значение', async () => {
@@ -111,6 +142,59 @@ it('программой считается только .exe на диске э
   ]) {
     expect(isProgramPath(path), path).toBe(false);
   }
+});
+
+it('подключённый сетевой диск не считается диском этого ПК', async () => {
+  const own = process.execPath;
+  expect(await isExistingProgram(own)).toBe(true);
+  files.realpath = '\\\\server\\share\\node.exe';
+  expect(await isExistingProgram(own)).toBe(false);
+  files.realpath = undefined;
+});
+
+describe('крестик', () => {
+  let folder: string;
+  const press = (events: EventEmitter) => {
+    const event = { preventDefault: vi.fn() };
+    events.emit('close', event);
+    return event.preventDefault.mock.calls.length > 0;
+  };
+  const makeWindow = () => {
+    const events = Object.assign(new EventEmitter(), { webContents: new EventEmitter(), hide: vi.fn() });
+    watchClosing(events as unknown as BrowserWindow);
+    return events;
+  };
+
+  // Файл настроек открывается один раз за жизнь приложения, поэтому и папка одна.
+  beforeAll(async () => {
+    folder = await mkdtemp(join(tmpdir(), 'orbita-closing-'));
+    login.getPath.mockReturnValue(folder);
+    login.getLoginItemSettings.mockReturnValue({ openAtLogin: false, launchItems: [] });
+  });
+  afterEach(() => {
+    icon.broken = false;
+    vi.restoreAllMocks();
+  });
+  afterAll(() => rm(folder, { recursive: true, force: true }));
+
+  it('без значка в трее закрывает приложение, а не прячет окно навсегда', async () => {
+    icon.broken = true;
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect(await initTray(() => undefined)).toBe(false);
+    await setCloseToTray(true);
+    expect(press(makeWindow())).toBe(false);
+  });
+
+  it('после отменённого выключения Windows прячет окно, при настоящем не мешает', async () => {
+    expect(await initTray(() => undefined)).toBe(true);
+    await setCloseToTray(true);
+    const window = makeWindow();
+    window.emit('query-session-end');
+    expect(press(window)).toBe(true);
+    expect(window.hide).toHaveBeenCalledOnce();
+    window.emit('session-end');
+    expect(press(window)).toBe(false);
+  });
 });
 
 it('команда это файл и отдельные аргументы', () => {

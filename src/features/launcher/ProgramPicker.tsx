@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Dialog, Input } from '@/design';
 import { getPlatform, type BoundProgram, type InstalledProgram } from '@/platform';
 import styles from './launcher.module.css';
@@ -17,6 +17,10 @@ export function ProgramPicker({
   const [query, setQuery] = useState('');
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+
+  // showModal ставит фокус на «Закрыть», и пробел закрыл бы окно.
+  const search = useRef<HTMLInputElement>(null);
+  useEffect(() => search.current?.focus(), []);
 
   useEffect(() => {
     let ignore = false;
@@ -59,7 +63,7 @@ export function ProgramPicker({
           type="search"
           placeholder="Найти программу"
           value={query}
-          autoFocus
+          ref={search}
           onChange={(event) => setQuery(event.target.value)}
         />
         <div role="status" className={styles.result}>

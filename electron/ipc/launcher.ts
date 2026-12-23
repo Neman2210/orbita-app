@@ -19,7 +19,17 @@ const programSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('file'), path: z.string().refine(isProgramPath) }),
 ]);
 /** Пути живут только здесь, в профиле этого ПК: ни страница, ни синхронизация их не видят. */
-const storeSchema = z.object({ programs: z.record(z.uuid(), programSchema) });
+const storeSchema = z.object({
+  // Одна испорченная связка пропадает одна, остальные остаются.
+  programs: z.record(z.string(), z.unknown()).transform((rows) =>
+    Object.fromEntries(
+      Object.entries(rows).flatMap(([id, row]) => {
+        const parsed = programSchema.safeParse(row);
+        return itemId.safeParse(id).success && parsed.success ? [[id, parsed.data] as const] : [];
+      }),
+    ),
+  ),
+});
 
 const fail = (reason: FailReason, message: string): Failure => ({ ok: false, reason, message });
 
@@ -133,16 +143,22 @@ export function registerLauncher(getWindow: () => BrowserWindow | null): void {
 
   /** Последний показанный список: временный id и программа. Страница получает только id и имя. */
   let offered = new Map<string, StartApp>();
+  let request = 0;
   handle('launcher:list-installed', [], async () => {
+    const own = ++request;
     const apps = await readStartMenu();
     apps.sort((a, b) => a.name.localeCompare(b.name, 'ru'));
-    offered = new Map(apps.map((app) => [randomUUID(), app]));
-    return [...offered].map(([id, { name }]) => ({ id, name }));
+    const list = new Map(apps.map((app) => [randomUUID() as string, app]));
+    // Прежний запрос мог прочитаться позже нового.
+    if (own === request) offered = list;
+    return [...list].map(([id, { name }]) => ({ id, name }));
   });
   handle('launcher:bind-installed', [itemId, z.uuid()], async (id, programId) => {
     const app = offered.get(programId);
-    if (!app) throw new Error('Такой программы в списке нет');
-    const program: Program = { kind: 'app', ...app, chosen: true };
+    const program: Program | undefined = app
+      ? { kind: 'app', ...app, chosen: true }
+      : (await file.read()).programs[programId];
+    if (!program) throw new Error('Такой программы в списке нет');
     await file.update(({ programs }) => ({ programs: { ...programs, [id]: program } }));
     return { itemId: id, name: programName(program) };
   });

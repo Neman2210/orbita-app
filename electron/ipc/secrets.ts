@@ -6,7 +6,10 @@ import { handle } from './guard.ts';
 
 const key = z.string().min(1).max(100);
 /** Значения зашифрованы Windows для этой учётной записи и лежат в base64. */
-const storeSchema = z.object({ values: z.array(z.tuple([z.string(), z.string()])) });
+const entry = z.tuple([z.string(), z.string()]);
+const storeSchema = z.object({
+  values: z.array(z.unknown()).transform((rows) => rows.filter((row) => entry.safeParse(row).success) as z.output<typeof entry>[]),
+});
 
 /** Значения ключей не попадают ни в журнал, ни в тексты ошибок. */
 export function registerSecrets(): void {
