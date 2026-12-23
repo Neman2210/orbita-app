@@ -1,27 +1,74 @@
-import { CalendarClock } from 'lucide-react';
+import { CalendarClock, Plus } from 'lucide-react';
 import type { WidgetProps } from '@/app/feature';
-import { Card, EmptyState } from '@/design';
-import styles from './placeholders.module.css';
+import { Card, EmptyState, IconButton } from '@/design';
+import { byStart, detailText, isTimed, timeText, type PlanItem } from '../planner/items';
+import { PlanList } from '../planner/PlanList';
+import { TimeGrid } from '../planner/TimeGrid';
+import { isPast, useClock, usePlan, type Clock } from '../planner/usePlan';
+import { usePlanner } from '../planner/usePlanner';
+import styles from './PlanWidget.module.css';
 
-const hours = ['09:00', '12:00', '15:00', '18:00', '21:00'];
+/** Что сейчас или дальше: сначала по времени, потом дела без времени. */
+function nextOf(items: readonly PlanItem[], clock: Clock): PlanItem | undefined {
+  const left = [...items].sort(byStart).filter((item) => !item.done && !isPast(item, clock));
+  return left.find(isTimed) ?? left[0];
+}
 
+/** Дела дня вместе с парами и сроками. */
 export default function PlanWidget({ size }: WidgetProps) {
+  const clock = useClock();
+  // День у дел по часам устройства, у пар по Алматы: в поездке это могут быть разные даты.
+  const items = usePlan([clock.today], [clock.campus.date]);
+  const planner = usePlanner(items);
+  const next = items && nextOf(items, clock);
+  const withGrid = size === 'L' || size === 'XL';
+  const isEmpty = items?.length === 0;
+  const left = items?.filter(({ done }) => !done).length ?? 0;
+  const away = clock.isAway && !isEmpty && <p className={styles.away}>Пары и сроки по времени Алматы</p>;
+
   return (
-    <Card icon={CalendarClock} caption="План дня">
-      <EmptyState
-        compact
-        title={size === 'S' ? 'День свободен' : 'На сегодня ничего не запланировано'}
-        text={size !== 'S' && 'Дела со временем встанут на свои часы.'}
-      />
-      {(size === 'L' || size === 'XL') && (
-        <ul className={styles.timeline} aria-hidden>
-          {hours.map((time) => (
-            <li key={time}>
-              <span>{time}</span>
-            </li>
-          ))}
-        </ul>
+    <Card
+      icon={CalendarClock}
+      caption="План дня"
+      bodyClassName={styles.body}
+      action={
+        <>
+          {size !== 'S' && left > 0 && <span className={styles.count}>осталось {left}</span>}
+          <IconButton size="sm" icon={Plus} label="Добавить дело" onClick={planner.quickAdd} />
+        </>
+      }
+    >
+      {size === 'S' &&
+        items &&
+        (next ? (
+          <button type="button" className={styles.next} onClick={() => planner.open(next)}>
+            <strong>{timeText(next)}</strong>
+            <span className={styles.title}>{next.title}</span>
+            {detailText(next) && <span className={styles.detail}>{detailText(next)}</span>}
+          </button>
+        ) : (
+          <EmptyState compact title={isEmpty ? 'День свободен' : 'На сегодня всё'} />
+        ))}
+      {size !== 'S' && isEmpty && (
+        <EmptyState
+          compact
+          title="На сегодня ничего не запланировано"
+          text={withGrid ? 'Нажми на час или на плюс.' : 'Нажми на плюс и напиши дело обычными словами.'}
+        />
       )}
+      {items && !isEmpty && (size === 'M' || size === 'XL') && (
+        <div className={size === 'M' ? styles.scroll : styles.side}>
+          {away}
+          <PlanList items={items} clock={clock} onOpen={planner.open} />
+        </div>
+      )}
+      {items && withGrid && (
+        <div className={styles.grid} data-empty={isEmpty || undefined}>
+          {size === 'L' && away}
+          <TimeGrid label="День по часам" columns={[{ date: clock.today, items }]} clock={clock} planner={planner} maxLanes={3} />
+        </div>
+      )}
+      {planner.dialog}
     </Card>
   );
 }

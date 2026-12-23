@@ -1,0 +1,27 @@
+.facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--s-2) var(--s-4);
+  margin: 0;
+}
+
+.facts dt {
+  font-size: var(--t-sm);
+  line-height: 1.7;
+  color: var(--text-2);
+}
+
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.note {
+  margin-top: var(--s-4);
+  font-size: var(--t-sm);
+  color: var(--text-3);
+}
+
+.facts > div {
+  display: contents;
+}

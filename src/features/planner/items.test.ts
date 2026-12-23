@@ -12,8 +12,8 @@ const event = (id: string, startTime: string | null, endTime: string | null, fie
   room: null, teachers: [], online: false, url: null, status: null, updatedAt: 0,
   ...fields,
 });
-const item = (...args: Parameters<typeof task>) => taskItem(task(...args), '2026-12-23');
-const names = (map: Map<string, PlanItem[]>) => Object.fromEntries([...map].map(([key, items]) => [key.split(':')[0], items.map(({ title }) => title)]));
+const item = (id: string, from: string | null, to: string | null, fields?: Partial<Task>) => taskItem(task(id, from, to, fields), '2026-12-23');
+const names = (map: Map<string, PlanItem[]>) => Object.fromEntries([...map].map(([key, items]) => [key.split(':')[0] ?? '', items.map(({ title }) => title)]));
 
 describe('дела на дни', () => {
   it('повторы раскладываются по дням, убранные не видны, отметка у каждого своя', () => {

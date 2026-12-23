@@ -158,6 +158,18 @@ export function detailText(item: PlanItem): string {
     .join(', ');
 }
 
+/** Всё о деле одной фразой: имя кнопки для диктора. */
+export const itemName = (item: PlanItem, clash?: readonly PlanItem[]): string =>
+  [
+    item.title,
+    timeText(item),
+    detailText(item),
+    item.done && item.kind === 'task' && 'сделано',
+    clash && `пересекается: ${clash.map(({ title }) => title).join(', ')}`,
+  ]
+    .filter(Boolean)
+    .join(', ');
+
 /** Без времени первыми, потом по началу. */
 export const byStart = (a: PlanItem, b: PlanItem) =>
   (a.start ?? -1) - (b.start ?? -1) || (a.end ?? 0) - (b.end ?? 0) || a.title.localeCompare(b.title, 'ru') || a.key.localeCompare(b.key);
@@ -241,4 +253,14 @@ export function layoutDay(items: readonly PlanItem[], maxLanes: number, minimum 
   }
   if (group.length > 0) close();
   return { blocks, more };
+}
+
+/** С чем пересечётся дело, которого ещё нет в плане. */
+export function overlapsAt(items: readonly PlanItem[], date: IsoDate, startTime: string, endTime: string | null): PlanItem[] {
+  const from = toMinutes(startTime);
+  const to = endTime === null ? from + pointLength : toMinutes(endTime);
+  return items.filter(isTimed).filter((item) => {
+    const theirs = span(item);
+    return item.date === date && !item.done && !isDeadline(item) && theirs.from < to && from < theirs.to;
+  });
 }
