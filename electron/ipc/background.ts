@@ -8,8 +8,11 @@ import { handle } from './guard.ts';
 /** Адрес картинки для страницы. Путь к файлу в интерфейс не попадает. */
 export const wallpaperPath = '/__wallpaper';
 
+/** Есть только пока включён фон с обоями: от него зависят и картинка, и сообщения о движении окна. */
 let wallpaper: Wallpaper | undefined;
-let watching = false;
+let stopWatching: (() => void) | undefined;
+/** Какое включение сейчас главное: чтение обоев могло закончиться уже после выключения. */
+let session = 0;
 
 /** Файл, который разрешено отдать странице. Есть только после того, как она включила такой фон. */
 export const wallpaperFile = (): string | null => wallpaper?.file ?? null;
@@ -43,23 +46,43 @@ export function registerBackground(getWindow: () => BrowserWindow | null): void 
     const window = getWindow();
     if (window && wallpaper) window.webContents.send(backgroundEvent, stateFor(window, wallpaper));
   };
-  const reload = async () => {
-    wallpaper = await readWallpaper();
-    push();
+  const watch = (id: number) => {
+    const watcher = watchWallpaper(() => {
+      void readWallpaper().then((next) => {
+        if (id !== session) return;
+        wallpaper = next;
+        push();
+      });
+    });
+    nativeTheme.on('updated', push);
+    screen.on('display-metrics-changed', push);
+    return () => {
+      watcher?.close();
+      nativeTheme.off('updated', push);
+      screen.off('display-metrics-changed', push);
+    };
+  };
+
+  const release = () => {
+    session += 1;
+    wallpaper = undefined;
+    stopWatching?.();
+    stopWatching = undefined;
   };
 
   handle('background:get', [], async () => {
-    wallpaper = await readWallpaper();
-    if (!watching) {
-      watching = true;
-      watchWallpaper(() => void reload());
-      nativeTheme.on('updated', push);
-      screen.on('display-metrics-changed', push);
-    }
     const window = getWindow();
     if (!window) throw new Error('Главного окна нет');
-    return stateFor(window, wallpaper);
+    release();
+    const id = session;
+    const current = await readWallpaper();
+    if (id === session) {
+      wallpaper = current;
+      stopWatching = watch(id);
+    }
+    return stateFor(window, current);
   });
+  handle('background:release', [], release);
 }
 
 /** Картинка неподвижна относительно рабочего стола, поэтому страница узнаёт о каждом сдвиге окна. */

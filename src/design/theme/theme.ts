@@ -14,11 +14,11 @@ export const presets = {
 export type PresetName = keyof typeof presets;
 export const presetNames = Object.keys(presets) as PresetName[];
 
-export interface ThemeChoice {
+export type ThemeChoice = {
   preset: PresetName | 'custom';
   /** Свой цвет `#rrggbb`. Хранится и тогда, когда выбрана готовая палитра. */
   custom: string;
-}
+};
 
 export const defaultTheme: ThemeChoice = { preset: 'green', custom: '#7c5cff' };
 
@@ -93,6 +93,8 @@ export const openSurfaces = {
   backing: 68,
   glass: 88,
   raised: 94,
+  /** Вуаль над карточками в режиме правки. Карточка под ней остаётся плотной. */
+  editVeil: 30,
 } as const;
 
 export type ThemeToken = keyof ReturnType<typeof themeColors>;

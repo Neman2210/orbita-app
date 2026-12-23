@@ -8,8 +8,8 @@
 }
 
 .title {
-  font: 640 var(--t-title) / 0.95 var(--font-display);
-  letter-spacing: -0.005em;
+  font: 680 var(--t-title) / 1.1 var(--font);
+  letter-spacing: -0.012em;
 }
 
 .text {

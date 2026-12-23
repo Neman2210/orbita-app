@@ -19,6 +19,22 @@ async function center(target: Locator) {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
+/** Насколько далеко от центра кольца заходит текст: 1 это внутренний край дуги. */
+const ringFill = (page: Page) =>
+  page.getByRole('progressbar', { name: 'Сколько дня прошло' }).evaluate((ring) => {
+    const box = ring.getBoundingClientRect();
+    if (box.width === 0) return null;
+    const [x, y, inner] = [box.x + box.width / 2, box.y + box.height / 2, (box.width / 2) * 0.86];
+    const corners = [...ring.querySelectorAll('time, time + span')].flatMap((element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const text = range.getBoundingClientRect();
+      if (text.width === 0) return [];
+      return [text.left, text.right].flatMap((left) => [text.top, text.bottom].map((top) => Math.hypot(left - x, top - y)));
+    });
+    return Math.max(...corners) / inner;
+  });
+
 /** Сетка без наложений и дыр. */
 async function expectTidyGrid(page: Page) {
   await page.waitForTimeout(350);
@@ -139,6 +155,27 @@ test('всё доступно с клавиатуры: место, размер,
   expect(await order(page)).toEqual(before);
 });
 
+test('быстрые нажатия подряд складываются и переживают перезагрузку', async ({ page }) => {
+  await openApp(page);
+  const before = await order(page);
+  await startEditing(page);
+  // Три шага и скрытие, не дожидаясь перерисовки: так бывает, когда стрелку держат нажатой.
+  await page.evaluate(() => {
+    const top3 = document.querySelector('[data-widget="today-top3"]');
+    const grip = top3?.querySelector('[data-grip]');
+    for (let press = 0; press < 3; press++) {
+      grip?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+    }
+    document.querySelector<HTMLElement>('button[aria-label="Скрыть «Заметки»"]')?.click();
+  });
+  const expected = before.filter((id) => id !== 'today-top3' && id !== 'notes-recent');
+  expected.splice(4, 0, 'today-top3');
+  await expect.poll(() => order(page)).toEqual(expected);
+  await page.reload();
+  await expect(slot(page, 'today-date')).toBeVisible();
+  expect(await order(page)).toEqual(expected);
+});
+
 test('сброс возвращает исходный вид, и его можно отменить', async ({ page }) => {
   await openApp(page);
   const before = await order(page);
@@ -219,6 +256,33 @@ test('каждый виджет в каждом размере помещает�
       }),
     );
     expect({ title, clipped }).toEqual({ title, clipped: [] });
+  }
+});
+
+test('время в кольце не прижимается к дуге ни в одном размере', async ({ page }) => {
+  // 30 декабря, 20:08 в Алматы: самые широкие цифры шрифта и в дате, и во времени.
+  await page.clock.setFixedTime(new Date('2026-12-30T15:08:00Z'));
+  await openApp(page);
+  expect(await ringFill(page)).toBeLessThan(0.88);
+  for (const [size, width, height] of [
+    ['S', 420, 180],
+    ['M', 330, 240],
+    ['M', 460, 300],
+    ['L', 460, 460],
+    ['L', 362, 364],
+    ['XL', 900, 420],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await page.goto(`/widget/today-date?size=${size}`);
+    await expect(page.locator('main h1')).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    expect(await ringFill(page), `${size} ${width}x${height}`).toBeLessThan(0.88);
+    const gap = await page.locator('main').evaluate((main) => {
+      const date = main.querySelector('h1')?.getBoundingClientRect();
+      const ring = main.querySelector('[role="progressbar"]')?.getBoundingClientRect();
+      return date && ring ? ring.left - date.right : 0;
+    });
+    expect(gap, `дата и кольцо, ${size} ${width}x${height}`).toBeGreaterThan(8);
   }
 });
 

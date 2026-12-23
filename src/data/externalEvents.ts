@@ -41,6 +41,10 @@ export function createExternalEvents(db: OrbitaDatabase) {
    * Заменяет события источника видов `kinds` с `from` по `to` одной транзакцией: читатели видят либо
    * старый набор, либо новый. Пустой `events` убирает всё, чего у источника больше нет.
    * Чужие строки не затрагиваются.
+   *
+   * `externalId` это одно событие. Если оно уже есть вне диапазона, значит его перенесли: старая строка
+   * заменяется новой. Если под этим id лежит событие другого вида или курса, источник выдал негодный id:
+   * вся замена отклоняется, ничего не стёрто.
    */
   async function replaceRange(
     source: ExternalSource,
@@ -55,8 +59,21 @@ export function createExternalEvents(db: OrbitaDatabase) {
     const stray = records.find(({ date, kind }) => date < from || date > to || !kinds.includes(kind));
     // Иначе такое событие никогда не удалилось бы следующей заменой того же диапазона.
     if (stray) throw new Error(`Событие ${stray.id} вне заменяемого диапазона`);
+    const ids = new Set<string>();
+    for (const { id } of records) {
+      if (ids.has(id)) throw new Error(`Событие ${id} пришло дважды`);
+      ids.add(id);
+    }
     await db.transaction('rw', table, async () => {
       await matching({ from, to, kinds, sources: [source] }).delete();
+      // Остались только строки вне диапазона.
+      const existing = await table.bulkGet([...ids]);
+      existing.forEach((old, index) => {
+        const next = records[index];
+        if (old && next && (old.kind !== next.kind || old.courseId !== next.courseId)) {
+          throw new Error(`id ${old.id} занят другим событием`);
+        }
+      });
       await table.bulkPut(records);
     });
   }

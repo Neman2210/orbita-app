@@ -16,7 +16,9 @@ export default function PlanWidget({ size }: WidgetProps) {
       {(size === 'L' || size === 'XL') && (
         <ul className={styles.timeline} aria-hidden>
           {hours.map((time) => (
-            <li key={time}>{time}</li>
+            <li key={time}>
+              <span>{time}</span>
+            </li>
           ))}
         </ul>
       )}

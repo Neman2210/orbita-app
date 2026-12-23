@@ -26,7 +26,7 @@ export type OrbitaDatabase = Dexie &
 
 /** Локальные таблицы: на сервер и в резервную копию не попадают. */
 const localStores = {
-  outbox: 'key, table, nextAttemptAt',
+  outbox: 'key, table, queuedAt',
   quarantine: 'key',
   syncState: 'key',
   campusCache: 'key',

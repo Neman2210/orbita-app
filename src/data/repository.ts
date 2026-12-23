@@ -1,7 +1,7 @@
 import type { Table } from 'dexie';
 import type { OrbitaDatabase } from './db';
 import { newId } from './ids';
-import { quarantine, releaseQuarantine } from './quarantine';
+import { hasNewerInQuarantine, quarantine, releaseQuarantine } from './quarantine';
 import {
   baseRecordSchema,
   entities,
@@ -31,6 +31,17 @@ export class RecordDeletedError extends Error {
     super(`Запись ${id} в ${table} удалена`);
     this.name = 'RecordDeletedError';
     this.id = id;
+  }
+}
+
+/**
+ * Запись уже изменила версия приложения новее, и эта версия её не понимает. Правка старой копии стёрла бы
+ * чужую, которую здесь даже не видно. Предложи обновить приложение; текст заметки сохрани новой записью.
+ */
+export class RecordOutdatedError extends Error {
+  constructor(table: string, id: string) {
+    super(`Запись ${id} в ${table} изменена в более новой версии приложения`);
+    this.name = 'RecordOutdatedError';
   }
 }
 
@@ -81,7 +92,10 @@ export interface Repository<K extends SyncedTable> {
   get(id: string): Promise<RecordOf<K> | undefined>;
   list(query?: ListQuery<RecordOf<K>>): Promise<RecordOf<K>[]>;
   create(input: InputOf<K>): Promise<RecordOf<K>>;
-  /** `RecordNotFoundError`, если записи нет, `RecordDeletedError`, если она удалена. */
+  /**
+   * `RecordNotFoundError`, если записи нет, `RecordDeletedError`, если она удалена.
+   * Любая правка: `RecordOutdatedError`, если запись изменена версией приложения новее.
+   */
   update(id: string, patch: Patch<K>): Promise<RecordOf<K>>;
   /** Создаёт или обновляет запись с заранее известным id (см. `deriveId`). Удалённую возвращает. */
   upsert(id: string, input: InputOf<K>): Promise<RecordOf<K>>;
@@ -144,6 +158,9 @@ export function createRepository<K extends SyncedTable>(
 
   async function put(record: Item, previous: Item | undefined): Promise<Item> {
     const key = outboxKey(name, record.id);
+    if (await hasNewerInQuarantine(db, name, record.id, previous?.updatedAt ?? 0)) {
+      throw new RecordOutdatedError(name, record.id);
+    }
     const pending = await db.outbox.get(key);
     const row: OutboxRow = {
       key,
@@ -153,7 +170,7 @@ export function createRepository<K extends SyncedTable>(
       base: pending ? pending.base : previous ? versionOf(previous) : null,
       queuedAt: pending?.queuedAt ?? context.now(),
       attempts: 0,
-      nextAttemptAt: context.now(),
+      failedAt: null,
       lastError: null,
     };
     await table.put(record);
@@ -180,6 +197,12 @@ export function createRepository<K extends SyncedTable>(
       deviceId,
     });
     return put(next, current);
+  }
+
+  /** Версия с сервера, которую мы уже видели: у своей неотправленной правки это версия, поверх которой она сделана. */
+  async function lastKnown(id: string): Promise<number> {
+    const pending = await db.outbox.get(outboxKey(name, id));
+    return pending?.base?.updatedAt ?? (await table.get(id))?.updatedAt ?? 0;
   }
 
   async function applyOne(
@@ -275,7 +298,11 @@ export function createRepository<K extends SyncedTable>(
           await step(() => releaseQuarantine(db, name, item.record));
         }
         for (const { value, error } of result.rejected) {
-          await step(() => quarantine(db, name, value, error, context.now()));
+          await step(async () => {
+            const id = incomingSchema.safeParse(value).data?.id;
+            const known = typeof id === 'string' ? await lastKnown(id) : 0;
+            await quarantine(db, name, value, error, context.now(), known);
+          });
         }
         return result;
       });

@@ -1,10 +1,16 @@
 // @vitest-environment node
 import { createServer, type RequestListener, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import {
+  createServer as createSocketServer,
+  type AddressInfo,
+  type LookupFunction,
+  type Server as SocketServer,
+  type Socket,
+} from 'node:net';
 import { brotliCompressSync, gzipSync } from 'node:zlib';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { HttpRequest } from '../../src/platform/types.ts';
-import { isPublicAddress } from './address.ts';
+import { isPublicAddress, isSubstitutedAddress } from './address.ts';
 import { createHttpClient, type HttpClientOptions } from './client.ts';
 
 const servers: Server[] = [];
@@ -109,16 +115,91 @@ it.each([
   expect(hits).toEqual([]);
 });
 
-it('отклоняет имя, если местный хотя бы один из адресов', async () => {
-  const { request, hits } = await setup((_, response) => response.end(), {
-    resolve: () =>
-      Promise.resolve([
-        { address: '127.0.0.1', family: 4 },
-        { address: '10.0.0.1', family: 4 },
-      ]),
+it('из нескольких адресов имени берёт только открытые, при одних местных отказывает', async () => {
+  const answers = { address: ['192.168.1.1', '127.0.0.1', '10.0.0.1'] };
+  const { request, hits } = await setup((_, response) => response.end('ок'), {
+    resolve: () => Promise.resolve(answers.address.map((address) => ({ address, family: 4 }))),
   });
+  // 192.168.1.1 стоит первым: если бы он не был отброшен, соединение пошло бы туда.
+  expect(await request('https://site.test/', { timeoutMs: 1_000 })).toMatchObject({ ok: true, body: 'ок' });
+  answers.address = ['192.168.1.1', '10.0.0.1', '169.254.169.254'];
   expect(await request('https://site.test/')).toMatchObject({ reason: 'denied' });
-  expect(hits).toEqual([]);
+  expect(hits).toHaveLength(1);
+});
+
+it('кампус через общий http недоступен ни напрямую, ни после перенаправления', async () => {
+  const { request, resolve, hits } = await setup((_, response) =>
+    response.writeHead(302, { location: 'https://campus.example.edu/ru' }).end(),
+  );
+  for (const url of ['https://campus.example.edu/ru', 'https://CAMPUS.example.edu./api/notifications']) {
+    expect(await request(url)).toMatchObject({ ok: false, reason: 'denied' });
+  }
+  expect(resolve).not.toHaveBeenCalled();
+  expect(await request('https://site.test/')).toMatchObject({ ok: false, reason: 'denied' });
+  expect(hits).toHaveLength(1);
+  expect(resolve.mock.calls.flat()).toEqual(['site.test']);
+});
+
+describe('подменные адреса VPN, 198.18.0.0/15', () => {
+  it('распознаёт ровно этот диапазон и не считает его открытым', () => {
+    for (const address of ['198.18.0.1', '198.19.255.254']) {
+      expect([isSubstitutedAddress(address), isPublicAddress(address)]).toEqual([true, false]);
+    }
+    for (const address of ['198.17.255.255', '198.20.0.1', '127.0.0.1', '::ffff:198.18.0.1', 'мусор']) {
+      expect(isSubstitutedAddress(address)).toBe(false);
+    }
+  });
+
+  /** Настоящие правила https и порта 443. До сети не доходит: подключение подменено. */
+  async function connectTo(url: string, addresses: string[], options: Partial<HttpClientOptions> = {}) {
+    const tried: string[] = [];
+    const { default: https } = await import('node:https');
+    const { default: http } = await import('node:http');
+    const stop = ((input: { lookup: LookupFunction; rejectUnauthorized: boolean }) => {
+      input.lookup('', { all: true }, (_error, found) => {
+        tried.push(...(found as { address: string }[]).map(({ address }) => address), `проверка ${input.rejectUnauthorized}`);
+      });
+      throw new Error('дальше не идём');
+    }) as never;
+    const spies = [vi.spyOn(https, 'request').mockImplementation(stop), vi.spyOn(http, 'request').mockImplementation(stop)];
+    const client = createHttpClient({
+      resolve: () => Promise.resolve(addresses.map((address) => ({ address, family: address.includes(':') ? 6 : 4 }))),
+      ...options,
+    });
+    const result = await client({ url, method: 'GET', timeoutMs: 1_000 });
+    spies.forEach((spy) => spy.mockRestore());
+    return { tried, reason: result.ok ? null : result.reason };
+  }
+
+  it('годятся как ответ DNS, с проверкой сертификата', async () => {
+    expect((await connectTo('https://site.test/', ['198.18.0.7'])).tried).toEqual(['198.18.0.7', 'проверка true']);
+    // Рядом с подменным VPN часто отдаёт местный IPv6: он отбрасывается.
+    expect((await connectTo('https://site.test/', ['fdfe:dcba::7', '198.18.0.7'])).tried).toEqual([
+      '198.18.0.7',
+      'проверка true',
+    ]);
+  });
+
+  it.each([
+    ['адрес написан прямо в ссылке', 'https://198.18.0.7/', ['198.18.0.7'], {}],
+    ['числом', `https://${(198 * 256 + 18) * 65536 + 7}/`, ['198.18.0.7'], {}],
+    ['внутри IPv6', 'https://[::ffff:198.18.0.7]/', ['198.18.0.7'], {}],
+    ['другой порт', 'https://site.test:8443/', ['198.18.0.7'], { port: 8443 }],
+    ['без сертификата', 'https://site.test/', ['198.18.0.7'], { tls: false }],
+    ['одни местные адреса', 'https://site.test/', ['127.0.0.1', '169.254.169.254', '10.0.0.1'], {}],
+  ])('отказ: %s', async (_name, url, addresses, options) => {
+    expect(await connectTo(url, addresses, options)).toEqual({ tried: [], reason: 'denied' });
+  });
+
+  it('подмена DNS: после подменного адреса имя повторно не разрешается', async () => {
+    const answers = ['198.18.0.7', '192.168.1.1'];
+    let calls = 0;
+    const { tried } = await connectTo('https://site.test/', [], {
+      resolve: () => Promise.resolve([{ address: answers[calls++] ?? '', family: 4 }]),
+    });
+    expect(tried).toEqual(['198.18.0.7', 'проверка true']);
+    expect(calls).toBe(1);
+  });
 });
 
 it('подмена DNS: соединение идёт на проверенный адрес, имя повторно не разрешается', async () => {
@@ -262,5 +343,95 @@ describe('время и отмена', () => {
       resolve: () => Promise.reject(Object.assign(new Error('нет'), { code: 'ENOTFOUND' })),
     });
     expect(await missing.request('https://site.test/')).toMatchObject({ reason: 'not-found' });
+  });
+});
+
+describe('странные ответы сервера', () => {
+  const sockets: SocketServer[] = [];
+  const escaped: unknown[] = [];
+  const remember = (error: unknown) => escaped.push(error);
+  beforeAll(() => {
+    process.on('uncaughtException', remember);
+  });
+  afterAll(() => {
+    process.off('uncaughtException', remember);
+    sockets.forEach((server) => server.close());
+    // Ошибка потока, выскочившая из промиса, уронила бы main.
+    expect(escaped).toEqual([]);
+  });
+
+  async function raw(reply: (socket: Socket) => void, timeoutMs = 400) {
+    const server = createSocketServer((socket) => {
+      socket.on('error', () => undefined);
+      socket.once('data', () => reply(socket));
+    });
+    sockets.push(server);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const client = createHttpClient({
+      tls: false,
+      port: (server.address() as AddressInfo).port,
+      resolve: () => Promise.resolve([{ address: '127.0.0.1', family: 4 }]),
+      isAllowedAddress: () => true,
+    });
+    return Promise.race([
+      client({ url: 'https://site.test/', method: 'GET', timeoutMs }),
+      new Promise((resolve) => setTimeout(() => resolve('зависло'), 3_000)),
+    ]);
+  }
+
+  it.each(['constructor', '__proto__', 'toString', 'hasOwnProperty', 'gzip, br', 'zstd'])(
+    'неизвестное сжатие %s: понятный отказ, а не падение',
+    async (encoding) => {
+      const answer = `HTTP/1.1 200 OK\r\nContent-Encoding: ${encoding}\r\nContent-Length: 2\r\n\r\nok`;
+      expect(await raw((socket) => socket.end(answer))).toMatchObject({ ok: false, reason: 'failed' });
+    },
+  );
+
+  it('101 Switching Protocols завершается отказом', async () => {
+    const answer = 'HTTP/1.1 101 Switching Protocols\r\nUpgrade: x\r\nConnection: Upgrade\r\n\r\n';
+    expect(await raw((socket) => socket.write(answer))).toMatchObject({ ok: false, reason: 'failed' });
+  });
+
+  const every20ms = (text: string) => (socket: Socket) => {
+    const timer = setInterval(() => socket.write(text), 20);
+    socket.on('close', () => clearInterval(timer));
+  };
+
+  it.each([
+    ['бесконечные 103', every20ms('HTTP/1.1 103 Early Hints\r\n\r\n')],
+    ['бесконечные 100', every20ms('HTTP/1.1 100 Continue\r\n\r\n')],
+    [
+      'тело по капле',
+      (socket: Socket) => {
+        socket.write('HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n');
+        every20ms('1\r\nx\r\n')(socket);
+      },
+    ],
+    ['тишина после соединения', () => undefined],
+  ])('общий срок действует: %s', async (_name, reply) => {
+    expect(await raw(reply)).toMatchObject({ ok: false, reason: 'timeout' });
+  });
+
+  it('срок действует и на TLS: сервер принял соединение и молчит', async () => {
+    const server = createSocketServer((socket) => socket.on('error', () => undefined));
+    sockets.push(server);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const client = createHttpClient({
+      port: (server.address() as AddressInfo).port,
+      resolve: () => Promise.resolve([{ address: '127.0.0.1', family: 4 }]),
+      isAllowedAddress: () => true,
+    });
+    expect(await client({ url: 'https://site.test/', method: 'GET', timeoutMs: 300 })).toMatchObject({
+      reason: 'timeout',
+    });
+  });
+
+  it.each([
+    ['обрыв посреди тела', 'HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nмало'],
+    ['обрыв архива', 'HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: 100\r\n\r\n\x1f\x8b'],
+    ['не HTTP', '\0\0мусор\r\n\r\n'],
+    ['закрытие без ответа', ''],
+  ])('%s', async (_name, answer) => {
+    expect(await raw((socket) => socket.end(answer))).toMatchObject({ ok: false, reason: 'failed' });
   });
 });

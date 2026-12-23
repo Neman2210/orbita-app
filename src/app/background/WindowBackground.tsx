@@ -29,10 +29,10 @@ function Wallpaper({ image, fit, color, display, blurred }: BackgroundState & { 
     if (!image) return;
     let ignore = false;
     const picture = new Image();
+    const target = canvas.current;
     picture.src = image;
     picture.decode().then(
       () => {
-        const target = canvas.current;
         const context = target?.getContext('2d');
         if (ignore || !target || !context) return;
         const scale = blurred ? blurScale : devicePixelRatio;
@@ -56,6 +56,9 @@ function Wallpaper({ image, fit, color, display, blurred }: BackgroundState & { 
     );
     return () => {
       ignore = true;
+      picture.src = '';
+      // Память канвы лежит в видеопамяти и иначе ждала бы сборщика мусора.
+      if (target) target.width = target.height = 0;
     };
   }, [image, fit, width, height, blurred]);
 

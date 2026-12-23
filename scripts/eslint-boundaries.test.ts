@@ -1,5 +1,8 @@
 import { ESLint } from 'eslint';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+
+// Первый разбор загружает всю конфигурацию ESLint: на занятом компьютере это десятки секунд.
+vi.setConfig({ testTimeout: 60_000 });
 
 /** Настоящая конфигурация проекта, но только правило границ: остальные требуют файл в tsconfig. */
 const eslint = new ESLint({

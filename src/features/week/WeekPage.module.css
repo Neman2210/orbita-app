@@ -19,7 +19,7 @@
 }
 
 .days strong {
-  font: 680 2.25rem / 0.9 var(--font-display);
+  font: 680 1.5rem / 1.1 var(--font);
 }
 
 .days .today {

@@ -75,10 +75,11 @@ function missing(family: string, required: string): string[] {
   });
 }
 
-it.each(['Sofia Sans Extra Condensed', 'Onest', 'Martian Mono'])('%s содержит русские буквы и цифры', (family) => {
-  expect(missing(family, 'АБВГДЕЁЖЯабвгдеёжя№—«»…0123456789%')).toEqual([]);
+it('в приложении один шрифт, четыре набора символов', () => {
+  expect(faces.map((face) => face.family)).toEqual(Array(4).fill('Commissioner'));
 });
 
-it('Onest, шрифт текстов пользователя, содержит казахские буквы', () => {
-  expect(missing('Onest', 'ӘәҒғҚқҢңӨөҰұҮүҺһІі')).toEqual([]);
+it('содержит русские и казахские буквы, цифры и знаки', () => {
+  expect(missing('Commissioner', 'АБВГДЕЁЖЯабвгдеёжя№—–«»…0123456789%:₸')).toEqual([]);
+  expect(missing('Commissioner', 'ӘәҒғҚқҢңӨөҰұҮүҺһІі')).toEqual([]);
 });

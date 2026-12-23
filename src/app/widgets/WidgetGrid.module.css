@@ -31,16 +31,17 @@
   min-width: 0;
 }
 
-/* Режим правки: содержимое приглушено, на первом плане управление. */
-.editing .content {
-  opacity: 0.5;
-}
+/*
+ * Режим правки: содержимое приглушает вуаль поверх карточки. Прозрачность самой карточки не годится:
+ * сквозь неё проступили бы обои, и на белых текст пропал бы.
+ */
 
 .controls {
   position: absolute;
   inset: 0;
   z-index: 1;
   border-radius: var(--r-card);
+  background: color-mix(in srgb, var(--bg) var(--veil), transparent);
   box-shadow: inset 0 0 0 1.5px var(--accent-line);
   cursor: grab;
 }
@@ -96,11 +97,8 @@
   z-index: 2;
 }
 
-.slot[data-dragging] .content {
-  opacity: 0.9;
-}
-
 .slot[data-dragging] .controls {
+  background: transparent;
   cursor: grabbing;
   box-shadow:
     inset 0 0 0 2px var(--accent),

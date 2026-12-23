@@ -68,34 +68,62 @@ const activeMode = ({ choice, desktop, problem }: Snapshot): BackgroundMode =>
 
 const problemOf = (state: BackgroundState) => (state.available ? null : transparencyOff);
 
-async function connect(): Promise<void> {
+/** Подключение к обоям. Одно на всё приложение, сколько бы раз подряд ни переключили фон. */
+let connection: { ready: Promise<void>; close: () => void } | null = null;
+
+function open(): { ready: Promise<void>; close: () => void } {
   const { desktop } = getPlatform();
-  if (!desktop || snapshot.desktop) return;
-  try {
-    const state = await desktop.getBackground();
-    desktop.onBackground((next) => {
-      // Новая картинка могла починить прежнюю ошибку, сдвиг окна нет.
-      const sameImage = next.image === snapshot.desktop?.image;
-      const stillBroken = sameImage && snapshot.problem === brokenImage ? brokenImage : null;
-      publish({ desktop: next, problem: problemOf(next) ?? stillBroken });
-    });
-    publish({ desktop: state, problem: problemOf(state) });
-  } catch {
-    publish({ problem: 'Не удалось прочитать обои рабочего стола.' });
+  let closed = desktop === null;
+  let unsubscribe: (() => void) | undefined;
+  const accept = (next: BackgroundState) => {
+    if (closed) return;
+    // Новая картинка могла починить прежнюю ошибку, сдвиг окна нет.
+    const sameImage = next.image === snapshot.desktop?.image;
+    const stillBroken = sameImage && snapshot.problem === brokenImage ? brokenImage : null;
+    publish({ desktop: next, problem: problemOf(next) ?? stillBroken });
+  };
+  const start = async () => {
+    if (!desktop) return;
+    unsubscribe = desktop.onBackground(accept);
+    try {
+      accept(await desktop.getBackground());
+    } catch {
+      if (!closed) publish({ problem: 'Не удалось прочитать обои рабочего стола.' });
+    }
+  };
+  return {
+    ready: start(),
+    close() {
+      closed = true;
+      unsubscribe?.();
+      void desktop?.releaseBackground();
+      publish({ desktop: null, problem: null });
+    },
+  };
+}
+
+/** Приводит подключение к выбранному режиму: в «Обычном» картинка и сообщения о движении окна не нужны. */
+async function connect(): Promise<void> {
+  if (snapshot.choice.mode === 'solid') {
+    connection?.close();
+    connection = null;
+    return;
   }
+  connection ??= open();
+  await connection.ready;
 }
 
 /** До первого рендера: сохранённый фон появляется сразу, без вспышки обычного. */
 export async function initBackground(): Promise<void> {
   if (!getPlatform().desktop) return;
   publish({ choice: readChoice() });
-  if (snapshot.choice.mode !== 'solid') await connect();
+  await connect();
 }
 
 export async function setBackground(choice: BackgroundChoice): Promise<void> {
   localStorage.setItem(storageKey, JSON.stringify(choice));
   publish({ choice });
-  if (choice.mode !== 'solid') await connect();
+  await connect();
 }
 
 /** Картинку не удалось открыть: формат незнаком или файл исчез. */

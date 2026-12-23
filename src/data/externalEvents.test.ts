@@ -70,6 +70,44 @@ it('источники не трогают строки друг друга, д�
   expect(await api.externalEvents.list({ from, to, sources: ['campus'] })).toEqual([]);
 });
 
+it('две недели одного расписания не затирают друг друга', async () => {
+  const next = { from: '2026-12-28', to: '2027-01-03' };
+  await api.externalEvents.replaceRange('campus', { from, to, kinds: externalEventKinds }, campusWeek(from));
+  await api.externalEvents.replaceRange('campus', { ...next, kinds: externalEventKinds }, campusWeek(next.from));
+  expect(await api.externalEvents.list({ from, to })).toHaveLength(10);
+  expect(await api.externalEvents.list(next)).toHaveLength(10);
+});
+
+it('повтор id внутри одной пачки отклоняется целиком', async () => {
+  const range = { from, to, kinds: lessonKinds };
+  await api.externalEvents.replaceRange('campus', range, [lesson('old', from)]);
+  await expect(
+    api.externalEvents.replaceRange('campus', range, [lesson('a', from), lesson('a', to)]),
+  ).rejects.toThrow('дважды');
+  expect((await api.externalEvents.list({ from, to })).map(({ externalId }) => externalId)).toEqual(['old']);
+});
+
+it('занятие, перенесённое в другой диапазон, не оставляет старую строку', async () => {
+  const moved = '2026-12-29';
+  await api.externalEvents.replaceRange('campus', { from, to, kinds: lessonKinds }, [lesson('a', to, { courseId: 'c' })]);
+  await api.externalEvents.replaceRange('campus', { from: moved, to: moved, kinds: lessonKinds }, [
+    lesson('a', moved, { courseId: 'c', title: 'Другое название' }),
+  ]);
+  expect(await api.externalEvents.list({ from, to: moved })).toMatchObject([{ date: moved }]);
+});
+
+it.each([
+  ['другой вид', { kind: 'exam' }],
+  ['другой курс', { courseId: 'other' }],
+] as const)('занятый чужим событием id отклоняется, а не стирает его: %s', async (_name, change) => {
+  await api.externalEvents.replaceRange('campus', { from, to, kinds: lessonKinds }, [lesson('a', from, { courseId: 'c' })]);
+  const later = { from: '2026-12-29', to: '2026-12-29', kinds: externalEventKinds };
+  await expect(
+    api.externalEvents.replaceRange('campus', later, [lesson('a', later.from, { courseId: 'c', ...change })]),
+  ).rejects.toThrow('занят');
+  expect(await api.externalEvents.list({ from, to: later.to })).toMatchObject([{ date: from, kind: 'lecture' }]);
+});
+
 it('при любой ошибке остаётся прежний набор', async () => {
   await api.externalEvents.replaceRange('campus', { from, to, kinds: lessonKinds }, [lesson('old', from)]);
   const broken = [

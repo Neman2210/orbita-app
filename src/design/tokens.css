@@ -2,16 +2,15 @@
 :root {
   color-scheme: dark;
 
-  --font-display: 'Sofia Sans Extra Condensed', 'Onest', 'Arial Narrow', sans-serif;
-  --font-body: 'Onest', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-mono: 'Martian Mono', 'Onest', ui-monospace, monospace;
+  /* Начертание одно, различие делают размер и насыщенность. */
+  --font: 'Commissioner', system-ui, -apple-system, 'Segoe UI', sans-serif;
 
   --t-caption: 0.6875rem;
   --t-sm: 0.8125rem;
   --t-base: 0.9375rem;
   --t-lg: 1.125rem;
   --t-xl: 1.625rem;
-  --t-title: 2.75rem;
+  --t-title: 2.125rem;
 
   --r-xs: 6px;
   --r-sm: 10px;

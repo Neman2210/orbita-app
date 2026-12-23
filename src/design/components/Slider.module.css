@@ -7,7 +7,6 @@
 
 .slider output {
   color: var(--text);
-  font-variant-numeric: tabular-nums;
 }
 
 .slider input {
