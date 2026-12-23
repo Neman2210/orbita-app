@@ -631,6 +631,8 @@ test('папки: вложенность, переименование, пере
   );
   await folderAction(page, 'Физика', 'Новая папка внутри');
   await createFolder(page, 'Опыты');
+  // Перезагрузка раньше этого оборвала бы запись в базу.
+  await expect(folderLink(page, 'Опыты')).toBeVisible();
   await openFolders(page);
   await folderAction(page, 'Опыты', 'Переименовать');
   await page.getByRole('dialog').getByLabel('Название').fill('Лаборатория');
