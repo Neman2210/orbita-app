@@ -46,16 +46,55 @@ export function taskItem(task: Task, date: IsoDate, done = task.done): TaskItem 
   };
 }
 
-/** Дела на указанные дни: разовые и повторы, без убранных. */
+/** Общий корень серии и всех частей, на которые её разделили через «Этот и следующие». */
+export const seriesRoot = ({ id, seriesId, recurrence }: Task): string => (recurrence === null ? id : (seriesId ?? id));
+
+export type OccurrenceStatus = TaskOccurrence['status'];
+
+/** Убранный повтор важнее отметки: его уже заменило отдельное дело. */
+export const mergeStatus = (a: OccurrenceStatus | undefined, b: OccurrenceStatus): OccurrenceStatus => (a === 'skipped' ? a : b);
+
+/**
+ * Кому из частей серии принадлежит день. Обычно части не пересекаются: у прежней стоит `until`. Но два
+ * устройства без сети могли разделить серию в разных местах, и тогда день берёт часть, начатая позже.
+ */
+function isReplaced(part: Task, others: readonly Task[], day: IsoDate): boolean {
+  const root = seriesRoot(part);
+  return others.some((other) => {
+    if (other.id === part.id || other.id === root || (other.date ?? '') > day) return false;
+    if (part.id === root) return true;
+    const order = (other.date ?? '').localeCompare(part.date ?? '') || other.updatedAt - part.updatedAt || other.id.localeCompare(part.id);
+    return order > 0;
+  });
+}
+
+/**
+ * Дела на указанные дни: разовые и повторы, без убранных. Отметки общие для всех частей серии: другое
+ * устройство могло отметить повтор раньше, чем узнало о разделении.
+ */
 export function taskItems(tasks: readonly Task[], marks: readonly TaskOccurrence[], days: readonly IsoDate[]): TaskItem[] {
-  const statuses = new Map(marks.map(({ taskId, date, status }) => [taskKey(taskId, date), status]));
+  const parts = new Map<string, Task[]>();
+  const roots = new Map<string, string>();
+  for (const task of tasks) {
+    if (task.recurrence === null || task.date === null) continue;
+    const root = seriesRoot(task);
+    roots.set(task.id, root);
+    parts.set(root, [...(parts.get(root) ?? []), task]);
+  }
+  const statuses = new Map<string, OccurrenceStatus>();
+  for (const { taskId, date, status } of marks) {
+    const key = taskKey(roots.get(taskId) ?? taskId, date);
+    statuses.set(key, mergeStatus(statuses.get(key), status));
+  }
   return tasks.flatMap((task) => {
     const { date, recurrence } = task;
     if (date === null) return [];
     if (recurrence === null) return days.includes(date) ? [taskItem(task, date)] : [];
+    const root = seriesRoot(task);
     return days
-      .filter((day) => occursOn({ date, recurrence }, day) && statuses.get(taskKey(task.id, day)) !== 'skipped')
-      .map((day) => taskItem(task, day, statuses.get(taskKey(task.id, day)) === 'done'));
+      .filter((day) => occursOn({ date, recurrence }, day) && statuses.get(taskKey(root, day)) !== 'skipped')
+      .filter((day) => !isReplaced(task, parts.get(root) ?? [], day))
+      .map((day) => taskItem(task, day, statuses.get(taskKey(root, day)) === 'done'));
   });
 }
 
@@ -105,14 +144,16 @@ const kindColors: Record<ExternalEventKind, SwatchName> = {
 
 export function eventItem(event: ExternalEvent): EventItem {
   const start = event.startTime === null ? null : toMinutes(event.startTime);
-  const end = event.endTime === null ? null : toMinutes(event.endTime);
+  const finish = event.endTime === null ? null : toMinutes(event.endTime);
+  // Занятие 23:00–01:00 занимает день до полуночи, а подпись говорит настоящий конец.
+  const end = start === null || finish === null || finish === start ? null : finish > start ? finish : event.kind === 'deadline' ? null : minutesInDay;
   return {
     kind: 'event',
     key: event.id,
     title: event.title,
     date: event.date,
     start,
-    end: start !== null && end !== null && end > start ? end : null,
+    end,
     done: statusOf(event)?.isDone ?? false,
     event,
   };

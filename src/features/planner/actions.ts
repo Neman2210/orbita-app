@@ -8,11 +8,12 @@ import {
   type Recurrence,
   type SwatchName,
   type Task,
+  type TaskOccurrence,
 } from '@/data';
 import { showToast } from '@/design';
-import { addDays, fromMinutes, toMinutes, weekdayOf, type IsoDate } from '@/lib/date';
+import { addDays, fromMinutes, startOfWeek, toMinutes, weekdayOf, type IsoDate } from '@/lib/date';
 import { daysBetween, minutesInDay } from './dates';
-import { taskKey, type TaskItem } from './items';
+import { mergeStatus, seriesRoot, taskKey, type OccurrenceStatus, type TaskItem } from './items';
 import { nextOccurrence, occursOn, ruleWeekdays } from './recurrence';
 
 export interface TaskDraft {
@@ -66,15 +67,40 @@ export async function createTask(draft: TaskDraft): Promise<Task> {
   return repos.tasks.create({ ...aligned(draft), order: Date.now() });
 }
 
-const markOf = async (taskId: string, date: IsoDate) => {
-  const mark = await repos.taskOccurrences.get(taskOccurrenceId(taskId, date));
-  return mark?.deletedAt === null ? mark : undefined;
-};
+/** Корень и все части серии. Удалённые тоже: их отметки могли прийти с другого устройства. */
+async function familyOf(task: Task): Promise<Task[]> {
+  const root = seriesRoot(task);
+  const [first, parts] = [await repos.tasks.get(root), await repos.tasks.list({ where: { field: 'seriesId', equals: root }, includeDeleted: true })];
+  const family = parts.filter(({ recurrence }) => recurrence !== null);
+  return first && first.id !== task.id ? [first, ...family] : [task, ...family.filter(({ id }) => id !== task.id)];
+}
+
+/** Живые отметки всех частей серии начиная с `from`. */
+async function marksOf(family: readonly Task[], from: IsoDate, to?: IsoDate): Promise<TaskOccurrence[]> {
+  const marks: TaskOccurrence[] = [];
+  for (const { id } of family) {
+    const own = await repos.taskOccurrences.list({
+      where: { field: 'taskId', equals: id },
+      filter: ({ date }) => date >= from && (to === undefined || date <= to),
+    });
+    marks.push(...own);
+  }
+  return marks;
+}
+
+/** Сделан ли повтор по базе: пока форма открыта, его могли отметить в другом окне. */
+async function isDoneNow({ task, date }: TaskItem): Promise<boolean> {
+  if (task.recurrence === null) return (await repos.tasks.get(task.id))?.done ?? task.done;
+  const marks = await marksOf(await familyOf(task), date, date);
+  return marks.some(({ status }) => status === 'done') && !marks.some(({ status }) => status === 'skipped');
+}
 
 /** Повтор становится отдельным делом. id выводится: два устройства без сети не создадут два дела. */
-async function detach({ task, date, done }: TaskItem, fields: Partial<Task>): Promise<Task> {
+async function detach(item: TaskItem, fields: Partial<Task>): Promise<Task> {
+  const { task, date } = item;
+  const done = await isDoneNow(item);
   await repos.taskOccurrences.upsert(taskOccurrenceId(task.id, date), { taskId: task.id, date, status: 'skipped' });
-  return repos.tasks.upsert(deriveId('task-detached', task.id, date), {
+  return repos.tasks.upsert(deriveId('task-detached', seriesRoot(task), date), {
     title: task.title,
     note: task.note,
     date,
@@ -92,13 +118,28 @@ async function detach({ task, date, done }: TaskItem, fields: Partial<Task>): Pr
   });
 }
 
+/** Одинаковый на всех устройствах id части, начатой с повтора `date`. Занятый живой записью пропускаем. */
+async function partId(root: string, date: IsoDate): Promise<string> {
+  for (let attemptNumber = 0; ; attemptNumber++) {
+    const id = deriveId('task-following', root, date, attemptNumber);
+    const known = await repos.tasks.get(id);
+    if (!known || known.deletedAt !== null) return id;
+  }
+}
+
 const isSameSet = (a: readonly number[], b: readonly number[]) => a.length === b.length && a.every((day) => b.includes(day));
 
-/** Меняет повтор `item.date` и все следующие. Прошлые вместе с отметками остаются в старой серии. */
+/**
+ * Меняет повтор `item.date` и все следующие. Прошлые вместе с отметками остаются в старой части.
+ * Всё, что создаётся, получает выводимый id: одинаковая правка на двух устройствах сойдётся в одну запись,
+ * а разные части разведёт `taskItems`.
+ */
 async function changeFollowing(item: TaskItem, draft: TaskDraft & { date: IsoDate }): Promise<{ id: string; date: IsoDate }> {
   const task = await repos.tasks.get(item.task.id);
   if (!task?.recurrence || task.date === null || task.deletedAt !== null) throw new RecordDeletedError('tasks', item.task.id);
   const series = { date: task.date, recurrence: task.recurrence };
+  const root = seriesRoot(task);
+  const family = await familyOf(task);
   const shift = daysBetween(item.date, draft.date);
   const cut = draft.date < item.date ? draft.date : item.date;
 
@@ -114,41 +155,96 @@ async function changeFollowing(item: TaskItem, draft: TaskDraft & { date: IsoDat
       movedWeekday = weekdayOf(item.date);
       const others = before.filter((day) => day !== movedWeekday);
       recurrence.weekdays = [...new Set([...others, weekdayOf(draft.date)])].sort((a, b) => a - b);
-      if (others.length > 0 && recurrence.interval === 1) date = cut;
+      // На другую неделю уходит вся серия: иначе перенос со среды на среду ничего бы не изменил.
+      const isSameWeek = startOfWeek(item.date) === startOfWeek(draft.date);
+      if (others.length > 0 && recurrence.interval === 1 && isSameWeek) date = cut;
     }
   }
-  const next = aligned({ ...draft, date, recurrence });
-  const marks = await repos.taskOccurrences.list({
-    where: { field: 'taskId', equals: task.id },
-    filter: (mark) => mark.date >= cut,
-  });
+  // Последний повтор унесли за конец серии: конец идёт за ним, иначе дело пропало бы.
+  if (recurrence?.until && recurrence.until < date) recurrence = { ...recurrence, until: date };
+  let next = aligned({ ...draft, date, recurrence });
 
-  const hasPast = cut > task.date && nextOccurrence({ ...series, recurrence: { ...task.recurrence, until: addDays(cut, -1) } }, task.date) !== null;
-  const reset = next.recurrence === null ? { done: item.done, doneAt: item.done ? Date.now() : null } : { done: false, doneAt: null, top3Slot: null };
+  // Повтор 31-го числа в феврале стоит 28-го. Начни серия с него, она навсегда осталась бы на 28-м.
+  const shortened: IsoDate[] = [];
+  const isMonthly = recurrence?.freq === 'monthly' && series.recurrence.freq === 'monthly' && shift === 0;
+  if (recurrence && isMonthly && item.date.slice(8) !== task.date.slice(8)) {
+    const rule = { date: task.date, recurrence };
+    let day: IsoDate | null = item.date;
+    while (day !== null && day.slice(8) !== task.date.slice(8)) {
+      shortened.push(day);
+      day = nextOccurrence(rule, addDays(day, 1));
+    }
+    next = day === null ? { ...next, recurrence: null } : { ...next, date: day };
+  }
+
+  const statuses = new Map<IsoDate, OccurrenceStatus>();
+  const marks = await marksOf(family, cut);
+  for (const mark of marks) statuses.set(mark.date, mergeStatus(statuses.get(mark.date), mark.status));
+  const wasDone = statuses.get(item.date) === 'done';
+
+  // Короткие месяцы до первого настоящего числа становятся разовыми делами с той же правкой.
+  for (const day of shortened) {
+    if (statuses.get(day) === 'skipped') continue;
+    const single = { ...item, task, date: day };
+    await detach(single, { ...draft, date: day });
+  }
+  const isOnlyShortened = shortened.length > 0 && next.recurrence === null;
+
+  const last = { ...task.recurrence, until: addDays(cut, -1) };
+  const hasPast = cut > task.date && nextOccurrence({ ...series, recurrence: last }, task.date) !== null;
+  // Ушло за другую часть серии: дальше это самостоятельная серия, иначе части спорили бы за дни.
+  const target = next.date ?? item.date;
+  const leaves = family.some(
+    ({ id, date: start, deletedAt }) =>
+      id !== task.id && id !== root && deletedAt === null && start !== null && (start > item.date ? target >= start : target <= start),
+  );
   let id = task.id;
-  if (hasPast) {
-    await repos.tasks.update(task.id, ({ recurrence: current }) => ({
-      recurrence: current && { ...current, until: addDays(cut, -1) },
-    }));
-    ({ id } = await repos.tasks.create({ ...next, goalId: task.goalId, sourceRef: task.sourceRef, order: task.order }));
+  if (hasPast || leaves || isOnlyShortened) {
+    if (hasPast) await repos.tasks.update(task.id, { recurrence: last });
+    else await repos.tasks.softDelete(task.id);
+    if (!isOnlyShortened) {
+      id = await partId(root, item.date);
+      await repos.tasks.upsert(id, {
+        ...next,
+        goalId: task.goalId,
+        sourceRef: task.sourceRef,
+        order: task.order,
+        seriesId: leaves || next.recurrence === null ? null : root,
+        done: next.recurrence === null && wasDone,
+        doneAt: next.recurrence === null && wasDone ? Date.now() : null,
+      });
+    }
+    // Другое устройство могло продлить старую часть: убранные дни помечены и отдельно.
+    const until = shortened.length > 0 ? cut : (next.date ?? cut);
+    for (let day = nextOccurrence(series, cut); day !== null && day < until; day = nextOccurrence(series, addDays(day, 1))) {
+      await repos.taskOccurrences.upsert(taskOccurrenceId(task.id, day), { taskId: task.id, date: day, status: 'skipped' });
+    }
   } else {
-    await repos.tasks.update(task.id, { ...next, ...reset });
+    const isSingle = next.recurrence === null;
+    await repos.tasks.update(task.id, {
+      ...next,
+      top3Slot: null,
+      done: isSingle && wasDone,
+      doneAt: isSingle && wasDone ? Date.now() : null,
+      ...(isSingle ? { seriesId: null } : {}),
+    });
   }
 
   // Отметки следующих повторов переезжают вместе с ними.
-  const moved = marks.map((mark) => {
-    const follows = movedWeekday === null || weekdayOf(mark.date) === movedWeekday;
+  if (!isOnlyShortened && (id !== task.id || shift !== 0)) {
     const isDaily = next.recurrence?.freq === 'daily' && next.recurrence.interval === 1;
-    return { mark, date: follows && !isDaily ? addDays(mark.date, shift) : mark.date };
-  });
-  if (id !== task.id || shift !== 0) {
-    for (const { mark } of moved) await repos.taskOccurrences.softDelete(mark.id);
-    for (const { mark, date: day } of moved) {
+    const kept = new Set(shortened);
+    for (const mark of marks) if (!kept.has(mark.date) && (id === task.id || mark.date >= (next.date ?? ''))) await repos.taskOccurrences.softDelete(mark.id);
+    for (const [from, status] of statuses) {
+      // Чужие пометки прежней части к этим повторам не относятся.
+      if (!occursOn(series, from)) continue;
+      const follows = !isDaily && (movedWeekday === null || weekdayOf(from) === movedWeekday);
+      const day = follows ? addDays(from, shift) : from;
       if (next.date === null || next.recurrence === null || !occursOn({ date: next.date, recurrence: next.recurrence }, day)) continue;
-      await repos.taskOccurrences.upsert(taskOccurrenceId(id, day), { taskId: id, date: day, status: mark.status });
+      await repos.taskOccurrences.upsert(taskOccurrenceId(id, day), { taskId: id, date: day, status });
     }
   }
-  return { id, date: draft.date };
+  return shortened.length > 0 ? { id: deriveId('task-detached', root, item.date), date: item.date } : { id, date: draft.date };
 }
 
 /** Сохраняет правку. Возвращает ключ, под которым дело теперь видно. */
@@ -162,7 +258,8 @@ export function saveTask(item: TaskItem, draft: TaskDraft, scope: Scope = 'one')
         ...next,
         // Место в топ-3 относится к дню, повторы отмечаются отдельно.
         ...(next.date !== current.date || next.recurrence ? { top3Slot: null } : {}),
-        ...(next.recurrence ? { done: false, doneAt: null } : {}),
+        // Новая серия сама себе корень: дело могло быть вынесено из другой.
+        ...(next.recurrence ? { done: false, doneAt: null, seriesId: null } : {}),
       }));
       return taskKey(id, next.date ?? '');
     }
@@ -207,9 +304,18 @@ export async function nudgeTask(taskId: string, by: Nudge): Promise<Task> {
 }
 
 export async function setDone({ task, date }: TaskItem, done: boolean): Promise<void> {
-  if (task.recurrence === null) await repos.tasks.update(task.id, { done, doneAt: done ? Date.now() : null });
-  else if (done) await repos.taskOccurrences.upsert(taskOccurrenceId(task.id, date), { taskId: task.id, date, status: 'done' });
-  else await repos.taskOccurrences.softDelete(taskOccurrenceId(task.id, date));
+  if (task.recurrence === null) {
+    await repos.tasks.update(task.id, { done, doneAt: done ? Date.now() : null });
+    return;
+  }
+  await atomically(async () => {
+    if (done) {
+      await repos.taskOccurrences.upsert(taskOccurrenceId(task.id, date), { taskId: task.id, date, status: 'done' });
+      return;
+    }
+    // Отметка могла остаться у прежней части серии.
+    for (const { id } of await marksOf(await familyOf(task), date, date)) await repos.taskOccurrences.softDelete(id);
+  });
 }
 
 /** Удаляет дело или повтор. Возвращает отмену. */
@@ -225,7 +331,8 @@ export function deleteTask({ task, date }: TaskItem, scope: Scope = 'one'): Prom
       return () => repos.tasks.update(task.id, { recurrence });
     }
     const id = taskOccurrenceId(task.id, date);
-    const before = await markOf(task.id, date);
+    const known = await repos.taskOccurrences.get(id);
+    const before = known?.deletedAt === null ? known : undefined;
     await repos.taskOccurrences.upsert(id, { taskId: task.id, date, status: 'skipped' });
     return () =>
       before ? repos.taskOccurrences.upsert(id, { taskId: task.id, date, status: before.status }) : repos.taskOccurrences.softDelete(id);
