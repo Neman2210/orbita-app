@@ -20,7 +20,7 @@
 
 .number {
   width: 18px;
-  font: 700 1.625rem / 1 var(--font-display);
+  font: 700 1.25rem / 1 var(--font);
   color: var(--accent);
 }
 
@@ -45,7 +45,11 @@
   font-size: 0.6875rem;
   line-height: 1;
   color: var(--text-3);
-  font-variant-numeric: tabular-nums;
+}
+
+/* Цифры шрифта разной ширины: линии начинаются ровно только при постоянной колонке. */
+.timeline li span {
+  width: 32px;
 }
 
 .timeline li::after {

@@ -83,9 +83,9 @@ test('после первой загрузки всё открывается б�
     await expect(page.locator('main h1')).toBeVisible();
   }
   const fonts = await page.evaluate(async () => {
-    const families = ['Sofia Sans Extra Condensed', 'Onest', 'Martian Mono'];
-    await Promise.all(families.map((family) => document.fonts.load(`500 16px "${family}"`, 'Дa')));
-    return families.map((family) => [...document.fonts].some((face) => face.family.includes(family) && face.status === 'loaded'));
+    // Русская, латинская и казахская буквы лежат в разных файлах шрифта.
+    const loaded = await Promise.all(['Д', 'a', 'Қ'].map((char) => document.fonts.load('500 16px Commissioner', char)));
+    return loaded.map((faces) => faces.some((face) => face.status === 'loaded'));
   });
   expect(fonts).toEqual([true, true, true]);
 });
@@ -252,4 +252,20 @@ test('уменьшенная прозрачность убирает размы�
   const nav = page.getByRole('navigation', { name: 'Разделы' });
   expect(await nav.evaluate((element) => getComputedStyle(element).backdropFilter)).toBe('none');
   expect(await nav.locator('a').first().evaluate((element) => getComputedStyle(element).transitionProperty)).toBe('none');
+});
+
+test('подписи не обрезаются на узком экране', async ({ page }) => {
+  await page.setViewportSize(isPhone(page) ? { width: 360, height: 780 } : { width: 800, height: 700 });
+  for (const { path } of sections) {
+    await openApp(page, path);
+    const cut = await page.locator('h1, h2, h3, nav a, button, label').evaluateAll((elements) =>
+      elements
+        // Кнопка-значок шире своей картинки намеренно: у неё увеличена зона касания.
+        .filter((element) => element.textContent && !element.closest('.visually-hidden'))
+        .filter((element) => element.getBoundingClientRect().width > 1)
+        .filter((element) => element.scrollWidth > element.clientWidth + 1)
+        .map((element) => element.textContent),
+    );
+    expect({ path, cut }).toEqual({ path, cut: [] });
+  }
 });

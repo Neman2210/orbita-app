@@ -19,6 +19,22 @@ async function center(target: Locator) {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
+/** Насколько далеко от центра кольца заходит текст: 1 это внутренний край дуги. */
+const ringFill = (page: Page) =>
+  page.getByRole('progressbar', { name: 'Сколько дня прошло' }).evaluate((ring) => {
+    const box = ring.getBoundingClientRect();
+    if (box.width === 0) return null;
+    const [x, y, inner] = [box.x + box.width / 2, box.y + box.height / 2, (box.width / 2) * 0.86];
+    const corners = [...ring.querySelectorAll('time, time + span')].flatMap((element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const text = range.getBoundingClientRect();
+      if (text.width === 0) return [];
+      return [text.left, text.right].flatMap((left) => [text.top, text.bottom].map((top) => Math.hypot(left - x, top - y)));
+    });
+    return Math.max(...corners) / inner;
+  });
+
 /** Сетка без наложений и дыр. */
 async function expectTidyGrid(page: Page) {
   await page.waitForTimeout(350);
@@ -219,6 +235,33 @@ test('каждый виджет в каждом размере помещает�
       }),
     );
     expect({ title, clipped }).toEqual({ title, clipped: [] });
+  }
+});
+
+test('время в кольце не прижимается к дуге ни в одном размере', async ({ page }) => {
+  // 30 декабря, 20:08 в Алматы: самые широкие цифры шрифта и в дате, и во времени.
+  await page.clock.setFixedTime(new Date('2026-12-30T15:08:00Z'));
+  await openApp(page);
+  expect(await ringFill(page)).toBeLessThan(0.88);
+  for (const [size, width, height] of [
+    ['S', 420, 180],
+    ['M', 330, 240],
+    ['M', 460, 300],
+    ['L', 460, 460],
+    ['L', 362, 364],
+    ['XL', 900, 420],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await page.goto(`/widget/today-date?size=${size}`);
+    await expect(page.locator('main h1')).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    expect(await ringFill(page), `${size} ${width}x${height}`).toBeLessThan(0.88);
+    const gap = await page.locator('main').evaluate((main) => {
+      const date = main.querySelector('h1')?.getBoundingClientRect();
+      const ring = main.querySelector('[role="progressbar"]')?.getBoundingClientRect();
+      return date && ring ? ring.left - date.right : 0;
+    });
+    expect(gap, `дата и кольцо, ${size} ${width}x${height}`).toBeGreaterThan(8);
   }
 });
 

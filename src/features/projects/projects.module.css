@@ -21,7 +21,7 @@
 
 .metrics dd {
   margin: 0;
-  font: 680 2rem / 0.9 var(--font-display);
+  font: 700 1.625rem / 1 var(--font);
   color: var(--text-3);
 }
 
@@ -44,7 +44,7 @@
 
 .rows dd {
   margin: 0;
-  font: 680 1.625rem / 1 var(--font-display);
+  font: 700 1.25rem / 1 var(--font);
   color: var(--text-3);
 }
 

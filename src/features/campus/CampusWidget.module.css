@@ -17,8 +17,7 @@
 }
 
 .when strong {
-  font: 680 1.5rem / 0.9 var(--font-display);
-  font-variant-numeric: tabular-nums;
+  font: 700 1.1875rem / 1 var(--font);
   color: var(--accent);
 }
 
@@ -59,7 +58,7 @@
 }
 
 .single .when strong {
-  font-size: 2.5rem;
+  font-size: 2rem;
 }
 
 .single .what > :first-child {

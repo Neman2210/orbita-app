@@ -63,7 +63,8 @@
   justify-self: start;
   gap: 9px;
   border-radius: var(--r-sm);
-  font: 650 1.75rem / 1 var(--font-display);
+  font: 700 1.375rem / 1.2 var(--font);
+  letter-spacing: -0.01em;
 }
 
 /* Поверх обоев название стоит на своей «пилюле», как меню. */
