@@ -1,7 +1,7 @@
 import type { ContestMark } from '@/data';
 import { parseIsoDate, type IsoDate } from '@/lib/date';
 import { dueDate, isOpen, type FoundContest, type Geo, type Priority } from './engine';
-import { markKeyOf, matchMarks } from './match';
+import { markKeyOf, matchMarks, notesOf, withMarkDates } from './match';
 import { defaultFilters, type Filters } from './settings';
 
 /** Событие вместе с отметками владельца и всем, что нужно строке списка. */
@@ -10,6 +10,8 @@ export interface Contest {
   event: FoundContest;
   /** Новейшая отметка. */
   mark: ContestMark | null;
+  /** Заметки всех отметок события. */
+  note: string;
   marks: ContestMark[];
   /** Источник больше не показывает событие, оно известно только по отметке. */
   gone: boolean;
@@ -27,25 +29,29 @@ const daysBetween = (from: IsoDate, to: IsoDate) =>
 
 const normal = (text: string) => ` ${text.toLowerCase().replaceAll('ё', 'е').replace(/[^\p{L}\p{N}+#]+/gu, ' ')}`;
 
-function toContest(event: FoundContest, marks: ContestMark[], gone: boolean, today: IsoDate): Contest {
+function toContest(found: FoundContest, marks: ContestMark[], gone: boolean, today: IsoDate): Contest {
+  const event = withMarkDates(found, marks, today);
+  const note = notesOf(marks);
   const { deadline, start, title, about, place, source, type } = event;
   const due = dueDate(event, today);
   return {
     id: gone ? `mark:${marks[0]?.id}` : `event:${markKeyOf(event)}`,
     event,
     mark: marks[0] ?? null,
+    note,
     marks,
     gone,
     due,
     dueWord: !due ? '' : deadline ? 'подать до' : due === start ? 'начало' : 'идёт до',
     left: due ? daysBetween(today, due) : null,
-    words: normal([title, about, place, source, type, marks[0]?.note ?? ''].join(' ')),
+    words: normal([title, about, place, source, type, note].join(' ')),
   };
 }
 
-const fromMark = ({ eventKey, title, url, deadline, source }: ContestMark): FoundContest => ({
-  key: eventKey, title, url, deadline, source, link: null, about: '', type: '', geo: 'unknown', place: '', start: null,
-  end: null, prize: '', notes: [], audience: [], major: false, also: [], priority: 4, isNew: false,
+const fromMark = ({ eventKey, title, url, deadline, start, source }: ContestMark): FoundContest => ({
+  key: eventKey, title, url, deadline, source, link: null, about: '', type: '', geo: 'unknown', place: '', start,
+  // Конец отметка не помнит: прошедшее начало показываем как прошедший срок.
+  end: start, prize: '', notes: [], audience: [], major: false, also: [], aliases: [], priority: 4, isNew: false,
 });
 
 const byDue = (a: Contest, b: Contest) =>

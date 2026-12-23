@@ -359,6 +359,42 @@ test('с клавиатуры: скрытие переводит фокус на
   await expect(page.getByRole('link', { name: 'Орбитальный хакатон' })).toBeVisible();
 });
 
+test('фокус не теряется, когда исчезает последняя строка', async ({ page }) => {
+  await withSites(page);
+  await openApp(page, '/contests');
+  await finished(page);
+  await row(page, 'Орбитальный хакатон').getByRole('button', { name: 'Сохранить' }).click();
+  await show(page, /^Сохранённые 1$/);
+  const saved = row(page, 'Орбитальный хакатон').getByRole('button', { name: 'Сохранено' });
+  await expect(page.locator('main li h3')).toHaveCount(1);
+  await saved.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Сохранённых пока нет')).toBeVisible();
+  await expect(page.getByRole('radio', { name: 'Сохранённые' })).toBeFocused();
+});
+
+test('включённый впервые источник предлагают спросить', async ({ page }) => {
+  await withSites(page);
+  await openApp(page, '/settings');
+  await page.getByText('Источники', { exact: true }).click();
+  const toggle = page.getByRole('switch', { name: 'Codeforces' });
+  for (const name of (await page.locator('main details label').allTextContents()).filter((title) => title !== 'Hack Club')) {
+    await page.locator('main details').getByText(name, { exact: true }).click();
+    await expect(page.getByRole('switch', { name })).not.toBeChecked();
+  }
+  await goTo(page, 'Конкурсы');
+  await finished(page);
+  await goTo(page, 'Настройки');
+  await page.getByText('Источники', { exact: true }).click();
+  await page.getByText('Codeforces', { exact: true }).click();
+  await expect(toggle).toBeChecked();
+  await goTo(page, 'Конкурсы');
+  await expect(page.getByText('Есть источники, которых ещё не спрашивали')).toBeVisible();
+  await page.getByRole('button', { name: 'Спросить' }).click();
+  await expect(page.getByRole('link', { name: 'Demo Round 1' })).toBeVisible();
+  await expect(page.getByText('Есть источники, которых ещё не спрашивали')).toHaveCount(0);
+});
+
 test('настройки меняют список без сети и следующий поиск', async ({ page }) => {
   await withSites(page);
   await openApp(page, '/contests');

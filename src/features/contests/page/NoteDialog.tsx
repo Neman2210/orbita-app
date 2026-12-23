@@ -5,7 +5,7 @@ import type { Contest } from '../view';
 
 /** Заметка сохраняется при любом закрытии окна: набранное не теряется. */
 export function NoteDialog({ contest, onClose }: { contest: Contest; onClose: () => void }) {
-  const saved = contest.mark?.note ?? '';
+  const saved = contest.note;
   const [text, setText] = useState(saved);
   const close = () => {
     if (text.trim() !== saved) void setNote(contest.event, contest.marks, text);

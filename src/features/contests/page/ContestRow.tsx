@@ -1,18 +1,20 @@
 import { Bookmark, BookmarkCheck, ExternalLink, EyeOff, NotebookPen, Send, Undo2 } from 'lucide-react';
-import { memo, type MouseEvent } from 'react';
+import { memo, useLayoutEffect, useRef } from 'react';
 import { Button, IconButton } from '@/design';
 import type { IsoDate } from '@/lib/date';
 import { cx } from '@/lib/cx';
-import { setStatus, type MarkStatus } from '../marks';
+import { setStatus, unhide, type MarkStatus } from '../marks';
 import { dueText, geoTitles, shortDate, type Contest } from '../view';
 import styles from './ContestRow.module.css';
 import { linkProps } from './openLink';
 
-/** Строка исчезнет, и фокус пропал бы вместе с ней: переводим его на соседнюю. */
-function focusNeighbour({ currentTarget }: MouseEvent): void {
-  const row = currentTarget.closest('li');
-  const neighbour = row?.nextElementSibling ?? row?.previousElementSibling;
-  neighbour?.querySelector<HTMLElement>('a')?.focus({ preventScroll: true });
+/** Строка с фокусом исчезает: переводим его на соседнюю, а после последней на переключатель «Показать». */
+function passFocus(row: HTMLElement): void {
+  if (!row.contains(document.activeElement)) return;
+  const rows = [...document.querySelectorAll<HTMLElement>('main li[data-contest]')];
+  const at = rows.indexOf(row);
+  const next = (rows[at + 1] ?? rows[at - 1])?.querySelector<HTMLElement>('a');
+  (next ?? document.querySelector<HTMLElement>('main [role="radiogroup"] input:checked'))?.focus({ preventScroll: true });
 }
 
 export const ContestRow = memo(function ContestRow({
@@ -24,7 +26,15 @@ export const ContestRow = memo(function ContestRow({
   today: IsoDate;
   onNote: (contest: Contest) => void;
 }) {
-  const { event, mark, marks, gone, due, left } = contest;
+  const row = useRef<HTMLLIElement>(null);
+  useLayoutEffect(() => {
+    const element = row.current;
+    return () => {
+      if (element) passFocus(element);
+    };
+  }, []);
+
+  const { event, mark, marks, note, gone, due, left } = contest;
   const status = mark?.status ?? null;
   const soon = left !== null && left >= 0 && left <= 3;
   const place = event.place && event.place.toLowerCase() !== 'online' ? event.place : geoTitles[event.geo];
@@ -34,7 +44,7 @@ export const ContestRow = memo(function ContestRow({
   const setMark = (next: MarkStatus | null) => void setStatus(event, marks, next);
 
   return (
-    <li className={styles.row}>
+    <li ref={row} data-contest className={styles.row}>
       <p className={cx(styles.when, soon && styles.soon, left !== null && left < 0 && styles.past)}>
         <strong>{due ? shortDate(due, today) : 'Без даты'}</strong>
         {due && <span>{dueText(contest)}</span>}
@@ -47,7 +57,7 @@ export const ContestRow = memo(function ContestRow({
         <p className={styles.facts}>{facts.join(' · ')}</p>
         {event.about && <p className={styles.about}>{event.about}</p>}
         {event.notes.length > 0 && <p className={styles.notes}>{event.notes.join(' · ')}</p>}
-        {mark?.note && <p className={styles.own}>{mark.note}</p>}
+        {note && <p className={styles.own}>{note}</p>}
         <p className={styles.sources}>
           <span>{event.source}</span>
           {event.link && (
@@ -67,10 +77,7 @@ export const ContestRow = memo(function ContestRow({
           <Button
             size="sm"
             icon={Undo2}
-            onClick={(click) => {
-              focusNeighbour(click);
-              setMark(mark?.note ? 'saved' : null);
-            }}
+            onClick={() => void unhide(event, marks)}
           >
             Вернуть
           </Button>
@@ -101,10 +108,7 @@ export const ContestRow = memo(function ContestRow({
               size="sm"
               icon={EyeOff}
               label="Скрыть"
-              onClick={(click) => {
-                focusNeighbour(click);
-                setMark('hidden');
-              }}
+              onClick={() => setMark('hidden')}
             />
           </>
         )}

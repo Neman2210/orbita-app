@@ -81,6 +81,7 @@ export default function ContestsPage() {
   const outdated = status !== null && status.key !== searchKey(config);
   const enabled = sourceNames.filter((name) => !config.disabledSources.includes(name));
   const failed = enabled.filter((name) => status?.sources[name]?.state === 'failed');
+  const unasked = status ? enabled.filter((name) => !status.sources[name]) : [];
   const change = (part: Partial<Filters>) => void updateSetting(filtersSetting, (current) => ({ ...current, ...part }));
   const count = (mark: 'saved' | 'applied') => data.contests.filter((contest) => contest.mark?.status === mark).length;
   const settled = Object.values(search.progress).filter(({ state }) => state !== 'running').length;
@@ -131,6 +132,21 @@ export default function ContestsPage() {
       return hasList && (
         <Notice tone="warning" title={title} action={retry}>
           {titlesOf(failed)}.{hasOld && ' Их прошлые находки остались в списке.'}
+        </Notice>
+      );
+    }
+    if (unasked.length > 0 && hasList) {
+      return (
+        <Notice
+          tone="info"
+          title="Есть источники, которых ещё не спрашивали"
+          action={
+            <Button size="sm" onClick={() => void startSearch(unasked)}>
+              Спросить
+            </Button>
+          }
+        >
+          {titlesOf(unasked)}.
         </Notice>
       );
     }

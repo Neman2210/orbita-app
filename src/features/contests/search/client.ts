@@ -13,6 +13,11 @@ export interface Engine {
   close(): void;
 }
 
+/** Столько Worker может молчать, пока ждёт сайты: каждый запрос ограничен 15 секундами. */
+const silenceLimit = 60_000;
+/** Столько ждём ответа на отмену, прежде чем остановить Worker силой. */
+const cancelLimit = 3_000;
+
 interface Link {
   send(message: ToEngine): void;
   close(): void;
@@ -83,6 +88,19 @@ function startWorker(): Worker | null {
   }
 }
 
+const hung = 'поиск завис и остановлен';
+
+function watchdog(onSilence: () => void) {
+  let timer = setTimeout(onSilence, silenceLimit);
+  return {
+    reset: () => {
+      clearTimeout(timer);
+      timer = setTimeout(onSilence, silenceLimit);
+    },
+    stop: () => clearTimeout(timer),
+  };
+}
+
 /** Одновременно выполняется одна работа: `collect` или `assemble`. После неё нужен `close`. */
 export function openEngine(): Engine {
   let handle: (message: FromEngine) => void = () => undefined;
@@ -91,25 +109,49 @@ export function openEngine(): Engine {
   return {
     collect: ({ config, only, signal, onProgress }) =>
       new Promise((resolve, reject) => {
+        const watch = watchdog(() => reject(new Error(hung)));
+        let grace: ReturnType<typeof setTimeout> | undefined;
+        const settle = () => {
+          watch.stop();
+          clearTimeout(grace);
+        };
         handle = (message) => {
+          watch.reset();
           if (message.type === 'progress') onProgress(message.status);
-          else if (message.type === 'collected') resolve(message.result);
-          else if (message.type === 'failed') reject(new Error(message.message));
+          else if (message.type === 'collected') {
+            settle();
+            resolve(message.result);
+          } else if (message.type === 'failed') {
+            settle();
+            reject(new Error(message.message));
+          }
           else if (message.type === 'request') {
             const { id, request } = message;
             void getPlatform()
               .http.request({ ...request, signal })
               .catch(() => ({ ok: false, reason: 'failed', message: 'Запрос не выполнен.' }) as const)
-              .then((answer) => link.send({ type: 'response', id, answer }));
+              .then((answer) => {
+                watch.reset();
+                link.send({ type: 'response', id, answer });
+              });
           }
         };
-        signal.addEventListener('abort', () => link.send({ type: 'cancel' }), { once: true });
+        const cancel = () => {
+          link.send({ type: 'cancel' });
+          grace = setTimeout(() => {
+            settle();
+            resolve({ bySource: {}, status: [], cancelled: true });
+          }, cancelLimit);
+        };
+        signal.addEventListener('abort', cancel, { once: true });
         link.send({ type: 'collect', config, only });
-        if (signal.aborted) link.send({ type: 'cancel' });
+        if (signal.aborted) cancel();
       }),
     assemble: (input) =>
       new Promise((resolve, reject) => {
+        const watch = watchdog(() => reject(new Error(hung)));
         handle = (message) => {
+          watch.stop();
           if (message.type === 'assembled') resolve(message.result);
           else if (message.type === 'failed') reject(new Error(message.message));
         };

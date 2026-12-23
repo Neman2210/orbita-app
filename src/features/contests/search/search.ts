@@ -148,13 +148,16 @@ async function save({ bySource, status, cancelled }: Collected, config: ContestC
   }
 
   await forgetNovelty(firstTime);
-  const complete = answered && !cancelled;
   const kept = previous?.updatedAt ?? null;
+  // Повтор одного источника это не полный поиск, если остальных ещё ни разу не спрашивали.
+  const everyoneAsked = sourceNames.every((name) => config.disabledSources.includes(name) || sources[name]);
+  const complete = answered && !cancelled && (!isRetry || (kept === null && everyoneAsked));
   await rebuild(config);
   await statusCache.write({
-    updatedAt: complete ? (isRetry ? (kept ?? now) : now) : kept,
+    updatedAt: complete ? now : kept,
     attemptAt: now,
-    key: isRetry && previous ? previous.key : key,
+    // Отменённый поиск с новыми каналами не считается: подсказка «настройки изменились» должна остаться.
+    key: previous && (isRetry || !complete) ? previous.key : key,
     sources,
   });
 }

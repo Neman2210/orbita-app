@@ -30,11 +30,11 @@ const jam = (name: string, website = 'https://jam.example/1') =>
 const event = (change: Partial<FoundContest> = {}): FoundContest => ({
   source: 'Devpost', title: 'Космический хакатон', url: 'https://a.example/1', link: null, about: '', type: 'Хакатон',
   geo: 'online', place: '', start: null, end: null, deadline: addDays(today, 5), prize: '', notes: [], audience: [],
-  major: false, key: 'космическийхакатон', also: [], priority: 1, isNew: false, ...change,
+  major: false, key: 'космическийхакатон', also: [], aliases: [], priority: 1, isNew: false, ...change,
 });
 const mark = (change: Partial<ContestMark> = {}): ContestMark => ({
   id: 'a', createdAt: 1, updatedAt: 1, deletedAt: null, deviceId: 'd', eventKey: 'космическийхакатон', status: 'saved',
-  note: '', title: 'Космический хакатон', url: 'https://a.example/1', deadline: null, source: '', ...change,
+  note: '', title: 'Космический хакатон', url: 'https://a.example/1', deadline: null, start: null, source: '', aliases: [], ...change,
 });
 const marksNow = () => repos.contestMarks.list();
 const titles = async () => (await listCache.read())?.events.map(({ title }) => title).sort();
