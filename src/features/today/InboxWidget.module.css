@@ -1,0 +1,53 @@
+.count {
+  font-size: 0.75rem;
+  color: var(--text-2);
+}
+
+.list {
+  flex: 1;
+  min-height: 0;
+  margin-top: var(--s-2);
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.list.small {
+  margin-top: 0;
+}
+
+.list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+}
+
+.list li + li {
+  border-top: 1px solid var(--line);
+}
+
+.list button {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  border-radius: var(--r-xs);
+  text-align: left;
+}
+
+.list button span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.small button span {
+  font-size: var(--t-sm);
+}
+
+@media (pointer: coarse), (max-width: 767px) {
+  .list li,
+  .list button {
+    min-height: 44px;
+  }
+}
