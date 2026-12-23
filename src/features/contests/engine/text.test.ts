@@ -14,6 +14,12 @@ describe('pattern', () => {
     expect(word.test('қкод')).toBe(false);
     expect(pattern(String.raw`^\w+$`).test('қазақ_2027')).toBe(true);
     expect(pattern(String.raw`^\W+$`).test('· — 🔥')).toBe(true);
+    for (const letters of ['𝗛𝗮𝗰𝗸', 'Ⅷ', '①', '½', 'ＡＢ１', 'ﬁ']) {
+      expect(pattern(String.raw`^\w+$`).test(letters), letters).toBe(true);
+    }
+    for (const marks of ['№', '™', '🔥', '→', '★', '₸', '\u200d', ' ']) {
+      expect(pattern(String.raw`^\W+$`).test(marks), marks).toBe(true);
+    }
     expect(pattern(String.raw`^[^\w«]+`).exec('▞ «Имя»')?.[0]).toBe('▞ ');
   });
 });
