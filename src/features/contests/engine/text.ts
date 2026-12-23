@@ -122,9 +122,29 @@ export function oneLine(text: string, limit = 0): string {
 // eslint-disable-next-line no-control-regex
 const invisible = /[\u0000-\u0008\u000b-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g;
 
+/** Эти имена в обычном тексте не встречаются. Остальные бывают и словами: `<math olympiad 2027>`. */
+const activeTags = new Set(['script', 'style', 'iframe', 'embed', 'svg', 'img', 'meta', 'textarea']);
+const textTags = new Set(
+  (
+    'a abbr article aside audio b base blockquote body br button center code del div em figure font footer form h1 h2 h3 h4 ' +
+    'h5 h6 head header hr html i input ins label li link main mark math nav object ol option p picture pre q s section ' +
+    'select small source span strong sub sup table tbody td template th thead title tr tt u ul video'
+  ).split(' '),
+);
+
+/** Тег HTML, а не слова в угловых скобках вроде `<k-12 2027>`. */
+function isTag(name: string, rest: string): boolean {
+  const tag = name.toLowerCase();
+  return activeTags.has(tag) || (textTags.has(tag) && (rest.includes('=') || /^\s*\/?$/.test(rest)));
+}
+
 /** Текст для показа: без тегов, даже если их прислали дважды закодированными. */
 export const plain = (text: string): string =>
-  text.replace(invisible, ' ').replace(/<!--|<\/?[a-z][^<>]{0,2000}>/gi, ' ');
+  text
+    .replace(invisible, ' ')
+    .replace(/<!--|<\/?([a-z][a-z\d]*)(?![a-z\d-])([^<>]{0,2000})>/gi, (found, name?: string, rest?: string) =>
+      name === undefined || isTag(name, rest ?? '') ? ' ' : found,
+    );
 
 /** Адрес, который можно показать ссылкой: только http и https, без логина внутри. */
 export function safeUrl(value: string | null | undefined): string | null {

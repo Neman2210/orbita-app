@@ -46,12 +46,14 @@ describe('collect', () => {
       cancelled: false,
       events: [{ title: 'Round 1', priority: 1, isNew: false, key: 'round1' }],
       status: [{ name: 'codeforces', state: 'done', pages: 1, found: 1, open: 1, error: '' }],
+      bySource: { codeforces: { state: 'done', events: [{ title: 'Round 1' }] } },
     });
   });
 
   it('упавшие источники видны в статусе и не мешают остальным', async () => {
     const { result } = run(({ url }) => (url.includes('codeforces') ? round('Round 1') : fail('denied')));
-    const { events, status } = await result;
+    const { bySource, events, status } = await result;
+    expect(bySource.devpost).toEqual({ state: 'failed', events: null });
     expect(events).toHaveLength(1);
     expect(status).toHaveLength(14);
     expect(status.filter(({ state }) => state === 'failed')).toHaveLength(13);
@@ -92,6 +94,37 @@ describe('collect', () => {
     expect(status[0]?.error).toContain('Мёртвая: лента с DOCTYPE отклонена');
   });
 
+  it('страница с кодом 200 без знакомого содержимого это ошибка', async () => {
+    const { result } = run(() => page('<!DOCTYPE html><title>Checking your browser...</title>'));
+    const { events, status } = await result;
+    expect(events).toEqual([]);
+    expect(status.map(({ name, state }) => [name, state])).toEqual(status.map(({ name }) => [name, 'failed']));
+    expect(status.every(({ error }) => error)).toBe(true);
+  });
+
+  it('каталог Stavleak может кончиться раньше, это не ошибка', async () => {
+    const card = '<a href="https://a.stavleak.example/ru"><h3 data-card-title="true">Hack</h3></a>';
+    const menu = '<nav><a href="/ru/hackathons">Хакатоны</a></nav>';
+    const { result } = run(({ url }) => page(url.includes('page=1') ? menu + card : menu), { only: ['stavleak'] });
+    expect((await result).status[0]).toMatchObject({ state: 'done', found: 1, error: '' });
+  });
+
+  it('ошибка в onProgress не мешает поиску', async () => {
+    const { result } = run(() => round('Round 1'), {
+      only: ['codeforces'],
+      onProgress: () => {
+        throw new Error('ui');
+      },
+    });
+    expect((await result).events).toHaveLength(1);
+  });
+
+  it('в ошибке поиска виден настоящий запрос', async () => {
+    const { result } = run(() => fail('denied'), { only: ['search'] });
+    const [status] = (await result).status;
+    expect(status?.error).toContain('«хакатон Казахстан 2027 регистрация»: сбой denied');
+  });
+
   it('поиск: не больше двух запросов сразу и пауза после каждого', async () => {
     let active = 0;
     let most = 0;
@@ -115,7 +148,7 @@ describe('collect', () => {
 
   it('Telegram идёт в историю не дальше настройки', async () => {
     let id = 100;
-    const { http, result } = run(() => page(`<div data-post="c/${(id -= 10)}"></div>`), {
+    const { http, result } = run(() => page(`<section class="tgme_channel_history"><div data-post="c/${(id -= 10)}"></div>`), {
       only: ['telegram'],
       config: { ...defaultConfig, telegramChannels: ['c'], telegramPages: 3 },
     });
@@ -136,8 +169,10 @@ describe('collect', () => {
         },
       },
     );
-    const { cancelled, events, status } = await result;
+    const { bySource, cancelled, events, status } = await result;
     expect(cancelled).toBe(true);
+    expect(bySource.codeforces?.events).toHaveLength(1);
+    expect(bySource.search).toEqual({ state: 'cancelled', events: null });
     expect(events).toHaveLength(1);
     expect(status.filter(({ state }) => state === 'cancelled')).toHaveLength(13);
     expect(seen.filter(({ state }) => state === 'running').length).toBeGreaterThanOrEqual(14);

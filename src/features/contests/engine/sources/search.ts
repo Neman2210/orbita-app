@@ -55,14 +55,12 @@ export const search: Source = {
   title: 'Веб-поиск',
   async run(context) {
     let silent = 0;
+    const queries = context.config.searchQueries.map((query) => query.replaceAll('{year}', String(context.season)));
     const pages = await context.each(
-      context.config.searchQueries,
+      queries,
       2,
       async (query) => {
-        const page = await context.form('https://html.duckduckgo.com/html/', {
-          q: query.replaceAll('{year}', String(context.season)),
-          df: 'm',
-        });
+        const page = await context.form('https://html.duckduckgo.com/html/', { q: query, df: 'm' });
         await context.pause(1000);
         if (page.includes('result__a')) return parseSearch(page, context);
         silent++;

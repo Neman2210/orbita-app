@@ -45,6 +45,11 @@ export interface SourceStatus {
   ms: number;
 }
 
+/** `events: null`: источник не ответил или поиск отменён. Это не пустой список, прежний кеш им не затирать. */
+export type SourceFindings =
+  | { state: 'done' | 'partial'; events: ContestEvent[] }
+  | { state: 'failed' | 'cancelled'; events: null };
+
 export interface CollectOptions {
   http: HttpFunction;
   clock: Clock;
@@ -61,8 +66,8 @@ export interface CollectResult {
   events: FoundContest[];
   seen: SeenState;
   status: SourceStatus[];
-  /** Находки каждого источника до склейки: их можно сохранить и подставить, если он в другой раз не ответит. */
-  bySource: Partial<Record<SourceName, ContestEvent[]>>;
+  /** Находки каждого опрошенного источника до склейки. Их можно сохранить и подставить, если он в другой раз не ответит. */
+  bySource: Partial<Record<SourceName, SourceFindings>>;
   cancelled: boolean;
 }
 
@@ -97,9 +102,9 @@ export async function collect(options: CollectOptions): Promise<CollectResult> {
   const results = await Promise.all(names.map((name) => runSource(name, options, startedAt, today)));
 
   const bySource: CollectResult['bySource'] = {};
-  for (const { status, events } of results) bySource[status.name] = events;
+  for (const { status, findings } of results) bySource[status.name] = findings;
   await clock.sleep(0);
-  const list = assemble(results.flatMap(({ events }) => events), { config, today, seen });
+  const list = assemble(results.flatMap(({ findings }) => findings.events ?? []), { config, today, seen });
   return {
     today,
     ...list,
@@ -114,13 +119,17 @@ async function runSource(
   { http, clock, config, signal, onProgress }: CollectOptions,
   startedAt: number,
   today: IsoDate,
-): Promise<{ status: SourceStatus; events: ContestEvent[] }> {
+): Promise<{ status: SourceStatus; findings: SourceFindings }> {
   const source = sources[name];
   const errors: string[] = [];
   let status: SourceStatus = { name, title: source.title, state: 'running', pages: 0, found: 0, open: 0, error: '', ms: 0 };
   const report = (change: Partial<SourceStatus>) => {
     status = { ...status, ...change, ms: clock.now() - startedAt };
-    onProgress?.(status);
+    try {
+      onProgress?.(status);
+    } catch {
+      // Ошибка в интерфейсе не должна останавливать поиск и терять найденное.
+    }
   };
   const throwIfCancelled = () => {
     if (signal?.aborted) throw new CancelledError();
@@ -208,20 +217,25 @@ async function runSource(
   };
 
   report({});
-  let events: ContestEvent[] = [];
+  const finish = (findings: SourceFindings, change: Partial<SourceStatus>) => {
+    report({ ...change, state: findings.state });
+    return { status, findings };
+  };
   try {
-    events = (await source.run(context)).slice(0, maxEventsPerSource);
-    report({
-      state: errors.length ? 'partial' : 'done',
-      error: errors.join('; '),
-      found: events.length,
-      open: events.filter((event) => isOpen(event, today)).length,
-    });
+    const events = (await source.run(context)).slice(0, maxEventsPerSource);
+    return finish(
+      { state: errors.length ? 'partial' : 'done', events },
+      {
+        error: errors.join('; '),
+        found: events.length,
+        open: events.filter((event) => isOpen(event, today)).length,
+      },
+    );
   } catch (error) {
-    if (isCancelled(error)) report({ state: 'cancelled', error: 'поиск отменён' });
-    else report({ state: 'failed', error: messageOf(error) });
+    return isCancelled(error)
+      ? finish({ state: 'cancelled', events: null }, { error: 'поиск отменён' })
+      : finish({ state: 'failed', events: null }, { error: messageOf(error) });
   }
-  return { status, events };
 }
 
 /** Отмена срабатывает сразу, даже если сеть не слушает сигнал. */

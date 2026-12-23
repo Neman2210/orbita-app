@@ -1,12 +1,14 @@
 import { dateOf } from '../dates';
 import { unescapeAttribute } from '../entities';
 import { makeEvent, type ContestEvent } from '../event';
-import { isEvent, type Source } from '../source';
+import { isEvent, recognised, type Source } from '../source';
 import { between, inside, textOf } from '../text';
+
+const cardMark = 'itemType="https://schema.org/Event"';
 
 export const parseMlh = (page: string): ContestEvent[] =>
   page
-    .split('itemType="https://schema.org/Event"')
+    .split(cardMark)
     .slice(1)
     .map((card) => {
       const prop = (name: string) => unescapeAttribute(between(card, `itemProp="${name}" content="`, '"') ?? '');
@@ -32,6 +34,6 @@ export const mlh: Source = {
     const [year, month] = context.today.split('-').map(Number);
     // Сезон лиги начинается в июле и называется по следующему году.
     const season = (year ?? 0) + ((month ?? 0) >= 7 ? 1 : 0);
-    return parseMlh(await context.get(`https://www.mlh.com/seasons/${season}/events`));
+    return parseMlh(recognised(await context.get(`https://www.mlh.com/seasons/${season}/events`), cardMark));
   },
 };

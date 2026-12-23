@@ -116,6 +116,13 @@ describe('чужие данные', () => {
     expect(plain('<<b>script>')).not.toMatch(/<\w/);
   });
 
+  it('слова в угловых скобках остаются', () => {
+    for (const text of ['<k-12 всероссийский конкурс 2027>', '<b 2027>', '<math olympiad>', 'if a <b and c> d']) expect(plain(text)).toBe(text);
+    for (const text of ['<b>', '</p>', '<br/>', '<a href="x">', '<script defer>', '<IMG src=x onerror=alert(1)>', '<!--']) {
+      expect(plain(text), text).toBe(' ');
+    }
+  });
+
   it('событие без названия или ссылки не создаётся', () => {
     expect(makeEvent({ source: 'x', title: ' ', url: 'https://a.example' })).toBeNull();
     expect(makeEvent({ source: 'x', title: 'Хакатон', url: 'mailto:a@b.example' })).toBeNull();

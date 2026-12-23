@@ -48,8 +48,10 @@ export function parseOlymphack(script: string, { today }: ParseContext): Contest
   const from = script.indexOf('olympiads: [');
   const to = script.indexOf('\n  schools: [', from);
   if (from < 0 || to < 0) throw new Error('формат страницы изменился');
+  const parts = script.slice(from, to).split(/\n[ \t]+\{\s*slug: /).slice(1);
+  if (!parts.length) throw new Error('формат страницы изменился');
   const events: ContestEvent[] = [];
-  for (const part of script.slice(from, to).split(/\n[ \t]+\{\s*slug: /).slice(1)) {
+  for (const part of parts) {
     const slug = new RegExp(`^${quoted}`, 's').exec(part)?.[1];
     if (!slug) continue;
     const stagesAt = part.indexOf('stages: [');

@@ -235,13 +235,15 @@ it('Zindi', () => {
 });
 
 it('DrivenData', () => {
-  const card = (active: number, purse: string) =>
+  const card = (active: number, purse: string, href = '/competitions/1/x/') =>
     `<div data-start_date="20261101" data-deadline="-120270215" data-status_active="${active}" data-total_prize_purse="${purse}">` +
-    `<h3 class="panel-competition-title">\n <a href="/competitions/1/x/" class="l">Flood &amp; Fire</a></h3><p class="color-body">Модель <span>ещё</span></p></div>`;
+    `<h3 class="panel-competition-title">\n <a href="${href}" class="l">Flood &amp; Fire</a></h3><p class="color-body">Модель <span>ещё</span></p></div>`;
   expect(parseDrivenData(card(1, '50000.0') + card(0, '1') + card(1, '0.0'))).toMatchObject([
     { title: 'Flood & Fire', url: 'https://www.drivendata.org/competitions/1/x/', deadline: '2027-02-15', prize: '$50,000', about: 'Модель' },
     { prize: '' },
   ]);
+  // Одна испорченная ссылка не отменяет остальные карточки.
+  expect(parseDrivenData(card(1, '1', 'http://[') + card(1, '2'))).toMatchObject([{ prize: '$2' }]);
 });
 
 describe('Ленты', () => {

@@ -40,6 +40,15 @@ export interface Source {
 
 export const isEvent = (event: ContestEvent | null): event is ContestEvent => event !== null;
 
+/**
+ * Страница с кодом 200 может оказаться проверкой «вы не робот» или новой вёрсткой. Без знакомых меток
+ * это ошибка источника, а не «ничего не найдено».
+ */
+export function recognised(page: string, ...marks: string[]): string {
+  if (marks.some((mark) => page.includes(mark))) return page;
+  throw new Error('страница не распознана: сайт сменил вёрстку или просит подтвердить, что вы не робот');
+}
+
 /** Число страниц из настроек, которые правит владелец. */
 export const pageCount = (value: number, max: number): number =>
   Math.min(max, Math.max(1, Math.trunc(value) || 1));

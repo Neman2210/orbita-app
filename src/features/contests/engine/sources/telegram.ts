@@ -6,7 +6,7 @@ import { dateOf, dateRange, findDates, findDeadline } from '../dates';
 import { unescapeAttribute } from '../entities';
 import { makeEvent, type ContestEvent, type Geo } from '../event';
 import { pattern } from '../pattern';
-import { eachPage, isEvent, pageCount, type ParseContext, type Source } from '../source';
+import { eachPage, isEvent, pageCount, recognised, type ParseContext, type Source } from '../source';
 import { between, head, inside, textOf, trimChars } from '../text';
 
 const upper = 'А-ЯЁA-Z';
@@ -106,7 +106,9 @@ export const telegram: Source = {
         const events: ContestEvent[] = [];
         let before = '';
         await eachPage(context, `@${channel}`, pageCount(telegramPages, 20), async () => {
-          const page = await context.get(`https://t.me/s/${encodeURIComponent(channel)}${before}`);
+          const url = `https://t.me/s/${encodeURIComponent(channel)}${before}`;
+          // У закрытого или несуществующего канала истории на странице нет.
+          const page = recognised(await context.get(url), 'tgme_channel_history');
           events.push(...parseTelegram(page, channel, context));
           const ids = [...page.matchAll(/data-post="[^"/]{1,64}\/(\d{1,12})/g)].map((match) => Number(match[1]));
           const oldest = ids.reduce((a, b) => Math.min(a, b), Infinity);

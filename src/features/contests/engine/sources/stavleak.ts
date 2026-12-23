@@ -2,10 +2,11 @@ import { classify } from '../classify';
 import { dateRange } from '../dates';
 import { unescapeAttribute } from '../entities';
 import { makeEvent, type ContestEvent, type Geo } from '../event';
-import { range, type ParseContext, type Source } from '../source';
+import { range, recognised, type ParseContext, type Source } from '../source';
 import { oneLine, textParts } from '../text';
 
 type Region = 'kz' | 'any';
+const cardMark = 'data-card-title="true"';
 
 const kzPlaces: Record<string, string> = { Офлайн: 'Казахстан, очно', Гибридный: 'Казахстан, очно и онлайн' };
 
@@ -24,7 +25,7 @@ function lastLink(markup: string): string | null {
 
 export function parseStavleak(page: string, region: Region, { today }: ParseContext): ContestEvent[] {
   const events: ContestEvent[] = [];
-  const chunks = page.split('data-card-title="true"');
+  const chunks = page.split(cardMark);
   for (const [index, chunk] of chunks.slice(1).entries()) {
     const card = chunk.split('</a>', 1)[0] ?? '';
     const parts = textParts(card.slice(card.indexOf('>') + 1));
@@ -72,7 +73,10 @@ export const stavleak: Source = {
       3,
       async ([region, page]) => {
         const query = `page=${page}${region === 'kz' ? '&geography=kazakhstan' : ''}`;
-        return parseStavleak(await context.get(`https://www.stavleak.com/ru/hackathons?${query}`), region, context);
+        const answer = await context.get(`https://www.stavleak.com/ru/hackathons?${query}`);
+        // Каталог может кончиться раньше шестой страницы: тогда карточек нет, а меню сайта на месте.
+        const marks = page === 1 ? [cardMark] : [cardMark, 'href="/ru/hackathons'];
+        return parseStavleak(recognised(answer, ...marks), region, context);
       },
       ([region, page]) => `${region === 'kz' ? 'Казахстан' : 'все'}, страница ${page}`,
     );
