@@ -64,6 +64,40 @@ test('палитра и свой цвет сохраняются после пе
   expect(await accent()).toBe(custom);
 });
 
+test('быстрый выбор и мгновенная перезагрузка: побеждает последний цвет', async ({ page }) => {
+  test.slow();
+  await openApp(page, '/settings');
+  const shown = () => page.evaluate(() => document.documentElement.style.getPropertyValue('--vivid'));
+  const pick = (names: string[]) =>
+    page.evaluate((titles) => {
+      const labels = [...document.querySelectorAll<HTMLElement>('[role="radiogroup"] label')];
+      for (const title of titles) labels.find((label) => label.textContent.trim() === title)?.click();
+      const color = document.documentElement.style.getPropertyValue('--vivid');
+      location.reload();
+      return color;
+    }, names);
+  for (const [first, last] of [
+    ['Красная', 'Графит'],
+    ['Жёлтая', 'Розовая'],
+    ['Графит', 'Красная'],
+    ['Сине-голубая', 'Оранжевая'],
+    ['Розовая', 'Жёлтая'],
+    ['Оранжевая', 'Фиолетовая'],
+  ] as const) {
+    const loaded = page.waitForEvent('load');
+    const chosen = await pick([first, last]);
+    await loaded;
+    // На экране, в кеше и в базе одно и то же, и позднее чтение базы ничего не возвращает назад.
+    await expect(page.getByRole('radio', { name: last })).toBeChecked();
+    await page.waitForTimeout(400);
+    expect(await shown(), `${first}, затем ${last}`).toBe(chosen);
+    await page.evaluate(() => localStorage.clear());
+    await page.reload();
+    await expect(page.getByRole('radio', { name: last })).toBeChecked();
+    expect(await shown(), `из базы: ${last}`).toBe(chosen);
+  }
+});
+
 test('выбор цвета сохраняется в базе, а не только в кеше страницы', async ({ page }) => {
   await openApp(page, '/settings');
   await page.getByText('Розовая', { exact: true }).click();

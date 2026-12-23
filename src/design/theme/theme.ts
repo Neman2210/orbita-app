@@ -14,11 +14,11 @@ export const presets = {
 export type PresetName = keyof typeof presets;
 export const presetNames = Object.keys(presets) as PresetName[];
 
-export interface ThemeChoice {
+export type ThemeChoice = {
   preset: PresetName | 'custom';
   /** Свой цвет `#rrggbb`. Хранится и тогда, когда выбрана готовая палитра. */
   custom: string;
-}
+};
 
 export const defaultTheme: ThemeChoice = { preset: 'green', custom: '#7c5cff' };
 
