@@ -18,4 +18,9 @@ export const projectsFeature: FeatureModule = {
       load: () => import('./ProjectsWidget'),
     },
   ],
+  settingsSections: [
+    { id: 'projects.keys', title: 'Ключи проектов', icon: ChartNoAxesColumn, order: 70, load: () => import('./KeysSection') },
+  ],
+  /** Записывает цифры дня. Без проектов в сеть ничего не идёт. */
+  onAppStart: async () => (await import('./start')).start(),
 };

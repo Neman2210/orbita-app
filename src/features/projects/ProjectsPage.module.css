@@ -1,0 +1,113 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+}
+
+.empty {
+  min-height: 56vh;
+}
+
+.period {
+  align-self: flex-start;
+  /* Под страницей могут лежать обои: у переключателя своя плотная подложка. */
+  background: linear-gradient(var(--field), var(--field)), var(--solid);
+}
+
+.busy svg {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    rotate: 1turn;
+  }
+}
+
+.project {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  min-width: 0;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+}
+
+.head h2 {
+  min-width: 0;
+  font-size: var(--t-lg);
+  font-weight: 700;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.mark {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: var(--r-pill);
+  background: var(--tone);
+  box-shadow: 0 0 14px var(--tone);
+}
+
+.status {
+  flex: none;
+  padding: 3px 10px;
+  border-radius: var(--r-pill);
+  font-size: 0.75rem;
+  color: var(--text-2);
+  background: var(--hover);
+}
+
+.menu {
+  flex: none;
+  margin-left: auto;
+}
+
+.description,
+.noSources,
+.consequence {
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.description {
+  max-width: 80ch;
+  white-space: pre-line;
+}
+
+.noSources {
+  font-size: var(--t-sm);
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
+.links a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: var(--r-pill);
+  font-size: var(--t-sm);
+  overflow-wrap: anywhere;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.links a:hover {
+  background: var(--hover);
+}
+
+@media (max-width: 767px) {
+  .links a {
+    min-height: 44px;
+  }
+}

@@ -1,0 +1,66 @@
+.form,
+.group {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.form {
+  gap: var(--s-4);
+}
+
+.group {
+  gap: var(--s-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.group > [role='radiogroup'] {
+  align-self: flex-start;
+}
+
+.label {
+  padding: 0;
+  font-size: var(--t-sm);
+  color: var(--text-2);
+}
+
+.group > legend {
+  margin-bottom: var(--s-2);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+  min-height: 44px;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.list small {
+  font-size: var(--t-sm);
+  color: var(--text-2);
+}
+
+/* Кнопка стоит напротив поля и тогда, когда под ним появилась подсказка. */
+.add,
+.addLink {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--s-2);
+}
+
+.addLink {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
+}
+
+.add > button,
+.addLink > button {
+  margin-top: calc(var(--t-sm) * 1.45 + 6px);
+}

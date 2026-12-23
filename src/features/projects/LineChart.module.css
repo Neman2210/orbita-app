@@ -1,0 +1,140 @@
+.chart {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--s-2) var(--s-3);
+  /* Место под половину подписи верхнего деления. */
+  padding-top: var(--s-2);
+}
+
+.scale,
+.dates {
+  font-size: var(--t-caption);
+  line-height: 1;
+  color: var(--text-3);
+}
+
+.scale {
+  position: relative;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.scale span {
+  position: absolute;
+  right: 0;
+  translate: 0 -50%;
+}
+
+.scale .widest {
+  position: static;
+  visibility: hidden;
+}
+
+.plot {
+  position: relative;
+  height: 190px;
+  border-radius: var(--r-xs);
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+
+.plot svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.grid,
+.line,
+.gap {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+}
+
+.grid {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.line {
+  stroke: var(--tone, var(--accent));
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.gap {
+  stroke: var(--text-3);
+  stroke-width: 1;
+  stroke-dasharray: 2 5;
+  opacity: 0.8;
+}
+
+.dot,
+.single,
+.cross {
+  position: absolute;
+  pointer-events: none;
+}
+
+.dot,
+.single {
+  width: 8px;
+  height: 8px;
+  translate: -50% -50%;
+  border-radius: var(--r-pill);
+  background: var(--tone, var(--accent));
+}
+
+.dot {
+  box-shadow: 0 0 0 2px var(--solid);
+}
+
+.single {
+  width: 6px;
+  height: 6px;
+}
+
+.cross {
+  inset-block: 0;
+  width: 1px;
+  background: var(--line-strong);
+}
+
+.tip {
+  position: absolute;
+  bottom: calc(100% - var(--s-3));
+  padding: 6px 10px;
+  border-radius: var(--r-sm);
+  font-size: var(--t-sm);
+  line-height: 1.2;
+  white-space: nowrap;
+  color: var(--text-2);
+  background: var(--solid);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  pointer-events: none;
+}
+
+.tip strong {
+  color: var(--text);
+}
+
+.dates {
+  grid-column: 2;
+  display: flex;
+  justify-content: space-between;
+}
+
+.spark {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+@media (max-width: 767px) {
+  .plot {
+    height: 160px;
+  }
+}
