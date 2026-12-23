@@ -26,6 +26,8 @@ export type Assignment = {
   returnComment: string | null;
   returnedAt: CampusMoment | null;
   hasPriorAttempt: boolean;
+  /** Часть полей не дошла. Среди них могла быть причина «не назначено вам» или возврат работы. */
+  incomplete: boolean;
 };
 
 export type Term = { id: string; title: string; from: IsoDate | null; to: IsoDate | null };
@@ -72,7 +74,7 @@ const assignmentSchema = z
     priorAttempt: z.unknown().optional(),
   })
   .transform(
-    ({ mySubmissionStatus, myReturnComment, myReturnedAt, priorAttempt, ...rest }): Assignment => ({
+    ({ mySubmissionStatus, myReturnComment, myReturnedAt, priorAttempt, ...rest }): Omit<Assignment, 'incomplete'> => ({
       ...rest,
       submission: mySubmissionStatus,
       returnComment: myReturnComment,
@@ -102,7 +104,7 @@ const termSchema = z
 export const assignmentKeys = ['assignments', 'courses', 'periods', 'coursePeriods', 'initialTerm'] as const;
 
 export function parseAssignments(page: FlightPage): Parsed<AssignmentsData> {
-  const report = new Report();
+  const report = new Report(page);
   const found = findList(
     page,
     {
@@ -116,7 +118,7 @@ export function parseAssignments(page: FlightPage): Parsed<AssignmentsData> {
   if (!found) return report.changed('assignments');
 
   const near = (name: string, schema: z.ZodType): unknown[] => {
-    const value = findNear(page, found.owner, name, (list) => Array.isArray(list) && list.some((item) => schema.safeParse(item).success));
+    const value = findNear(page, found.owner, name, (list) => Array.isArray(list) && list.some((item) => schema.safeParse(item).success), report);
     if (value === undefined) report.missingField(name);
     return (value as unknown[] | undefined) ?? [];
   };
@@ -125,16 +127,22 @@ export function parseAssignments(page: FlightPage): Parsed<AssignmentsData> {
   const termIds = new Set(terms.map(({ id }) => id));
 
   // `{ курс: [ключи периодов] }`
-  const links = findNear(page, found.owner, 'coursePeriods', isRecord);
+  const links = findNear(page, found.owner, 'coursePeriods', isRecord, report);
   if (links === undefined) report.missingField('coursePeriods');
+  const known = new Map<unknown, string[]>();
   for (const course of courses) {
     const keys = isRecord(links) && Object.hasOwn(links, course.id) ? links[course.id] : [];
     if (!Array.isArray(keys)) report.note('coursePeriods');
-    else course.termIds = [...new Set(keys as unknown[])].filter((key) => typeof key === 'string').filter((key) => termIds.has(key));
+    else {
+      const ids = known.get(keys) ?? [...new Set(keys as unknown[])].filter((key) => typeof key === 'string').filter((key) => termIds.has(key));
+      known.set(keys, ids);
+      course.termIds = ids;
+    }
   }
 
-  const initial = findNear(page, found.owner, 'initialTerm', (value) => typeof value === 'string');
+  const initial = findNear(page, found.owner, 'initialTerm', (value) => typeof value === 'string', report);
   const initialTermId = typeof initial === 'string' && termIds.has(initial) ? initial : null;
   if (initialTermId === null) report.missingField('initialTerm');
-  return report.done({ assignments: found.items, courses, terms, initialTermId }, found.items.length);
+  const assignments = found.items.map((item): Assignment => ({ ...item, incomplete: found.partial.has(item) }));
+  return report.done({ assignments, courses, terms, initialTermId }, found.items.length);
 }

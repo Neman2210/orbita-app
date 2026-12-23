@@ -4,12 +4,14 @@ import type { IsoDate } from '@/lib/date';
 import { assignmentState, type AssignmentState } from './assignmentRules';
 import type { Lesson } from './lessons';
 import type { Assignment } from './sources/assignments';
-import type { LessonType, ScheduleData } from './sources/schedule';
+import { distinctEvents, type LessonType, type ScheduleData } from './sources/schedule';
 
 /** Готово для `externalEvents.replaceRange('campus', range, events)`. */
 export interface EventBatch {
   range: { from: IsoDate; to: IsoDate; kinds: readonly ExternalEventKind[] };
   events: ExternalEventInput[];
+  /** Событий с датой вне разумных границ. В `events` их нет. */
+  outOfBounds: number;
 }
 
 /** Дальше этих дат событий не бывает, поэтому старые строки за краем нового набора не остаются. */
@@ -26,6 +28,7 @@ export const deadlineStatus: Record<Exclude<AssignmentState, 'not-assigned'>, st
   returned: 'RETURNED',
   closed: 'CLOSED',
   'no-submission': 'NO_SUBMISSION',
+  unclear: 'UNCLEAR',
 };
 
 /**
@@ -36,10 +39,15 @@ export const deadlineStatus: Record<Exclude<AssignmentState, 'not-assigned'>, st
  */
 export function deadlineEvents(assignments: readonly Assignment[], now: Date | number): EventBatch {
   const events = new Map<string, ExternalEventInput>();
+  let outOfBounds = 0;
   for (const assignment of assignments) {
     const { id, title, courseId, deadline } = assignment;
     const state = assignmentState(assignment, now);
-    if (deadline === null || state === 'not-assigned' || !inBounds(deadline)) continue;
+    if (deadline === null || state === 'not-assigned') continue;
+    if (!inBounds(deadline)) {
+      outOfBounds += 1;
+      continue;
+    }
     const isMidnight = deadline.time === '24:00';
     events.set(id, {
       externalId: `deadline:${id}`,
@@ -53,7 +61,7 @@ export function deadlineEvents(assignments: readonly Assignment[], now: Date | n
       status: deadlineStatus[state],
     });
   }
-  return { range: { from: firstDate, to: lastDate, kinds: ['deadline'] }, events: [...events.values()] };
+  return { range: { from: firstDate, to: lastDate, kinds: ['deadline'] }, events: [...events.values()], outOfBounds };
 }
 
 /** Незнакомый тип занятия остаётся занятием: иначе оно пропало бы. Его имя лежит в `Lesson.typeName`. */
@@ -73,7 +81,10 @@ export function scheduleEvents(
   schedule: Pick<ScheduleData, 'events' | 'term'>,
   { today }: { today: IsoDate },
 ): EventBatch {
-  const events: ExternalEventInput[] = lessons.filter(inBounds).map((lesson) => ({
+  const placed = lessons.filter(inBounds);
+  const exams = distinctEvents(schedule.events.filter(({ kind }) => kind === 'exam'));
+  const placedExams = exams.filter(({ from }) => inBounds({ date: from }));
+  const rows = placed.map((lesson): ExternalEventInput => ({
     externalId: lesson.id,
     kind: lessonKinds[lesson.type],
     title: lesson.title,
@@ -86,9 +97,8 @@ export function scheduleEvents(
     online: lesson.online,
     url: lesson.url,
   }));
-  for (const exam of schedule.events) {
-    if (exam.kind !== 'exam' || !inBounds({ date: exam.from })) continue;
-    events.push({
+  for (const exam of placedExams) {
+    rows.push({
       externalId: `exam:${exam.id}`,
       kind: 'exam',
       title: exam.title,
@@ -98,6 +108,8 @@ export function scheduleEvents(
       room: exam.room,
     });
   }
+  // Замена отклоняет весь набор из-за одного повтора id, поэтому он не должен дойти до неё.
+  const events = [...new Map(rows.map((row) => [row.externalId, row])).values()];
   const from = [today, schedule.term.from ?? today, ...events.map(({ date }) => date)].sort()[0] ?? today;
-  return { range: { from, to: lastDate, kinds: ['lecture', 'practice', 'exam'] }, events };
+  return { range: { from, to: lastDate, kinds: ['lecture', 'practice', 'exam'] }, events, outOfBounds: lessons.length - placed.length + exams.length - placedExams.length };
 }

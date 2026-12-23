@@ -1,6 +1,6 @@
 import { z } from '@/data';
 import type { IsoDate } from '@/lib/date';
-import { firstOf, labelOf, momentField, numberField, optionalId, softNumber, softText } from '../fields';
+import { firstOf, labelOf, momentField, numberField, optionalId, roomField, softNumber, softText } from '../fields';
 import { findList, Report, type Parsed } from '../find';
 import type { FlightPage } from '../flight';
 import { parseTimeOfDay } from '../time';
@@ -69,8 +69,8 @@ const lessonSchema = z
     date: momentField,
     startTime: softText,
     endTime: softText,
-    roomNumber: softText,
-    room: z.unknown().optional(),
+    roomNumber: roomField,
+    room: roomField,
     online: z.boolean().nullable().catch(null),
     status: softText,
   })
@@ -81,7 +81,7 @@ const lessonSchema = z
     date: raw.date.date,
     startTime: raw.startTime === null ? null : parseTimeOfDay(raw.startTime),
     endTime: raw.endTime === null ? null : parseTimeOfDay(raw.endTime),
-    room: raw.roomNumber ?? labelOf(raw.room),
+    room: raw.roomNumber ?? raw.room,
     online: raw.online,
     status: raw.status,
   }));
@@ -89,7 +89,7 @@ const lessonSchema = z
 export const attendanceKeys = ['courses', 'lessons'] as const;
 
 export function parseAttendance(page: FlightPage): Parsed<CourseAttendance[]> {
-  const report = new Report();
+  const report = new Report(page);
   const shape = {
     name: 'courses',
     schema: attendanceSchema,
@@ -101,7 +101,7 @@ export function parseAttendance(page: FlightPage): Parsed<CourseAttendance[]> {
 }
 
 export function parseAttendedLessons(page: FlightPage): Parsed<AttendedLesson[]> {
-  const report = new Report();
+  const report = new Report(page);
   const shape = { name: 'lessons', schema: lessonSchema, fields: ['date', 'startTime', 'endTime', 'roomNumber', 'status'] };
   const found = findList(page, shape, report);
   return found ? report.done(found.items, found.items.length) : report.changed('lessons');

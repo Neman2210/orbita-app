@@ -51,6 +51,9 @@ export function labelOf(value: unknown): string | null {
   return null;
 }
 
+/** Аудитория: строка, число или объект с названием. */
+export const roomField = z.unknown().optional().transform((value) => (typeof value === 'number' ? String(value) : labelOf(value)));
+
 /** Список подписей: курсы объявления, преподаватели, причины блокировки. */
 export const labelsField = z.unknown().optional().transform((value): string[] => {
   const items: unknown[] = Array.isArray(value) ? value : typeof value === 'string' ? value.split(/[,;]\s*/) : [value];

@@ -65,7 +65,7 @@ const courseGradeSchema = z.object({
 export const gradeKeys = ['courseGrades'] as const;
 
 export function parseGrades(page: FlightPage): Parsed<CourseGrade[]> {
-  const report = new Report();
+  const report = new Report(page);
   const found = findList(
     page,
     {

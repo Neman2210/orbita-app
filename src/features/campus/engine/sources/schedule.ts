@@ -1,9 +1,9 @@
 import { z } from '@/data';
 import type { IsoDate } from '@/lib/date';
-import { firstOf, labelOf, labelsField, linkField, momentField, optionalId, softFlag, softMoment, softText } from '../fields';
+import { firstOf, labelOf, labelsField, linkField, momentField, optionalId, roomField, softFlag, softMoment, softText } from '../fields';
 import { findList, findNear, isRecord, readList, Report, type Parsed } from '../find';
 import type { FlightPage } from '../flight';
-import { parseTimeOfDay, parseWeekday } from '../time';
+import { asEndOfDay, parseTimeOfDay, parseWeekday } from '../time';
 
 export type LessonType = 'lecture' | 'practice' | 'exam' | 'other';
 
@@ -33,6 +33,7 @@ export type Section = {
 };
 
 export type ScheduleEvent = {
+  /** Номер сайта. Без него или при повторе номера составлен из даты, начала и названия. */
   id: string;
   kind: 'holiday' | 'exam' | 'other';
   title: string;
@@ -40,6 +41,7 @@ export type ScheduleEvent = {
   /** Включительно. */
   to: IsoDate;
   startTime: string | null;
+  /** Может быть `24:00`. */
   endTime: string | null;
   room: string | null;
 };
@@ -68,12 +70,15 @@ const timeField = z.string().transform((value, context): string => {
   return z.NEVER;
 });
 
-const roomField = z.unknown().optional().transform((value) => (typeof value === 'number' ? String(value) : labelOf(value)));
-const teachersField = labelsField;
+/** Конец в полночь это `24:00` того же дня. */
+const endTimeField = z.preprocess(
+  (value) => (typeof value === 'string' && /^24:00(?::00)?$/.test(value) ? '00:00' : value),
+  timeField.transform((time) => (time === '00:00' ? '24:00' : time)).nullable(),
+).catch(null);
 
 const placeFields = {
   activityType: softText,
-  instructorNames: teachersField,
+  instructorNames: labelsField,
   roomNumber: roomField,
   room: roomField,
 };
@@ -83,7 +88,7 @@ const meetingSchema = z.looseObject({
   id: optionalId,
   day: z.unknown().optional().transform(parseWeekday),
   startTime: timeField,
-  endTime: timeField.nullable().catch(null),
+  endTime: endTimeField,
   online: softFlag,
   onlineUrl: linkField,
   meetingUrl: linkField,
@@ -144,7 +149,7 @@ const eventSchema = z
     endDate: softMoment,
     endsAt: softMoment,
     startTime: timeField.nullable().catch(null),
-    endTime: timeField.nullable().catch(null),
+    endTime: endTimeField,
     roomNumber: roomField,
     room: roomField,
   })
@@ -155,22 +160,51 @@ const eventSchema = z
       context.addIssue({ code: 'custom', path: [title === null ? 'title' : 'date'], message: 'Нет названия или даты' });
       return z.NEVER;
     }
-    const end = firstOf(raw.endsAt, raw.endDate) ?? start;
+    // Полночь это конец предыдущего дня, иначе праздник до 00:00 захватил бы лишние сутки.
+    const last = firstOf(raw.endsAt, raw.endDate);
+    const end = last && asEndOfDay(last);
+    const isAfter = end !== null && end.date >= start.date && (start.time === null || end.time === null || end.at > start.at);
     const type = [raw.type, raw.kind, raw.category].join(' ').toUpperCase();
     const kind = raw.isHoliday || /HOLIDAY|DAY_OFF|VACATION|BREAK/.test(type) ? 'holiday' : /EXAM/.test(type) ? 'exam' : 'other';
     // Время из даты годится, только если сайт назвал поле моментом: у `date` полночь по UTC это 05:00.
     const timed = raw.startsAt !== null;
     return {
-      id: raw.id ?? `${start.date}:${title}`,
+      id: raw.id ?? `${start.date}:${raw.startTime ?? (timed ? start.time : null) ?? ''}:${title}`,
       kind,
       title,
       from: start.date,
-      to: end.date < start.date ? start.date : end.date,
+      to: isAfter ? end.date : start.date,
       startTime: raw.startTime ?? (timed ? start.time : null),
-      endTime: raw.endTime ?? (raw.endsAt !== null ? end.time : null),
+      endTime: raw.endTime ?? (isAfter && raw.endsAt !== null ? end.time : null),
       room: raw.roomNumber ?? raw.room,
     };
   });
+
+/** Чем различаются события с одним номером, от важного к мелочам. */
+const eventTraits: ((event: ScheduleEvent) => string | null)[] = [
+  ({ from }) => from,
+  ({ startTime }) => startTime,
+  ({ title }) => title,
+  ({ room }) => room,
+  ({ endTime }) => endTime,
+  ({ to }) => to,
+  ({ kind }) => kind,
+];
+
+/**
+ * Полный повтор убирает, а разным событиям с одним номером даёт разные id. Они зависят только от самих
+ * событий, а не от порядка в ответе, поэтому при обновлении не меняются.
+ */
+export function distinctEvents(events: readonly ScheduleEvent[]): ScheduleEvent[] {
+  let result = [...new Map(events.map((event) => [JSON.stringify([event.id, ...eventTraits.map((trait) => trait(event))]), event])).values()];
+  for (const trait of eventTraits) {
+    const counts = new Map<string, number>();
+    for (const { id } of result) counts.set(id, (counts.get(id) ?? 0) + 1);
+    if (counts.size === result.length) break;
+    result = result.map((event) => ((counts.get(event.id) ?? 0) > 1 ? { ...event, id: `${event.id}:${trait(event) ?? ''}` } : event));
+  }
+  return result;
+}
 
 const timeslotSchema = z.looseObject({ startTime: timeField, endTime: timeField }).transform(({ startTime, endTime }) => ({ startTime, endTime }));
 
@@ -181,7 +215,7 @@ const nextSchema = z
 export const scheduleKeys = ['sections', 'meetingDates', 'next', 'timeslots', 'events', 'termStart', 'termEnd'] as const;
 
 export function parseSchedule(page: FlightPage): Parsed<ScheduleData> {
-  const report = new Report();
+  const report = new Report(page);
   const found = findList(
     page,
     { name: 'sections', schema: sectionSchema, fields: ['courseTitle', 'activityType', 'meetings'], critical: ['meetings'] },
@@ -194,7 +228,7 @@ export function parseSchedule(page: FlightPage): Parsed<ScheduleData> {
   // Занятия есть, но ни одно не прочиталось: показывать пустую неделю нельзя.
   if (expected > 0 && rawMeetings.every((list) => list.length === 0)) return report.changed('meetings');
 
-  const dates = readDates(findNear(page, found.owner, 'meetingDates', (value) => value !== undefined), report);
+  const dates = readDates(findNear(page, found.owner, 'meetingDates', (value) => value !== undefined, report), report);
   const sections = found.items.map((section, index): Section => {
     const sectionKey = section.id ?? section.sectionId ?? `${section.courseId ?? section.title}:${section.activityType ?? index}`;
     const meetings = (rawMeetings[index] ?? []).map((meeting): Meeting => {
@@ -203,7 +237,7 @@ export function parseSchedule(page: FlightPage): Parsed<ScheduleData> {
         key: meeting.id ?? `${sectionKey}:${meeting.day ?? ''}-${meeting.startTime}`,
         day: meeting.day,
         startTime: meeting.startTime,
-        endTime: meeting.endTime === '00:00' ? '24:00' : meeting.endTime,
+        endTime: meeting.endTime,
         room: firstOf(meeting.roomNumber, meeting.room, section.roomNumber, section.room),
         online: meeting.online,
         url: firstOf(meeting.onlineUrl, meeting.meetingUrl, meeting.link, meeting.url),
@@ -217,20 +251,20 @@ export function parseSchedule(page: FlightPage): Parsed<ScheduleData> {
   });
 
   const termDate = (name: string): IsoDate | null => {
-    const value = softMoment.parse(findNear(page, found.owner, name, (date) => typeof date === 'string'));
+    const value = softMoment.parse(findNear(page, found.owner, name, (date) => typeof date === 'string', report));
     if (value === null) report.missingField(name);
     return value?.date ?? null;
   };
   const near = (name: string): unknown[] => {
-    const value = findNear(page, found.owner, name, Array.isArray);
+    const value = findNear(page, found.owner, name, Array.isArray, report);
     if (value === undefined) report.missingField(name);
     return (value as unknown[] | undefined) ?? [];
   };
-  const next = nextSchema.safeParse(findNear(page, found.owner, 'next', isRecord));
+  const next = nextSchema.safeParse(findNear(page, found.owner, 'next', isRecord, report));
   const data: ScheduleData = {
     sections,
     term: { from: termDate('termStart'), to: termDate('termEnd') },
-    events: readList(near('events'), eventSchema, 'events', report),
+    events: distinctEvents(readList(near('events'), eventSchema, 'events', report)),
     timeslots: readList(near('timeslots'), timeslotSchema, 'timeslots', report),
     next: next.data ?? null,
   };

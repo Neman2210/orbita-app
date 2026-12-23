@@ -70,3 +70,10 @@ it('день недели', () => {
   expect(['MONDAY', 'SATURDAY', 'Sunday'].map(parseWeekday)).toEqual([1, 6, 7]);
   expect([1, 0, '', 'день', null].map(parseWeekday)).toEqual(Array(5).fill(null));
 });
+
+it('год остаётся четырёхзначным, а невозможный пояс это не дата', () => {
+  expect(parseMoment('9999-12-31T23:00:00Z')).toEqual({ at: Date.UTC(9999, 11, 31, 23), date: '9999-12-31', time: '23:59' });
+  for (const value of ['2026-12-23T10:00:00+99:00', '2026-12-23T10:00:00+05:60']) expect(parseMoment(value), value).toBeNull();
+  expect(parseMoment('9999-12-31T18:00:00Z')).toMatchObject({ date: '9999-12-31', time: '23:00' });
+  expect(parseMoment('2026-12-23T10:00:00+14:00')).toMatchObject({ date: '2026-12-23', time: '01:00' });
+});

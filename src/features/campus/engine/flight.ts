@@ -15,9 +15,14 @@ export interface FlightStats {
   broken: number;
   /** Ошибки, о которых сообщил сам сайт: часть страницы у него не собралась. */
   errors: number;
+  /** Ссылки на строки, которых в потоке нет: страница пришла не целиком. */
+  missing: number;
+  /** Страница разворачивается во что-то слишком большое, часть значений не раскрыта. */
+  readonly limited: boolean;
 }
 
-type Row = { text: string } | { model: unknown };
+/** `cut`: текст короче обещанной длины. */
+type Row = { text: string; cut: boolean } | { model: unknown };
 type RawObject = Record<string, unknown>;
 
 const isObject = (value: unknown): value is object => typeof value === 'object' && value !== null;
@@ -42,11 +47,14 @@ function parseText(literal: string): string | null {
 }
 
 /** Строка JSON с места `start`. `text: null`: литерал закрыт, но испорчен. `null`: он не закрыт. */
-function readLiteral(script: string, start: number): { text: string | null; end: number } | null {
+function readLiteral(script: string, start: number, isFirst: boolean): { text: string | null; end: number } | null {
   // Обычно в скрипте один вызов, и литерал кончается последней кавычкой: так в разы быстрее поиска.
-  const last = script.lastIndexOf('"') + 1;
-  const whole = last > start + 1 ? parseText(script.slice(start, last)) : null;
-  if (whole !== null) return { text: whole, end: last };
+  // Со вторым вызовом догадка уже не сбылась, и повторять её на каждом незачем.
+  if (isFirst) {
+    const last = script.lastIndexOf('"') + 1;
+    const whole = last > start + 1 ? parseText(script.slice(start, last)) : null;
+    if (whole !== null) return { text: whole, end: last };
+  }
   const end = literalEnd(script, start);
   return end === -1 ? null : { text: parseText(script.slice(start, end)), end };
 }
@@ -74,10 +82,12 @@ export function extractFlight(html: string): { flight: string; broken: number } 
     if (!/^\s*\(?(?:self|window|globalThis)\.__next_f\b/.test(html.slice(start, start + 200))) continue;
 
     const script = html.slice(start, end);
+    let isFirst = true;
     // 1: текст, 3: двоичный кусок в base64.
     const push = /\.push\(\s*\[\s*([13])\s*,\s*(?=")/g;
     for (let match = push.exec(script); match; match = push.exec(script)) {
-      const literal = readLiteral(script, push.lastIndex);
+      const literal = readLiteral(script, push.lastIndex, isFirst);
+      isFirst = false;
       if (!literal) {
         broken += 1;
         break;
@@ -93,7 +103,10 @@ export function extractFlight(html: string): { flight: string; broken: number } 
       }
     }
   }
-  return { flight: chunks.join(''), broken };
+  // Последний двоичный кусок кончился посреди буквы.
+  const tail = decoder.decode();
+  if (tail !== '') broken += 1;
+  return { flight: chunks.join('') + tail, broken };
 }
 
 /** Где кончается запись длиной `length` байт UTF-8. Длина строки в JavaScript другая: «ө» это 2 байта, эмодзи 4. */
@@ -114,9 +127,18 @@ function skipBytes(source: string, start: number, length: number): number {
 const lengthTags = 'TAOoUSsLlGgMmVb';
 /** Модули (I), подсказки (H), отладка (D), ошибки (E), потоки (R, r, X, x, C) и прочее без данных страницы. */
 const serviceTag = /[A-Z#rx]/;
+/** Из них на эти можно сослаться по номеру. Отладка `D` не считается: она приходит раньше самой строки. */
+const referableTags = 'IRrXx';
 
-function readRows(flight: string): { rows: Map<number, Row>; broken: number; errors: number } {
+interface Rows {
+  rows: Map<number, Row>;
+  /** Номера модулей, потоков и двоичных строк. */
+  services: Set<number>;
+}
+
+function readRows(flight: string): Rows & { broken: number; errors: number } {
   const rows = new Map<number, Row>();
+  const services = new Set<number>();
   const header = /([0-9a-f]{0,12}):/y;
   const size = /([0-9a-f]{1,12}),/y;
   let broken = 0;
@@ -157,24 +179,31 @@ function readRows(flight: string): { rows: Map<number, Row>; broken: number; err
         continue;
       }
       position = skipBytes(flight, size.lastIndex, parseInt(length, 16));
-      if (position > flight.length) broken += 1;
-      if (tag === 'T') add(id, { text: flight.slice(size.lastIndex, position) });
+      const cut = position > flight.length;
+      if (cut) broken += 1;
+      if (tag === 'T') add(id, { text: flight.slice(size.lastIndex, position), cut });
+      else services.add(id);
       continue;
     }
 
     const end = lineEnd();
     if (serviceTag.test(tag)) {
       if (tag === 'E') errors += 1;
+      if (referableTags.includes(tag)) services.add(id);
+      if (end === flight.length) broken += 1;
     } else {
       try {
-        add(id, { model: JSON.parse(flight.slice(start, end)) as unknown });
+        const model = JSON.parse(flight.slice(start, end)) as unknown;
+        add(id, { model });
+        // Без перевода строки не видно, всё ли число дошло.
+        if (end === flight.length && typeof model === 'number') broken += 1;
       } catch {
         broken += 1;
       }
     }
     position = end + 1;
   }
-  return { rows, broken, errors };
+  return { rows, services, broken, errors };
 }
 
 /** Элемент React лежит кортежем `["$", type, key, props]`, а ссылки обращаются к его полям по именам. */
@@ -187,55 +216,122 @@ function referenceTarget(value: string): string | null {
   return target?.[1] ?? null;
 }
 
+/** Номер строки, на которую ссылается текст. Элемент `$` и экранированный доллар ссылками не считаются. */
+function referencedRow(value: string): number | null {
+  const id = /^\$[L@QW]?([0-9a-f]{1,12})(?::|$)/.exec(value)?.[1];
+  return id === undefined ? null : parseInt(id, 16);
+}
+
 export interface FlightPage {
   readonly stats: FlightStats;
   /** Объекты страницы, у которых есть такое свойство. Имя должно быть в списке при открытии. */
   owners(name: string): readonly RawObject[];
-  /** Значение целиком: ссылки, даты и экранирование раскрыты. Цикл и слишком глубокая ветка дают `undefined`. */
+  /**
+   * Значение целиком: ссылки, даты и экранирование раскрыты. То, что не дошло или не раскрылось, это
+   * `undefined`, как и `$undefined`, но тогда `lost: true`.
+   */
+  read(raw: unknown): { value: unknown; lost: boolean };
+  /** То же без признака потери. */
   value(raw: unknown): unknown;
+  /** Внутри этого объекта, полученного от `read`, чего-то не хватает. */
+  isPartial(value: unknown): boolean;
 }
 
-function collectOwners(rows: Map<number, Row>, names: readonly string[]): Map<string, RawObject[]> {
+function scan({ rows, services }: Rows, names: readonly string[]): { owners: Map<string, RawObject[]>; missing: number } {
   const owners = new Map<string, RawObject[]>(names.map((name) => [name, []]));
+  let missing = 0;
   // Каждый объект лежит ровно в одной строке потока, поэтому по ссылкам ходить не нужно и циклов нет.
   const queue: object[] = [];
-  for (const row of rows.values()) if ('model' in row && isObject(row.model)) queue.push(row.model);
+  const visit = (item: unknown) => {
+    if (isObject(item)) queue.push(item);
+    else if (typeof item === 'string') {
+      const id = referencedRow(item);
+      if (id !== null && !rows.has(id) && !services.has(id)) missing += 1;
+    }
+  };
+  for (const row of rows.values()) if ('model' in row) visit(row.model);
   for (let index = 0; index < queue.length; index += 1) {
     const current = queue[index];
     if (Array.isArray(current)) {
-      for (const item of current) if (isObject(item)) queue.push(item);
+      // Второе место в элементе это компонент, а не данные.
+      const isElement = current[0] === '$';
+      current.forEach((item, place) => {
+        if (!isElement || place !== 1) visit(item);
+      });
       continue;
     }
     for (const [key, item] of Object.entries(current as RawObject)) {
       owners.get(key)?.push(current as RawObject);
-      if (isObject(item)) queue.push(item);
+      visit(item);
     }
   }
-  return owners;
+  return { owners, missing };
+}
+
+/** Куда привела ссылка. `service`: модуль или поток, данных там не бывает. `null`: не дошло. */
+type Located = { text: string; cut: boolean } | { raw: unknown } | 'service' | null;
+
+interface Resolved {
+  value: unknown;
+  /** Примерная длина значения в развёрнутом виде: общие части считаются столько раз, сколько встречаются. */
+  size: number;
+  lost: boolean;
+  /** Оборвано из-за цикла или глубины. Зависит от места входа, поэтому для других чтений не запоминается. */
+  cut: boolean;
 }
 
 /** Разбирает страницу. `names`: свойства, по которым потом ищут данные. */
 export function openFlightPage(html: string, names: readonly string[]): FlightPage {
   const { flight, broken } = extractFlight(html);
   const parsed = readRows(flight);
-  const { rows } = parsed;
-  const owners = collectOwners(rows, names);
+  const { rows, services } = parsed;
+  const { owners, missing } = scan(parsed, names);
+
+  // Ссылки позволяют маленькой странице развернуться в огромную. Предел на всю страницу держит работу
+  // и размер ответа почти линейными, настоящим страницам хватает с большим запасом.
+  let budget = 8 * flight.length + 1_000_000;
+  let limited = false;
+  const spend = (work: number): boolean => {
+    if (work > budget) {
+      limited = true;
+      return false;
+    }
+    budget -= work;
+    return true;
+  };
+
+  const located = new Map<string, Located>();
+  const objects = new Map<object, Resolved>();
+  const references = new Map<string, Resolved>();
+  const partial = new WeakSet<object>();
+  const issued = new WeakSet<object>();
 
   /** Идёт по ссылке до ещё не раскрытого значения. */
-  function locate(reference: string, budget: { hops: number }): { text: string } | { raw: unknown } | null {
-    budget.hops -= 1;
-    if (budget.hops < 0) return null;
+  function locate(reference: string, depth: number): Located {
+    if (!spend(reference.length)) return null;
+    const known = located.get(reference);
+    if (known !== undefined) return known;
+    if (depth > maxHops) return null;
+    // Пока ответа нет, повторный вопрос значит цикл.
+    located.set(reference, null);
+    const found = follow(reference, depth);
+    located.set(reference, found);
+    return found;
+  }
+
+  function follow(reference: string, depth: number): Located {
     const [id = '', ...path] = reference.split(':');
     const row = rows.get(parseInt(id, 16));
-    if (!row) return null;
+    if (!row) return services.has(parseInt(id, 16)) ? 'service' : null;
     if ('text' in row) return path.length === 0 ? row : null;
     let raw = row.model;
     for (const name of path) {
-      for (let target = typeof raw === 'string' ? referenceTarget(raw) : null; target !== null; ) {
-        const next = locate(target, budget);
-        if (!next || 'text' in next) return null;
+      for (let hops = 0; typeof raw === 'string'; hops += 1) {
+        const target = hops < maxHops ? referenceTarget(raw) : null;
+        const next = target === null ? null : locate(target, depth + 1);
+        if (next === null || next === 'service') return next;
+        if ('text' in next) return null;
         raw = next.raw;
-        target = typeof raw === 'string' ? referenceTarget(raw) : null;
       }
       if (!isObject(raw)) return null;
       const key = Array.isArray(raw) && raw[0] === '$' ? (elementFields[name] ?? name) : name;
@@ -245,11 +341,52 @@ export function openFlightPage(html: string, names: readonly string[]): FlightPa
     return { raw };
   }
 
-  function value(root: unknown): unknown {
-    const done = new Map<object, unknown>();
+  function read(root: unknown): { value: unknown; lost: boolean } {
+    // Оборванное помнится только до конца этого чтения.
+    const own = new Map<object, Resolved>();
     const active = new Set<object>();
+    let size = 0;
+    let lost = false;
+    let cut = false;
+
+    /** Считает размер и потери одной части отдельно от остальных. */
+    const measure = (compute: () => unknown): Resolved => {
+      const outer = { size, lost, cut };
+      size = 1;
+      lost = false;
+      cut = false;
+      const value = compute();
+      const result = { value, size, lost, cut };
+      ({ size, lost, cut } = outer);
+      if (result.lost && isObject(value)) partial.add(value);
+      return result;
+    };
+    const take = (part: Resolved): unknown => {
+      size += part.size;
+      lost ||= part.lost;
+      cut ||= part.cut;
+      return part.value;
+    };
+    const lose = (isCut = false): undefined => {
+      lost = true;
+      cut ||= isCut;
+      return undefined;
+    };
+
+    function dereference(source: string, depth: number): unknown {
+      const target = referenceTarget(source);
+      if (target === null) return undefined;
+      const found = locate(target, 0);
+      if (found === null) return lose();
+      if (found === 'service') return undefined;
+      if (!('text' in found)) return resolve(found.raw, depth + 1);
+      size += found.text.length;
+      if (found.cut) lose();
+      return found.text;
+    }
 
     function text(source: string, depth: number): unknown {
+      size += 1 + source.length;
       if (source[0] !== '$' || source === '$') return source;
       if (source[1] === '$') return source.slice(1);
       if (source[1] === 'D') return source.slice(2);
@@ -258,35 +395,48 @@ export function openFlightPage(html: string, names: readonly string[]): FlightPa
       if (source === '$Infinity') return Infinity;
       if (source === '$-Infinity') return -Infinity;
       if (source === '$-0') return -0;
-      const target = referenceTarget(source);
-      const found = target === null ? null : locate(target, { hops: maxHops });
-      if (!found) return undefined;
-      return 'text' in found ? found.text : resolve(found.raw, depth + 1);
+      if (!spend(8 + source.length)) return lose(true);
+      const known = references.get(source);
+      if (known) return take(known);
+      const found = measure(() => dereference(source, depth));
+      if (!found.cut) references.set(source, found);
+      return take(found);
     }
 
     function resolve(raw: unknown, depth: number): unknown {
-      if (depth > maxDepth) return undefined;
+      if (depth > maxDepth) return lose(true);
       if (typeof raw === 'string') return text(raw, depth);
-      if (!isObject(raw)) return raw;
-      if (done.has(raw)) return done.get(raw);
-      if (active.has(raw)) return undefined;
+      if (!isObject(raw)) {
+        size += 1;
+        return raw;
+      }
+      const known = objects.get(raw) ?? own.get(raw);
+      if (known) return take(known);
+      if (active.has(raw)) return lose(true);
+      const entries = Array.isArray(raw) ? null : Object.entries(raw);
+      if (!spend(4 * (1 + (entries ?? (raw as unknown[])).length))) return lose(true);
       active.add(raw);
-      let result: unknown;
-      if (Array.isArray(raw)) result = raw.map((item) => resolve(item, depth + 1));
-      else {
+      const result = measure(() => {
+        if (entries === null) return (raw as unknown[]).map((item) => resolve(item, depth + 1));
         const copy: RawObject = {};
-        for (const [key, item] of Object.entries(raw)) {
+        for (const [key, item] of entries) {
+          size += key.length;
           // Присваивание по этому имени сменило бы прототип.
           if (key !== '__proto__') copy[key] = resolve(item, depth + 1);
         }
-        result = copy;
-      }
+        return copy;
+      });
       active.delete(raw);
-      done.set(raw, result);
-      return result;
+      (result.cut ? own : objects).set(raw, result);
+      return take(result);
     }
 
-    return resolve(root, 0);
+    const result = measure(() => resolve(root, 0));
+    // Дальше значение обходят целиком, поэтому его размер тоже работа. Повторно выданное уже оплачено.
+    if (isObject(result.value) && issued.has(result.value)) return { value: result.value, lost: result.lost };
+    if (!spend(result.size)) return { value: undefined, lost: true };
+    if (isObject(result.value)) issued.add(result.value);
+    return { value: result.value, lost: result.lost };
   }
 
   return {
@@ -295,8 +445,15 @@ export function openFlightPage(html: string, names: readonly string[]): FlightPa
       rows: rows.size,
       broken: broken + parsed.broken,
       errors: parsed.errors,
+      // Без корневой строки неизвестно, на что ещё страница ссылалась.
+      missing: missing + (rows.size > 0 && !rows.has(0) ? 1 : 0),
+      get limited() {
+        return limited;
+      },
     },
     owners: (name) => owners.get(name) ?? [],
-    value,
+    read,
+    value: (raw) => read(raw).value,
+    isPartial: (value) => isObject(value) && partial.has(value),
   };
 }

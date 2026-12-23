@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { externalEvents } from '@/data';
 import { deadlineEvents, scheduleEvents, type EventBatch } from './events';
 import { buildLessons } from './lessons';
@@ -103,4 +103,50 @@ it('дата вне разумных границ не ломает замену
   const { deadlines } = batches(({ assignments }) => Object.assign(assignments.assignments[0] ?? {}, { deadline: '9999-12-31T00:00:00Z' }));
   expect(deadlines.events).toHaveLength(10);
   await expect(save(deadlines)).resolves.toBeUndefined();
+});
+
+describe('экзамены с одинаковым номером', () => {
+  const at = (startTime: string, extra: object = {}) => ({ type: 'EXAM', title: 'Экзамен', date: '2026-12-28', startTime, ...extra });
+  const exams = (...events: object[]) => batches(({ schedule }) => void schedule.events.push(...events)).lessons;
+  const ids = (batch: EventBatch) => batch.events.filter(({ kind }) => kind === 'exam').map(({ externalId }) => externalId);
+
+  it('разные получают разные id при любом порядке, и занятия обновляются', async () => {
+    for (const extra of [{}, { id: 'evt-1' }]) {
+      const batch = exams(at('09:00:00', extra), at('14:00:00', extra));
+      expect(new Set(ids(batch)).size).toBe(2);
+      expect(ids(exams(at('14:00:00', extra), at('09:00:00', extra))).sort()).toEqual(ids(batch).sort());
+      await save(batch);
+      const rows = await externalEvents.list({ ...all, kinds: ['exam'] });
+      expect(rows.map(({ startTime }) => startTime)).toEqual(['09:00', '14:00']);
+      expect((await externalEvents.list(all)).some(({ kind }) => kind === 'lecture')).toBe(true);
+    }
+  });
+
+  it('id не меняется от соседей и от переноса, если у сайта есть свой номер', () => {
+    expect(ids(exams(at('09:00:00')))[0]).toBe(ids(exams(at('14:00:00'), at('09:00:00')))[1]);
+    expect(ids(exams({ ...at('10:00:00'), id: 'evt-9', date: '2027-01-15' }))).toEqual(['exam:evt-9']);
+  });
+
+  it('полный повтор схлопывается, а отличие только в аудитории нет', () => {
+    expect(ids(exams(at('09:00:00'), at('09:00:00')))).toHaveLength(1);
+    expect(ids(exams(at('09:00:00', { id: 'x' }), at('09:00:00', { id: 'x' })))).toEqual(['exam:x']);
+    expect(new Set(ids(exams(at('09:00:00', { room: 'А' }), at('09:00:00', { room: 'Б' })))).size).toBe(2);
+  });
+
+  it('негодный экзамен не мешает занятиям и посчитан', async () => {
+    const batch = exams(at('09:00:00', { date: '1950-01-01' }));
+    expect(ids(batch)).toEqual([]);
+    expect(batch.outOfBounds).toBe(1);
+    await expect(save(batch)).resolves.toBeUndefined();
+  });
+
+  it('экзамен до полуночи кончается в 24:00 своего дня', async () => {
+    const batch = exams(
+      { type: 'EXAM', title: 'Момент', startsAt: '2026-12-28T17:00:00Z', endsAt: '2026-12-28T19:00:00Z' },
+      at('22:00:00', { title: 'Время', endTime: '00:00:00' }),
+      at('22:00:00', { title: 'Сутки', endTime: '24:00:00' }),
+    );
+    expect(batch.events.filter(({ kind }) => kind === 'exam')).toMatchObject(Array(3).fill({ date: '2026-12-28', startTime: '22:00', endTime: '24:00' }));
+    await expect(save(batch)).resolves.toBeUndefined();
+  });
 });

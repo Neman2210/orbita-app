@@ -14,7 +14,9 @@ export type AssignmentState =
   /** Ничего отправлять не нужно. */
   | 'no-submission'
   /** Выдано по списку, в котором владельца нет. Не срок и не долг, видно только под фильтром. */
-  | 'not-assigned';
+  | 'not-assigned'
+  /** Похоже на несданное, но часть сведений не дошла: может быть уже возвращено или не назначено владельцу. */
+  | 'unclear';
 
 const submissionStates = new Map<string, AssignmentState>([
   ['GRADED', 'graded'],
@@ -36,6 +38,7 @@ export function assignmentState(assignment: Assignment, now: Date | number): Ass
   if (assignment.returnedAt !== null || assignment.returnComment !== null) return 'returned';
   if (isNotAssigned(assignment)) return 'not-assigned';
   if (assignment.noSubmissionRequired) return 'no-submission';
+  if (assignment.incomplete) return 'unclear';
   return isWindowClosed(assignment, now) ? 'closed' : 'open';
 }
 
@@ -49,7 +52,7 @@ export const isLocked = ({ availableFrom, lockReasons }: Assignment, now: Date |
 /** Ждёт действия владельца. */
 export const needsAction = (assignment: Assignment, now: Date | number): boolean => {
   const state = assignmentState(assignment, now);
-  return state === 'open' || (state === 'returned' && !isWindowClosed(assignment, now));
+  return state === 'open' || ((state === 'returned' || state === 'unclear') && !isWindowClosed(assignment, now));
 };
 
 /** Срок прошёл, а работа ещё не сдана и принимается. */
@@ -100,11 +103,8 @@ export function currentTerm({ terms, initialTermId }: AssignmentsData, today: Is
 /** Задания периода. Задание, про курс которого период неизвестен, показывается всегда. */
 export function assignmentsOfTerm({ assignments, courses }: AssignmentsData, term: Term | null): Assignment[] {
   if (term === null) return [...assignments];
-  const byId = new Map(courses.map((course) => [course.id, course]));
-  return assignments.filter(({ courseId }) => {
-    const terms = byId.get(courseId ?? '')?.termIds ?? [];
-    return terms.length === 0 || terms.includes(term.id);
-  });
+  const other = new Map(courses.map(({ id, termIds }) => [id, termIds.length > 0 && !termIds.includes(term.id)]));
+  return assignments.filter(({ courseId }) => other.get(courseId ?? '') !== true);
 }
 
 export const courseOf = ({ courses }: AssignmentsData, { courseId }: Assignment): Course | null =>

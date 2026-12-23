@@ -21,6 +21,7 @@ const base: Assignment = {
   returnComment: null,
   returnedAt: null,
   hasPriorAttempt: false,
+  incomplete: false,
 };
 const at = (value: string) => parseMoment(value);
 const state = (change: Partial<Assignment>) => assignmentState({ ...base, ...change }, now);
@@ -90,4 +91,15 @@ describe('группы', () => {
     const list = [base, { ...base, id: '2', windowClosed: true }, { ...base, id: '3', deadline: at('2020-01-01') }];
     expect(Object.values(groupAssignments(list, now)).flat()).toHaveLength(3);
   });
+});
+
+it('неполная запись видна как неясная, а известное состояние важнее', () => {
+  expect(state({ incomplete: true })).toBe('unclear');
+  expect(state({ incomplete: true, windowClosed: true })).toBe('unclear');
+  expect(state({ incomplete: true, submission: 'GRADED' })).toBe('graded');
+  expect(state({ incomplete: true, returnComment: 'Доделать' })).toBe('returned');
+  expect(state({ incomplete: true, lockReasons: [{ code: 'NOT_IN_LIST', text: null }] })).toBe('not-assigned');
+  const work = { ...base, incomplete: true, deadline: at('2026-12-22T18:59:00Z') };
+  expect(groupAssignments([work], now).overdue).toEqual([work]);
+  expect(groupAssignments([{ ...work, windowClosed: true }], now).rest).toHaveLength(1);
 });

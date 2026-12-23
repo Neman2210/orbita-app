@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { assignmentsOfTerm, currentTerm } from './assignmentRules';
+import { assignmentState, assignmentsOfTerm, currentTerm } from './assignmentRules';
+import { deadlineEvents } from './events';
+import { extractFlight } from './flight';
 import type { CampusPart, CampusParts, CampusSource, ParsedParts } from './page';
 import { campusSources } from './page';
 import { parseUnreadCount } from './sources/notifications';
-import { buildFlightPage } from './testing/flight';
+import { buildFlightPage, flightHtml, serializeFlight, textRow } from './testing/flight';
 import { createRandom, randomInt } from './testing/random';
 import { demoSite, type DemoOptions, type DemoProps } from './testing/site';
 
@@ -38,7 +40,7 @@ describe('все источники', () => {
     );
     for (const [name, result] of Object.entries(parts)) {
       expect(result.ok, name).toBe(true);
-      expect(result.report, name).toMatchObject({ skipped: 0, problems: [], missingFields: [] });
+      expect(result.report, name).toMatchObject({ skipped: 0, problems: [], missingFields: [], incomplete: false, broken: 0, errors: 0 });
       expect(JSON.parse(JSON.stringify(result)), name).toEqual(result);
     }
   });
@@ -93,7 +95,7 @@ describe('все источники', () => {
     const started = performance.now();
     expect(campusSources.assignments.parse(body).assignments).toMatchObject({ ok: true, report: { records: 1213 } });
     // На ПК разработчика около 40 мс. Запас большой: проверки идут параллельно и на слабых машинах.
-    expect(performance.now() - started).toBeLessThan(1000);
+    expect(performance.now() - started).toBeLessThan(3000);
   });
 
   it('отчёт не содержит значений из ответа', () => {
@@ -122,6 +124,7 @@ describe('задания', () => {
       returnComment: null,
       returnedAt: null,
       hasPriorAttempt: false,
+      incomplete: false,
     });
     expect(assignments[3]?.deadline).toBeNull();
     expect(courses[1]).toEqual({ id: 'crs-his', title: 'Ғарыш тарихы', code: 'HIS 110', termIds: ['2026-2027~2'] });
@@ -300,4 +303,139 @@ describe('уведомления', () => {
     expect(parseUnreadCount('{"unread":4}')).toMatchObject({ ok: true, data: 4 });
     for (const body of ['{"unread":"4"}', '{}', '<html>', '-1']) expect(parseUnreadCount(body).ok, body).toBe(false);
   });
+});
+
+describe('потери', () => {
+  const flightPage = (source: CampusSource, flight: string) => campusSources[source].parse(flightHtml([flight]));
+  const row = (id: string, value: unknown) => `${id}:${JSON.stringify(value)}\n`;
+  const task = { id: 1, courseId: 'c', title: 'Т', status: 'S', deadline: '2026-12-25T10:00:00Z', windowClosed: false, mySubmissionStatus: null };
+  const news = { id: 1, title: 'Т', body: '$9', publishedAt: '2026-12-23T10:00:00Z' };
+
+  it('обрезанная где угодно страница либо та же самая, либо помечена неполной', () => {
+    let clean = 0;
+    for (const source of ['home', 'assignments', 'schedule', 'grades', 'attendance'] as const) {
+      const { path, parse } = campusSources[source];
+      for (const options of [{ outline: 0.1 }, { outline: 0.6, seed: 5, textFrom: 40, chunkSize: 300 }]) {
+        const html = demoSite({ now, ...options })[path]?.body ?? '';
+        const { flight } = extractFlight(html);
+        const full = parse(html);
+        const check = (body: string, place: string) => {
+          for (const [name, result] of Object.entries(parse(body))) {
+            if (!result.ok || result.report.incomplete) continue;
+            clean += 1;
+            expect(result, `${source}.${name}, ${place}`).toEqual(full[name as CampusPart]);
+          }
+        };
+        // Шаг взаимно прост с длинами записей: за проход встречаются все виды обрывов.
+        for (let end = 0; end <= flight.length; end += 23) check(flightHtml([flight.slice(0, end)]), `поток до ${end}`);
+        for (let end = 0; end <= html.length; end += 61) check(html.slice(0, end), `HTML до ${end}`);
+        // Самый незаметный обрыв: ровно между строками потока.
+        for (let end = flight.indexOf('\n'); end !== -1; end = flight.indexOf('\n', end + 1)) check(flightHtml([flight.slice(0, end + 1)]), `строка до ${end}`);
+        check(html, 'целая');
+      }
+    }
+    expect(clean).toBeGreaterThan(0);
+  }, 60_000);
+
+  it('целая страница не даёт ложных предупреждений при любом устройстве потока', () => {
+    for (let seed = 1; seed <= 30; seed += 1)
+      for (const noise of [true, false])
+        for (const result of Object.values(parseAll(undefined, { seed, noise, outline: seed / 30, textFrom: 8 + seed * 30 })))
+          expect(result.report, `зерно ${seed}`).toMatchObject({ incomplete: false, problems: [], skipped: 0 });
+  }, 60_000);
+
+  it('оборванный и пропавший текст объявления', () => {
+    const list = row('0', { ok: true, unread: 0, items: [news] });
+    const cut = flightPage('home', `${list}9:T400,начало`).announcements;
+    expect(cut).toMatchObject({ ok: true, data: { items: [{ body: 'начало', incomplete: true }] }, report: { incomplete: true, broken: 1 } });
+    const gone = flightPage('home', list).announcements;
+    expect(gone).toMatchObject({ ok: true, data: { items: [{ body: '', incomplete: true }] }, report: { incomplete: true, problems: ['page.missing', 'page.lost.items'] } });
+    const whole = flightPage('home', list + textRow('9', 'текст')).announcements;
+    expect(whole).toMatchObject({ data: { items: [{ body: 'текст', incomplete: false }] }, report: { incomplete: false } });
+  });
+
+  it('ошибка сайта и испорченный кусок попадают в отчёт', () => {
+    const list = row('0', { assignments: [task] });
+    expect(flightPage('assignments', `${list}7:E{"digest":"1"}\n`).assignments?.report).toMatchObject({ incomplete: true, errors: 1, problems: ['page.errors'] });
+    expect(flightPage('assignments', `${list}7:{"a":\n`).assignments?.report).toMatchObject({ incomplete: true, broken: 1, problems: ['page.broken'] });
+  });
+
+  it('$undefined и ссылка на модуль это отсутствие, а не потеря', () => {
+    const flight = `2:I[1,[],"x"]\n${row('0', { assignments: [{ ...task, lockReasons: '$undefined', icon: '$2' }] })}`;
+    expect(flightPage('assignments', flight).assignments).toMatchObject({ data: { assignments: [{ incomplete: false }] }, report: { incomplete: false } });
+  });
+
+  it('задание с потерянной причиной «не назначено вам» не становится обычным долгом', () => {
+    const reasons = row('9', [{ code: 'NOT_IN_LIST' }]);
+    const list = row('0', { assignments: [{ ...task, lockReasons: '$9' }] });
+    const read = (flight: string) => {
+      const result = flightPage('assignments', flight).assignments;
+      if (!result?.ok) throw new Error('Не разобрано');
+      const [item] = result.data.assignments;
+      return { state: item && assignmentState(item, now), events: deadlineEvents(result.data.assignments, now).events, incomplete: result.report.incomplete };
+    };
+    expect(read(list + reasons)).toEqual({ state: 'not-assigned', events: [], incomplete: false });
+    for (const lost of ['', '9:[{"code":"NOT_IN', '9:E{"digest":"1"}\n'])
+      expect(read(list + lost), lost).toMatchObject({ state: 'unclear', events: [{ status: 'UNCLEAR' }], incomplete: true });
+    // Строка пришла, но путь внутри неё никуда не ведёт.
+    expect(read(row('0', { assignments: [{ ...task, lockReasons: '$9:list' }] }) + reasons)).toMatchObject({ state: 'unclear', incomplete: true });
+  });
+
+  it('пустой список на оборванной странице не выдаётся за «заданий нет»', () => {
+    const result = flightPage('assignments', row('0', { card: { assignments: [] }, main: '$L9' })).assignments;
+    expect(result).toMatchObject({ ok: true, report: { incomplete: true } });
+  });
+});
+
+describe('работа на странице', () => {
+  const list = Array.from({ length: 3000 }, (_, id) => ({ id, courseId: 'c', title: 'Т', status: 'S', deadline: null, windowClosed: false, mySubmissionStatus: null }));
+  const run = (flight: string) => {
+    const started = performance.now();
+    const result = campusSources.assignments.parse(flightHtml([flight])).assignments;
+    return { result, time: performance.now() - started };
+  };
+
+  it('тысячи владельцев одного списка читают его один раз', () => {
+    const owners = Array.from({ length: 6000 }, () => ({ assignments: '$2' }));
+    const { result, time } = run(`0:${JSON.stringify(owners)}\n2:${JSON.stringify(list)}\n`);
+    expect(result).toMatchObject({ ok: true, report: { records: 3000, incomplete: false } });
+    expect(time).toBeLessThan(3000);
+  });
+
+  it('разные списки с общим тяжёлым содержимым упираются в предел, и это видно', () => {
+    const items = list.map((item) => ({ ...item, lockReasons: '$2' }));
+    const reasons = Array.from({ length: 20_000 }, () => ({ code: 'A' }));
+    const { result, time } = run(`0:${JSON.stringify({ assignments: items })}\n2:${JSON.stringify(reasons)}\n`);
+    expect(result).toMatchObject({ ok: false, report: { incomplete: true, problems: expect.arrayContaining(['page.limit']) as string[] } });
+    expect(time).toBeLessThan(3000);
+  });
+});
+
+describe('выбор списка', () => {
+  const field = { courseId: 'c', status: 'S', windowClosed: false };
+  const real = [{ id: 1, title: 'Настоящее', deadline: null, mySubmissionStatus: null, ...field }];
+  const other = Array.from({ length: 3 }, (_, id) => ({ id, title: 'Чужое' }));
+
+  it('полный набор полей важнее длины и места на странице', () => {
+    for (const props of [{ a: { assignments: other }, b: { assignments: real } }, { b: { assignments: real }, a: { assignments: other } }])
+      expect(fromPage('assignments', props).assignments).toMatchObject({ ok: true, data: { assignments: [{ title: 'Настоящее' }] }, report: { missingFields: ['courses', 'periods', 'coursePeriods', 'initialTerm'] } });
+  });
+
+  it('при одинаковых полях выигрывает длинный', () => {
+    const long = [...real, { ...real[0], id: 2 }];
+    expect(fromPage('assignments', { a: { assignments: real }, b: { assignments: long } }).assignments?.report.records).toBe(2);
+  });
+});
+
+it('аудитория числом в посещаемости', () => {
+  const lessons = data('attendedLessons', ({ attendance }) => edit(attendance.lessons.data.lessons[0] ?? {}, { roomNumber: 202 }));
+  expect(lessons[0]?.room).toBe('202');
+});
+
+it('серверный набор для тестов не ссылается на строки, которых нет', () => {
+  for (const noise of [true, false]) {
+    const flight = serializeFlight({ data: [1, { a: 'б' }] }, { noise, outline: 1 });
+    const ids = new Set([...flight.matchAll(/^([0-9a-f]+):/gm)].map(([, id]) => id));
+    for (const [, id] of flight.matchAll(/"\$[L@]?([0-9a-f]+)"/g)) expect(ids).toContain(id);
+  }
 });

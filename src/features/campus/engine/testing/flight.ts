@@ -82,6 +82,7 @@ export function serializeFlight(model: unknown, options: FlightOptions = {}): st
     ...rows,
     '4:null\n',
     '5:[["$","title","0",{"children":"Пример"}],"$L6"]\n',
+    '6:null\n',
   ].join('');
 }
 

@@ -203,3 +203,59 @@ it('повторный объект в наборе для тестов стан
   expect(flight).toBe('0:{"data":[{"title":"Курс"},"$0:data:0"]}\n');
   expect(splitRandomly(flight, createRandom(1), 3).join('')).toBe(flight);
 });
+
+describe('потери и предел работы', () => {
+  it('неразрешённая ссылка отличается от $undefined', () => {
+    const opened = page('0:{"data":[{"a":"$undefined"},{"a":"$9"},{"a":"$0:data:7"}]}\n', 'data');
+    const { value, lost } = opened.read(opened.owners('data')[0]?.data);
+    expect(value).toEqual([{ a: undefined }, { a: undefined }, { a: undefined }]);
+    expect(lost).toBe(true);
+    expect((value as unknown[]).map((item) => opened.isPartial(item))).toEqual([false, true, true]);
+    expect(opened.stats.missing).toBe(1);
+  });
+
+  it('цикл и лишняя глубина это тоже потеря, а общий кусок после них читается целиком', () => {
+    const opened = page('0:{"data":"$1"}\n1:{"name":"а","next":"$2"}\n2:{"back":"$1"}\n', 'data', 'back');
+    expect(opened.read('$1')).toEqual({ value: { name: 'а', next: { back: undefined } }, lost: true });
+    expect(opened.read('$2')).toEqual({ value: { back: { name: 'а', next: undefined } }, lost: true });
+  });
+
+  it('обрыв числа, модуля и двоичного куска на конце виден', () => {
+    for (const flight of ['0:{"data":1}\n5:12', '0:{"data":1}\n5:I[1,["a.js"]', '0:{"data":1}\n5:o9,ab'])
+      expect(page(flight, 'data').stats.broken, flight).toBe(1);
+    const bytes = btoa(String.fromCharCode(...new TextEncoder().encode('0:{"data":1}\nқ').slice(0, -1)));
+    expect(extractFlight(`<script>self.__next_f.push([3,"${bytes}"])</script>`).broken).toBe(1);
+    expect(page('5:{"data":1}\n', 'data').stats.missing).toBe(1);
+  });
+
+  it('много ссылок на строку с длинным путём', () => {
+    const count = 60_000;
+    const path = `$3${':a1'.repeat(count)}`;
+    // Пути разные, но все приводят к одной и той же длинной ссылке.
+    const direct = `0:{"data":[${'"$2",'.repeat(count)}0]}\n2:"${path}"\n3:{"a1":"$3"}\n`;
+    const keys = Array.from({ length: 5000 }, (_, index) => `k${index}`);
+    const indirect =
+      `0:${JSON.stringify({ data: keys.map((key) => `$4:${key}:b`) })}\n` +
+      `4:${JSON.stringify(Object.fromEntries(keys.map((key) => [key, '$5'])))}\n5:{"b":"${path}"}\n3:{"a1":"$3"}\n`;
+    for (const flight of [direct, indirect]) {
+      const started = performance.now();
+      read(flightHtml([flight]));
+      expect(performance.now() - started).toBeLessThan(3000);
+    }
+  });
+
+  it('взрывное размножение не выдаётся наружу и отмечается', () => {
+    const rows = Array.from({ length: 60 }, (_, index) => `${index.toString(16)}:{"data":["$${(index + 1).toString(16)}","$${(index + 1).toString(16)}"]}\n`);
+    const opened = page(`${rows.join('')}3c:1\n`, 'data');
+    expect(opened.read(opened.owners('data')[0])).toEqual({ value: undefined, lost: true });
+    expect(opened.stats).toMatchObject({ limited: true, missing: 0 });
+    expect(opened.read(opened.owners('data')[55]?.data).lost).toBe(false);
+  });
+
+  it('тысячи вызовов в одном скрипте с длинным хвостом', () => {
+    const calls = 'self.__next_f.push([1,"a"]);'.repeat(8000);
+    const started = performance.now();
+    expect(extractFlight(`<script>${calls}${' '.repeat(500_000)}</script>`).flight).toHaveLength(8000);
+    expect(performance.now() - started).toBeLessThan(3000);
+  }, 60_000);
+});

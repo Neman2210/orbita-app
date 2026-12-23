@@ -19,6 +19,8 @@ export type Announcement = {
   author: string | null;
   courses: string[];
   attachments: Attachment[];
+  /** Часть записи не дошла: например, текст пуст или оборван. */
+  incomplete: boolean;
 };
 
 export type AnnouncementsData = { items: Announcement[]; unread: number };
@@ -55,7 +57,7 @@ const announcementSchema = z
     courses: labelsField,
     attachments: attachmentsField,
   })
-  .transform(({ createdByName, body, ...rest }): Announcement => ({ ...rest, body: body ?? '', author: createdByName }));
+  .transform(({ createdByName, body, ...rest }): Omit<Announcement, 'incomplete'> => ({ ...rest, body: body ?? '', author: createdByName }));
 
 const observationSchema = z
   .object({
@@ -76,7 +78,7 @@ const observationSchema = z
 export const homeKeys = ['items', 'observations'] as const;
 
 export function parseAnnouncements(page: FlightPage): Parsed<AnnouncementsData> {
-  const report = new Report();
+  const report = new Report(page);
   const found = findList(
     page,
     {
@@ -92,14 +94,14 @@ export function parseAnnouncements(page: FlightPage): Parsed<AnnouncementsData> 
   if (!found) return report.changed('items');
   const unread = page.value(found.owner.unread);
   const data = {
-    items: found.items,
+    items: found.items.map((item): Announcement => ({ ...item, incomplete: found.partial.has(item) })),
     unread: typeof unread === 'number' ? unread : found.items.filter(({ read }) => !read).length,
   };
   return report.done(data, found.items.length);
 }
 
 export function parseObservations(page: FlightPage): Parsed<Observation[]> {
-  const report = new Report();
+  const report = new Report(page);
   const shape = { name: 'observations', schema: observationSchema, fields: ['type', 'messageRu', 'createdAt', 'seen'] };
   const found = findList(page, shape, report);
   return found ? report.done(found.items, found.items.length) : report.changed('observations');

@@ -48,9 +48,12 @@ export function parseMoment(value: string): CampusMoment | null {
   if (time > '23:59' || Number(seconds) > 59) return null;
   const wall = almatyTime(date, time) + Number(seconds) * 1000 + Number(fraction.padEnd(3, '0').slice(0, 3));
   if (!utc && !sign) return { at: wall, date, time };
+  if (hours > '14' || minutes > '59') return null;
   const offset = (sign === '-' ? -1 : 1) * (Number(hours) * 60 + Number(minutes)) * 60_000;
   const at = wall + almatyOffset - offset;
   const clock = almatyClock(at);
+  // `9999-12-31T23:59:59Z` пишут вместо «никогда», а в Алматы это уже `+010000-01-01`.
+  if (at >= almatyTime('9999-12-31', '24:00')) return { at, date: '9999-12-31', time: '23:59' };
   return { at, date: clock.date, time: clock.time };
 }
 
@@ -61,6 +64,12 @@ export function parseMoment(value: string): CampusMoment | null {
 export function asEndOfDay(moment: CampusMoment): CampusMoment {
   if (moment.time !== '00:00' || moment.at !== almatyTime(moment.date, '00:00')) return moment;
   return { at: moment.at, date: almatyClock(moment.at - 1).date, time: '24:00' };
+}
+
+/** Минуты от начала до конца. Конец раньше начала значит, что он уже на следующий день. */
+export function spanOf(startTime: string, endTime: string): number {
+  const span = (almatyTime('2000-01-01', endTime) - almatyTime('2000-01-01', startTime)) / 60_000;
+  return span < 0 ? span + 24 * 60 : span;
 }
 
 /** Время занятия `ЧЧ:ММ` из `09:00:00`, `09:00` или полной даты. */

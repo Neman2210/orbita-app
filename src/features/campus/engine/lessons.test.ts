@@ -60,12 +60,15 @@ describe('занятия по датам', () => {
     expect(dates(moved)).toEqual(['2026-12-21', '2026-12-26']);
   });
 
-  it('праздник сильнее даты, а незнакомый вид события ни на что не влияет', () => {
-    const props = (type: string) => ({
+  it('точная дата сильнее праздника, а незнакомый вид события ни на что не влияет', () => {
+    const props = (type: string, meetingDates?: object) => ({
       sections: [section()],
-      meetingDates: { m1: ['2026-12-21', '2026-12-28'] },
+      termStart: '2026-12-21',
+      termEnd: '2026-12-28',
+      meetingDates,
       events: [{ type, title: 'Событие', startDate: '2026-12-27', endDate: '2026-12-31' }],
     });
+    expect(dates(props('HOLIDAY', { m1: ['2026-12-21', '2026-12-28'] }))).toEqual(['2026-12-21', '2026-12-28']);
     expect(dates(props('HOLIDAY'))).toEqual(['2026-12-21']);
     expect(dates(props('OPEN_DAY'))).toEqual(['2026-12-21', '2026-12-28']);
   });
@@ -221,4 +224,50 @@ describe('ближайшее занятие', () => {
     const overlap = [{ date: today, startTime: '09:00', endTime: '12:00' }, { date: today, startTime: '10:00', endTime: '11:00' }, { date: today, startTime: null, endTime: null }];
     expect(nextLesson(overlap, new Date('2026-12-23T10:30:00+05:00'))?.lesson).toBe(overlap[1]);
   });
+
+  it('занятие через полночь идёт до конца на следующий день', () => {
+    const night = { date: today, startTime: '23:00', endTime: '00:30' };
+    expect(lessonLength(night)).toBe(90);
+    expect(nextLesson([night], new Date('2026-12-23T22:50:00+05:00'))).toMatchObject({ state: 'next', minutes: 10 });
+    expect(nextLesson([night], new Date('2026-12-24T00:10:00+05:00'))).toMatchObject({ state: 'now', minutes: 20 });
+    expect(nextLesson([night], new Date('2026-12-24T00:30:00+05:00'))).toBeNull();
+  });
+});
+
+describe('повторы и праздники', () => {
+  it('разные предметы с одним номером, временем и аудиторией остаются оба, в любом порядке', () => {
+    const sections = [section(), section({ id: 's2', courseTitle: 'Другой' }), section({ id: 's3' })];
+    const meetingDates = { m1: ['2026-12-21'] };
+    const { lessons } = plan({ sections, meetingDates });
+    expect(lessons.map(({ title }) => title).sort()).toEqual(['Другой', 'Курс']);
+    expect(new Set(lessons.map(({ id }) => id)).size).toBe(2);
+    expect(plan({ sections: [...sections].reverse(), meetingDates }).lessons).toEqual(lessons);
+  });
+
+  it('пересекающиеся и вложенные праздники', () => {
+    const holiday = (startDate: string, endDate: string) => ({ type: 'HOLIDAY', title: `П ${startDate}`, startDate, endDate });
+    const events = [holiday('2027-01-11', '2027-01-11'), holiday('2026-12-20', '2027-01-04'), holiday('2026-12-22', '2026-12-23')];
+    expect(dates({ sections: [section()], termStart: '2026-12-14', termEnd: '2027-01-18', events })).toEqual(['2026-12-14', '2027-01-18']);
+  });
+
+  it('праздник до полуночи не захватывает следующий день', () => {
+    const weekly = ['WEDNESDAY', 'THURSDAY'].map((day, index) => section({ meetings: [meeting({ id: `m${index}`, day })] }));
+    const props = (event: object, meetingDates?: object) => ({ sections: weekly, termStart: '2026-12-21', termEnd: '2026-12-27', meetingDates, events: [{ type: 'HOLIDAY', title: 'П', ...event }] });
+    const oneDay = { startsAt: '2026-12-22T19:00:00Z', endsAt: '2026-12-23T19:00:00Z' };
+    expect(dates(props(oneDay))).toEqual(['2026-12-24']);
+    expect(dates(props({ startDate: '2026-12-23T00:00:00+05:00', endDate: '2026-12-24T00:00:00+05:00' }))).toEqual(['2026-12-24']);
+    expect(dates(props({ startDate: '2026-12-23', endDate: '2026-12-24' }))).toEqual([]);
+    expect(dates(props(oneDay, { m0: ['2026-12-23'], m1: ['2026-12-24'] }))).toEqual(['2026-12-23', '2026-12-24']);
+    // Конец не позже начала ничего не продлевает и не сокращает.
+    expect(dates(props({ startsAt: '2026-12-22T19:00:00Z', endsAt: '2026-12-22T19:00:00Z' }))).toEqual(['2026-12-24']);
+  });
+
+  it('много праздников и много занятий с одним номером', () => {
+    const events = Array.from({ length: 4000 }, (_, index) => ({ type: 'HOLIDAY', title: `П${index}`, date: `${2100 + (index % 800)}-0${1 + (index % 9)}-1${index % 10}` }));
+    const sections = Array.from({ length: 3000 }, (_, index) => section({ courseTitle: `К${index}` }));
+    const { data } = parse({ sections, events, termStart: '2026-12-21', termEnd: '2027-01-03' });
+    const started = performance.now();
+    expect(buildLessons(data, today).lessons).toHaveLength(6000);
+    expect(performance.now() - started).toBeLessThan(3000);
+  }, 60_000);
 });
