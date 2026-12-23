@@ -56,12 +56,17 @@ describe('внутри строки', () => {
       text(' работ', false, 'https://example.com/a_(b)'),
       text('.'),
     ]);
-    expect(inline('**[а](mailto:sky@example.com)**')).toEqual([text('а', true, 'mailto:sky@example.com')]);
     expect(inline('Адрес https://example.com/x?a=1, дальше')).toEqual([text('Адрес '), text('https://example.com/x?a=1', false, 'https://example.com/x?a=1'), text(', дальше')]);
     expect(inline('<https://example.com>')).toEqual([text('https://example.com', false, 'https://example.com/')]);
     expect(inline('[файл](/api/files/1)')).toEqual([text('файл', false, 'https://campus.example.edu/api/files/1')]);
     expect(inline('![схема](https://example.com/i.png)')).toEqual([text('схема', false, 'https://example.com/i.png')]);
   });
+});
+
+it('почта показывается адресом, а не ссылкой', () => {
+  expect(inline('**[почта](mailto:sky@example.com?subject=x)**')).toEqual([text('почта (sky@example.com)', true)]);
+  expect(inline('[sky@example.com](mailto:sky@example.com), <mailto:a%2Bb@example.com>')).toEqual([text('sky@example.com, a+b@example.com')]);
+  expect(inline('[](mailto:sky@example.com) [битый](mailto:%zz)')).toEqual([text('sky@example.com битый (%zz)')]);
 });
 
 describe('чужой ввод', () => {
@@ -71,7 +76,7 @@ describe('чужой ввод', () => {
     expect(inline('раз<br/>два')).toEqual([text('раз\nдва')]);
   });
 
-  it('разрешены только http, https и mailto', () => {
+  it('разрешены только http и https', () => {
     const targets = ['javascript:alert(1)', 'JaVaScRiPt:alert(1)', 'java\tscript:alert(1)', ' javascript:alert(1)', 'data:text/html,x', 'vbscript:x', 'file:///c:/x', '//evil.example', '/\\evil.example', 'tg://x', '&#106;avascript:alert(1)', 'https://'];
     for (const target of targets) {
       const blocks = parseMarkdown(`[ссылка](${target}) <${target}>`);
@@ -86,7 +91,7 @@ describe('чужой ввод', () => {
     for (let run = 0; run < 2000; run += 1) {
       const source = Array.from({ length: 25 }, () => pieces[randomInt(random, 0, pieces.length - 1)]).join('');
       const blocks = parseMarkdown(source);
-      for (const href of links(blocks)) expect(href, source).toMatch(/^(https?:\/\/|mailto:)/);
+      for (const href of links(blocks)) expect(href, source).toMatch(/^https?:\/\//);
     }
   });
 

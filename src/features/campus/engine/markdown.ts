@@ -21,7 +21,16 @@ const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"'
 const decodeEntities = (text: string) =>
   text.replace(/&(amp|lt|gt|quot|apos|#39|nbsp);/g, (whole, name: string) => entities[name] ?? whole);
 
-const linkUrl = (value: string) => safeUrl(value, ['https:', 'http:', 'mailto:']);
+/** Адрес из `mailto:` без темы письма. Приложение почту не открывает, поэтому адрес показывается текстом. */
+function mailAddress(url: string): string | null {
+  const address = /^\s*mailto:([^?\s]+)/i.exec(url)?.[1];
+  if (address === undefined) return null;
+  try {
+    return decodeURIComponent(address);
+  } catch {
+    return address;
+  }
+}
 
 const isWord = (char: string | undefined) => char !== undefined && /[\p{L}\d]/u.test(char);
 
@@ -99,11 +108,16 @@ function parseInline(source: string, style: Style = { bold: false, href: null })
         const target = readTarget(source.slice(urlStart, urlStart + maxUrl));
         if (target && !label.includes('\n\n')) {
           flush();
-          const href = linkUrl(target.url);
+          const href = safeUrl(target.url);
+          const address = mailAddress(target.url);
           // Опасная ссылка превращается в обычный текст подписи. Картинки не загружаются, остаётся ссылка.
           const content = parseInline(label, { bold, href });
           if (content.length > 0) content.forEach((item) => push(item.text, item.href, item.bold));
           else if (href !== null) push(href, href);
+          if (address !== null) {
+            const shown = content.map((item) => item.text).join('');
+            if (!shown.includes(address)) push(shown === '' ? address : ` (${address})`);
+          }
           position = urlStart + target.length;
           continue;
         }
@@ -118,10 +132,12 @@ function parseInline(source: string, style: Style = { bold: false, href: null })
         continue;
       }
       const auto = /^<((?:https?:\/\/|mailto:)[^\s<>]+)>/i.exec(source.slice(position, position + maxUrl));
-      const href = auto?.[1] === undefined ? null : linkUrl(auto[1]);
-      if (auto && href !== null) {
+      const target = auto?.[1] ?? '';
+      const href = safeUrl(target);
+      const address = mailAddress(target);
+      if (auto && (href !== null || address !== null)) {
         flush();
-        push((auto[1] ?? '').replace(/^mailto:/i, ''), href);
+        push(address ?? target, href);
         position += auto[0].length;
         continue;
       }
@@ -131,7 +147,7 @@ function parseInline(source: string, style: Style = { bold: false, href: null })
       const found = /^https?:\/\/[^\s<>[\]"*]+/i.exec(source.slice(position, position + maxUrl))?.[0] ?? '';
       // Точка и скобка в конце принадлежат предложению, а не адресу.
       const url = found.replace(found.includes('(') ? /[.,;:!?']+$/ : /[.,;:!?')]+$/, '');
-      const href = linkUrl(url);
+      const href = safeUrl(url);
       if (href !== null) {
         flush();
         push(url, href);
