@@ -126,6 +126,46 @@ describe('повтор: месяц и другая неделя', () => {
     expect(await shown()).toEqual(['12-21 07:00', '01-05 07:00']);
   });
 
+  describe('правка раннего дня не трогает отметки следующей части', () => {
+    const at = (date: string, startTime: string) => ({ date, startTime, endTime: '23:00' });
+    const split = async () => {
+      await add({ date: monday, startTime: '07:00', endTime: '08:00', recurrence: { freq: 'daily', interval: 1, weekdays: [], until: '2026-12-30' } });
+      await moveTask(await on('2026-12-26'), at('2026-12-26', '09:00'), 'following');
+    };
+    const cases: [string, () => Promise<unknown>, string[]][] = [
+      ['вынесен', async () => moveTask(await on('2026-12-28'), at('2026-12-28', '20:00')), ['12-28 20:00']],
+      ['удалён', async () => deleteTask(await on('2026-12-28')), []],
+      ['сделан', async () => setDone(await on('2026-12-28'), true), ['12-28 09:00+']],
+    ];
+    const expected = (own: string[]) => [
+      '12-21 07:00', '12-22 07:00', '12-23 07:00', '12-24 10:00', '12-25 10:00', '12-26 09:00', '12-27 09:00', ...own, '12-29 09:00', '12-30 09:00',
+    ];
+
+    it.each(cases)('перенос с 24-го, 28-е %s', async (_, change, own) => {
+      await split();
+      await change();
+      await moveTask(await on('2026-12-24'), at('2026-12-24', '10:00'), 'following');
+      expect(await shown()).toEqual(expected(own));
+    });
+
+    it.each(cases)('правка с первого дня, 28-е %s', async (_, change, own) => {
+      await split();
+      await change();
+      await moveTask(await on(monday), at('2026-12-22', '10:00'), 'following');
+      expect((await shown()).slice(-4 - own.length)).toEqual(expected(own).slice(-4 - own.length));
+    });
+
+    it.each(cases)('удаление с 24-го и отмена, 28-е %s', async (_, change, own) => {
+      await split();
+      await change();
+      const before = await shown();
+      const undo = await deleteTask(await on('2026-12-24'), 'following');
+      expect(await shown()).toEqual(['12-21 07:00', '12-22 07:00', '12-23 07:00', '12-26 09:00', '12-27 09:00', ...own, '12-29 09:00', '12-30 09:00']);
+      await undo();
+      expect(await shown()).toEqual(before);
+    });
+  });
+
   it('часть серии, унесённая за следующую, не прячет её', async () => {
     await add({ date: monday, startTime: '07:00', endTime: '08:00', recurrence: { freq: 'daily', interval: 1, weekdays: [], until: '2027-01-08' } });
     await moveTask(await on('2026-12-30'), { date: '2026-12-30', startTime: '09:00', endTime: '10:00' }, 'following');

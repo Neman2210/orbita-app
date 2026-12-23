@@ -546,6 +546,13 @@ test.describe('дела прошлых дней', () => {
     await expectAccessible(page);
     await dialog(page).getByRole('button', { name: 'На сегодня: Старое 5' }).click();
     await expect(dialog(page).getByRole('listitem')).toHaveCount(4);
+    // Отмена доступна в самом окне, а не под ним.
+    await expect(dialog(page).getByRole('status')).toContainText('На сегодня: Старое 5');
+    await dialog(page).getByRole('button', { name: 'Отменить' }).click();
+    await expect(dialog(page).getByRole('listitem')).toHaveCount(5);
+    await expect(dialog(page).getByRole('button', { name: 'Отменить' })).toHaveCount(0);
+    await dialog(page).getByRole('button', { name: 'На сегодня: Старое 5' }).click();
+    await expect(dialog(page).getByRole('listitem')).toHaveCount(4);
     await page.keyboard.press('Escape');
 
     await slot(page, 'today-top3').getByRole('button', { name: /^Место 1/ }).click();

@@ -13,7 +13,7 @@ import {
 import { showToast } from '@/design';
 import { addDays, fromMinutes, startOfWeek, toMinutes, weekdayOf, type IsoDate } from '@/lib/date';
 import { daysBetween, minutesInDay } from './dates';
-import { mergeStatus, seriesRoot, taskItem, taskItems, taskKey, type OccurrenceStatus, type TaskItem } from './items';
+import { mergeStatus, isReplaced, seriesRoot, taskItem, taskItems, taskKey, type OccurrenceStatus, type TaskItem } from './items';
 import { nextOccurrence, occursOn, ruleWeekdays } from './recurrence';
 
 export interface TaskDraft {
@@ -188,8 +188,23 @@ async function changeFollowing(item: TaskItem, draft: TaskDraft & { date: IsoDat
     next = day === null ? { ...next, recurrence: null } : { ...next, date: day };
   }
 
+  // День, где повтор показывает другая часть серии: её отметки этой правкой не трогаем.
+  const live = family.filter(({ deletedAt }) => deletedAt === null);
+  const isForeign = (day: IsoDate) =>
+    live.some(
+      (part) =>
+        part.id !== task.id &&
+        part.date !== null &&
+        part.recurrence !== null &&
+        occursOn({ date: part.date, recurrence: part.recurrence }, day) &&
+        !isReplaced(part, live, day),
+    );
   const statuses = new Map<IsoDate, OccurrenceStatus>();
-  const marks = await marksOf(family, cut);
+  const marks = (await marksOf(family, cut)).filter(
+    ({ taskId, date: day }) =>
+      !isForeign(day) &&
+      (taskId === task.id || occursOn(series, day) || (next.date !== null && next.recurrence !== null && occursOn({ date: next.date, recurrence: next.recurrence }, day))),
+  );
   for (const mark of marks) statuses.set(mark.date, mergeStatus(statuses.get(mark.date), mark.status));
   const wasDone = statuses.get(item.date) === 'done';
 
@@ -228,7 +243,7 @@ async function changeFollowing(item: TaskItem, draft: TaskDraft & { date: IsoDat
     // Другое устройство могло продлить старую часть: убранные дни помечены и отдельно.
     const until = shortened.length > 0 ? cut : (next.date ?? cut);
     for (let day = nextOccurrence(series, cut); day !== null && day < until; day = nextOccurrence(series, addDays(day, 1))) {
-      await repos.taskOccurrences.upsert(taskOccurrenceId(task.id, day), { taskId: task.id, date: day, status: 'skipped' });
+      if (!isForeign(day)) await repos.taskOccurrences.upsert(taskOccurrenceId(task.id, day), { taskId: task.id, date: day, status: 'skipped' });
     }
   } else {
     const isSingle = next.recurrence === null;
@@ -252,6 +267,7 @@ async function changeFollowing(item: TaskItem, draft: TaskDraft & { date: IsoDat
       const follows = !isDaily && (movedWeekday === null || weekdayOf(from) === movedWeekday);
       const day = follows ? addDays(from, shift) : from;
       if (next.date === null || next.recurrence === null || !occursOn({ date: next.date, recurrence: next.recurrence }, day)) continue;
+      if (!leaves && isForeign(day)) continue;
       await repos.taskOccurrences.upsert(taskOccurrenceId(id, day), { taskId: id, date: day, status });
     }
   }

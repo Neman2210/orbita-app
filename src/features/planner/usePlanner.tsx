@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { Button, Dialog, showToast } from '@/design';
+import { Button, Dialog, showToast, type ToastOptions } from '@/design';
 import { attempt, bringToday, draftOf, emptyDraft, moveTask, nudged, nudgeTask, setDone, type Nudge, type Placement, type Scope, type TaskDraft, type Top3Slot } from './actions';
 import { AllCarried } from './CarriedList';
 import { dayTitle } from './dates';
@@ -19,7 +19,7 @@ type Opened =
   | { kind: 'event'; item: EventItem }
   | { kind: 'more'; items: PlanItem[] }
   | { kind: 'top3'; slot: Top3Slot }
-  | { kind: 'carried' }
+  | { kind: 'carried'; notice?: ToastOptions }
   | { kind: 'scope'; item: TaskItem; to: Placement; settle: (moved: Moved | null) => void };
 
 /** Куда попало дело и под каким ключом его теперь искать. */
@@ -81,10 +81,13 @@ export function usePlanner(around: readonly PlanItem[] = []): Planner {
   const toToday = async (item: TaskItem) => {
     const moved = await attempt(() => bringToday(item.task.id, clock.today, clock.minutes));
     if (!moved) return;
-    showToast({
+    const notice: ToastOptions = {
       text: `На сегодня${moved.place.startTime ? `, ${moved.place.startTime}` : ''}: ${item.title}`,
       action: { label: 'Отменить', onSelect: () => void attempt(moved.undo) },
-    });
+    };
+    // Общее сообщение осталось бы под открытым окном: отмену показывает само окно.
+    if (opened?.kind === 'carried') setOpened({ kind: 'carried', notice });
+    else showToast(notice);
   };
   const carrying = { open, toggle, showCarried, bringToday: (item: TaskItem) => void toToday(item) };
 
@@ -107,7 +110,7 @@ export function usePlanner(around: readonly PlanItem[] = []): Planner {
       case 'carried':
         return (
           <Dialog open onClose={close} title="С прошлых дней">
-            <AllCarried today={clock.today} planner={carrying} />
+            <AllCarried today={clock.today} planner={carrying} notice={opened.notice} onUndone={showCarried} />
           </Dialog>
         );
       case 'more': {

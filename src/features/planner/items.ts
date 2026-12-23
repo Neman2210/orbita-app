@@ -58,7 +58,7 @@ export const mergeStatus = (a: OccurrenceStatus | undefined, b: OccurrenceStatus
  * Кому из частей серии принадлежит день. Обычно части не пересекаются: у прежней стоит `until`. Но два
  * устройства без сети могли разделить серию в разных местах, и тогда день берёт часть, начатая позже.
  */
-function isReplaced(part: Task, others: readonly Task[], day: IsoDate): boolean {
+export function isReplaced(part: Task, others: readonly Task[], day: IsoDate): boolean {
   const root = seriesRoot(part);
   return others.some((other) => {
     if (other.id === part.id || other.id === root || (other.date ?? '') > day) return false;

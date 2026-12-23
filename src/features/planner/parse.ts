@@ -57,6 +57,8 @@ const acrossMidnight = 'Дело не может идти через полно�
 class Line {
   /** Той же длины, что исходная: по ней видно, какие буквы вошли в название. */
   low: string;
+  /** Число, похожее на дату, но без уверенности. */
+  doubt: string | null = null;
   readonly text: string;
   constructor(text: string) {
     this.text = text;
@@ -129,7 +131,10 @@ function takeDate(line: Line, today: IsoDate, at: string): IsoDate | null {
       // «версия 1.10», «молоко 3.05»: датой считаем, только если это видно по предлогу, числу или соседям.
       const isBeside = d.length === 2 && (before.trimEnd().endsWith(gone) || after.trimStart().startsWith(gone));
       const afterDay = new RegExp(`${begin}${day}\\.?\\s*$`, 'u').test(before);
-      if (y === undefined ? !(/^\p{L}/u.test(whole) || Number(d) > 12 || isBeside || afterDay) : y.length === 2 && d.length < 2) return false;
+      if (y === undefined ? !(/^\p{L}/u.test(whole) || Number(d) > 12 || isBeside || afterDay) : y.length === 2 && d.length < 2) {
+        line.doubt = `Если ${whole} это дата, выбери её в «Подробнее»`;
+        return false;
+      }
       return resolveDate(whole, Number(d), Number(m), y, today);
     }) ??
     line.take(String.raw`${at}(\d{1,2})(?:-?го(?:\s+числа)?|-?е\s+число|\s+числ[ао])`, ([d], whole) => {
@@ -330,7 +335,7 @@ const takeDelay = (line: Line): number | null =>
 /** Час по умолчанию: так дело сразу видно в сетке. */
 const usualLength = 60;
 
-function read(text: string, { today, minutes }: ParseContext): Omit<ParsedLine, 'problem' | 'hint'> {
+function read(text: string, { today, minutes }: ParseContext): Omit<ParsedLine, 'problem'> {
   const line = new Line(text);
   const timed = (date: IsoDate, { start, end }: Times) => {
     // Полночь в конце дня это 00:00 следующего.
@@ -349,7 +354,7 @@ function read(text: string, { today, minutes }: ParseContext): Omit<ParsedLine, 
     const start = (minutes + delay) % minutesInDay;
     const length = takeDuration(line);
     const date = addDays(today, Math.floor((minutes + delay) / minutesInDay));
-    return { title: line.title(), recurrence: null, ...timed(date, { start, end: length && start + length }) };
+    return { title: line.title(), recurrence: null, hint: null, ...timed(date, { start, end: length && start + length }) };
   }
 
   // Порядок важен: сначала однозначное, «в 16» в самом конце.
@@ -385,6 +390,7 @@ function read(text: string, { today, minutes }: ParseContext): Omit<ParsedLine, 
     if (length !== null) times.end = (times.start % minutesInDay) + length;
   }
   const title = line.title();
+  const hint = repeat || exact || relative || named ? null : line.doubt;
   const isPassed = times !== null && times.start < minutes;
   const untimed = { startTime: null, endTime: null };
 
@@ -397,7 +403,7 @@ function read(text: string, { today, minutes }: ParseContext): Omit<ParsedLine, 
     // Отсчёт недель идёт от первого повтора, поэтому первый ищем без пропусков.
     const date = nextOccurrence({ date: base, recurrence: { ...recurrence, interval: 1 } }, base) ?? base;
     if (until !== null && until < date) throw new Problem('Повторы заканчиваются раньше, чем начинаются');
-    return { title, recurrence: { ...recurrence, until }, ...(times ? timed(date, times) : { date, ...untimed }) };
+    return { title, hint, recurrence: { ...recurrence, until }, ...(times ? timed(date, times) : { date, ...untimed }) };
   }
 
   if (exact && named && weekdayOf(exact) !== named.weekday) {
@@ -413,9 +419,9 @@ function read(text: string, { today, minutes }: ParseContext): Omit<ParsedLine, 
     }
   }
   if (!date && isNextWeek) date = addDays(monday, 7);
-  if (!times) return { title, date, ...untimed, recurrence: null };
+  if (!times) return { title, hint, date, ...untimed, recurrence: null };
   // Только время: сегодня, а если оно прошло, завтра.
-  return { title, recurrence: null, ...timed(date ?? (isPassed ? addDays(today, 1) : today), times) };
+  return { title, hint, recurrence: null, ...timed(date ?? (isPassed ? addDays(today, 1) : today), times) };
 }
 
 /**
@@ -426,7 +432,7 @@ export function parseLine(text: string, context: ParseContext): ParsedLine {
   const empty = { date: null, startTime: null, endTime: null, recurrence: null };
   try {
     const parsed = read(text, context);
-    return { ...parsed, hint: null, problem: parsed.title ? null : 'Напиши, что сделать' };
+    return { ...parsed, problem: parsed.title ? null : 'Напиши, что сделать' };
   } catch (error) {
     if (error instanceof Problem) return { title: text.trim(), ...empty, problem: error.message, hint: null };
     if (error instanceof Unsure) return { title: text.trim(), ...empty, problem: null, hint: error.message };

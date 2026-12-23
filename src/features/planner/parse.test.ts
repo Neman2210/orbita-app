@@ -142,6 +142,9 @@ describe('при сомнении слова остаются в названи�
   it('и видно почему', () => {
     expect(parseLine('зал пн ср пт 7:00', wednesday).hint).toContain('каждый');
     expect(parseLine('отпуск 1-5 января', wednesday).hint).toContain('Период');
+    expect(parseLine('врач 05.01', wednesday)).toMatchObject({ title: 'врач 05.01', date: null, hint: 'Если 05.01 это дата, выбери её в «Подробнее»' });
+    expect(parseLine('завтра обсудить версию 1.10', wednesday).hint).toBeNull();
+    expect(parseLine('купить 99.10 ткани', wednesday).hint).toBeNull();
     expect(parseLine('купить цветы', wednesday).hint).toBeNull();
   });
 

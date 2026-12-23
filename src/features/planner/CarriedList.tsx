@@ -1,4 +1,4 @@
-import { Button, Checkbox } from '@/design';
+import { Button, Checkbox, type ToastOptions } from '@/design';
 import { cx } from '@/lib/cx';
 import styles from './CarriedList.module.css';
 import { pastDayTitle } from './dates';
@@ -64,9 +64,38 @@ export function CarriedList({
   );
 }
 
-/** Все сразу, для окна. */
-export function AllCarried({ today, planner }: { today: string; planner: Actions }) {
+/** Все сразу, для окна. `notice`: что только что переставили, с отменой. */
+export function AllCarried({
+  today,
+  planner,
+  notice,
+  onUndone,
+}: {
+  today: string;
+  planner: Actions;
+  notice?: ToastOptions | undefined;
+  onUndone: () => void;
+}) {
   const items = useCarried(today);
-  if (items?.length === 0) return <p>Всё разобрано.</p>;
-  return <CarriedList items={items ?? []} today={today} planner={planner} />;
+  return (
+    <>
+      <div role="status" className={cx(notice && styles.notice)}>
+        {notice && (
+          <>
+            <span>{notice.text}</span>
+            <Button
+              size="sm"
+              onClick={() => {
+                notice.action?.onSelect();
+                onUndone();
+              }}
+            >
+              {notice.action?.label}
+            </Button>
+          </>
+        )}
+      </div>
+      {items?.length === 0 ? <p>Всё разобрано.</p> : <CarriedList items={items ?? []} today={today} planner={planner} />}
+    </>
+  );
 }
