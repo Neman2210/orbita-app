@@ -33,6 +33,9 @@ const test = base.extend<object, { probe: string }>({
   ],
 });
 
+// Невидимое окно рисует около кадра в секунду, поэтому каждое нажатие занимает до двух секунд.
+test.describe.configure({ timeout: 120_000 });
+
 const runs = (program: string) =>
   existsSync(`${program}.log`) ? readFileSync(`${program}.log`, 'utf8').trim().split('\n') : [];
 
