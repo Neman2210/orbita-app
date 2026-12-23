@@ -44,7 +44,7 @@ export const unstop: Source = {
         const query = `opportunity=${kind}&oppstatus=open&per_page=60`;
         return parseUnstop(await context.json(`https://unstop.com/api/public/opportunity/search-result?${query}`), kind);
       },
-      (kind) => kind,
+      (kind) => (kind === 'hackathons' ? 'хакатоны' : 'конкурсы'),
     );
     return found.flat();
   },

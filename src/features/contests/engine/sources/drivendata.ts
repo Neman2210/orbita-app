@@ -6,6 +6,8 @@ import { between, textOf } from '../text';
 
 const site = 'https://www.drivendata.org';
 const cardMark = 'data-start_date=';
+/** Рамка списка: она есть и тогда, когда соревнований нет. */
+const listMark = 'competition-list"';
 
 function parseCard(card: string): ContestEvent | null {
   if (!card.slice(0, 700).includes('data-status_active="1"')) return null;
@@ -36,5 +38,5 @@ export const parseDrivenData = (page: string): ContestEvent[] =>
 
 export const drivendata: Source = {
   title: 'DrivenData',
-  run: async (context) => parseDrivenData(recognised(await context.get(`${site}/competitions/`), cardMark)),
+  run: async (context) => parseDrivenData(recognised(await context.get(`${site}/competitions/`), cardMark, listMark)),
 };

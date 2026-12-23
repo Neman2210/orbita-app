@@ -1,0 +1,138 @@
+.count {
+  font-size: 0.75rem;
+  white-space: nowrap;
+  color: var(--text-2);
+}
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--r-pill);
+  font-size: var(--t-sm);
+  font-weight: 600;
+  background: var(--hover);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+@media (hover: hover) {
+  .link:hover {
+    background: var(--pressed);
+  }
+}
+
+.habits {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.habits li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 5px 0;
+}
+
+.habits li + li {
+  border-top: 1px solid var(--line);
+}
+
+.small li {
+  min-height: 34px;
+  padding: 2px 0;
+  font-size: var(--t-sm);
+}
+
+/* Неделя занимает всю ширину строки. */
+.habits li > [role='group'] {
+  grid-column: 1 / -1;
+}
+
+.habit {
+  align-items: center;
+  padding: 6px 0;
+}
+
+.rest {
+  color: var(--text-3);
+}
+
+.streak {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 0.75rem;
+  white-space: nowrap;
+  color: var(--text-2);
+}
+
+.streak svg {
+  color: var(--warning);
+}
+
+.overall {
+  container-type: size;
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: var(--s-3);
+  min-height: 0;
+  border-radius: var(--r-xs);
+  color: var(--text-2);
+}
+
+.overall > * {
+  --ring: min(92cqh, 52cqw);
+}
+
+.overall > span {
+  font-size: var(--t-sm);
+}
+
+.overall strong {
+  font: 700 1.25rem / 1 var(--font);
+  color: var(--text);
+}
+
+.goals li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  align-content: center;
+  gap: 7px 10px;
+  height: 58px;
+}
+
+.goalTitle {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.goalText {
+  font-size: var(--t-sm);
+  white-space: nowrap;
+  color: var(--text-2);
+}
+
+.bar {
+  grid-column: 1 / -1;
+}
+
+@media (pointer: coarse), (max-width: 767px) {
+  .habits li {
+    min-height: 44px;
+  }
+  .habit {
+    padding: 11px 0;
+  }
+  .link {
+    height: 44px;
+  }
+}

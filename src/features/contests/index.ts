@@ -18,4 +18,9 @@ export const contestsFeature: FeatureModule = {
       load: () => import('./ContestsWidget'),
     },
   ],
+  settingsSections: [
+    { id: 'contests.search', title: 'Конкурсы', icon: Trophy, order: 60, load: () => import('./ContestsSection') },
+  ],
+  /** Закрывшееся за ночь уходит из списка, сроки попадают в «Сегодня». В сеть приложение при этом не идёт. */
+  onAppStart: async () => (await import('./start')).prepare(),
 };

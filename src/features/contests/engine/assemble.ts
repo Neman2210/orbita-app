@@ -12,6 +12,8 @@ export interface MergedEvent extends ContestEvent {
   key: string;
   /** Другие источники того же события. По их ключам находится отметка, если главный источник сменился. */
   also: { source: string; url: string; key: string }[];
+  /** Все склеенные записи, в том числе второй пост того же источника: по ним отметка переживает пропажу главного. */
+  aliases: { key: string; url: string }[];
 }
 
 export interface FoundContest extends MergedEvent {
@@ -96,7 +98,7 @@ export function merge(events: readonly ContestEvent[]): MergedEvent[] {
     // У всех раундов Codeforces один адрес.
     const known = byKey.get(key) ?? (url.includes('codeforces.com') ? undefined : byUrl.get(url)) ?? sameWords(event);
     if (!known) {
-      const added: MergedEvent = { ...event, key, also: [] };
+      const added: MergedEvent = { ...event, key, also: [], aliases: [] };
       byKey.set(key, added);
       byUrl.set(url, added);
       order.set(added, out.length);
@@ -112,6 +114,9 @@ export function merge(events: readonly ContestEvent[]): MergedEvent[] {
     known.place ||= event.place;
     known.about ||= event.about;
     if (!hadDeadline) remember(known);
+    if (![known, ...known.aliases].some((other) => other.key === key && other.url === event.url)) {
+      known.aliases.push({ key, url: event.url });
+    }
     if (event.source !== known.source && known.also.every(({ source }) => source !== event.source)) {
       known.also.push({ source: event.source, url: event.url, key });
     }
