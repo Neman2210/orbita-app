@@ -22,7 +22,12 @@ export default function ContestsWidget({ size }: WidgetProps) {
     <Card
       icon={Trophy}
       caption="Конкурсы"
-      action={<IconButton size="sm" icon={ArrowUpRight} label="Открыть конкурсы" onClick={() => void navigate('/contests')} />}
+      action={
+        // В маленьком виджете телефона рядом с кнопкой не помещается название.
+        size !== 'S' && (
+          <IconButton size="sm" icon={ArrowUpRight} label="Открыть конкурсы" onClick={() => void navigate('/contests')} />
+        )
+      }
     >
       {contests?.length === 0 && (
         <EmptyState

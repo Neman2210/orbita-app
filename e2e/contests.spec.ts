@@ -316,6 +316,12 @@ test('доступность и зоны касания', async ({ page }) => {
   };
   await check('список');
   if (isPhone(page)) {
+    // Самый узкий телефон: все кнопки строки на месте, значки не сжаты.
+    await page.setViewportSize({ width: 360, height: 780 });
+    await expectNoSideScroll(page);
+    const icons = await page.locator('main li button svg').evaluateAll((all) => all.map((svg) => svg.getBoundingClientRect().width));
+    expect(Math.min(...icons)).toBeGreaterThanOrEqual(13);
+    await page.setViewportSize({ width: 390, height: 844 });
     // Маленькая на вид кнопка расширяет зону касания через ::after, поэтому спрашиваем браузер, кто под пальцем.
     const small = await page.locator('main :is(a, button)').evaluateAll((targets) =>
       targets.flatMap((target) => {

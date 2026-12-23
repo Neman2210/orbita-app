@@ -4,9 +4,6 @@
   gap: 2px var(--s-4);
   padding: var(--s-3) 0;
   border-top: 1px solid var(--line);
-  /* Строки за краем экрана не раскладываются: длинный список прокручивается ровно. */
-  content-visibility: auto;
-  contain-intrinsic-size: auto 110px;
 }
 
 .when {
@@ -136,7 +133,6 @@
 @media (max-width: 767px) {
   .row {
     grid-template-columns: minmax(0, 1fr);
-    contain-intrinsic-size: auto 210px;
   }
   .when {
     flex-direction: row;
@@ -159,10 +155,14 @@
   }
   .actions {
     grid-column: 1;
-    gap: var(--s-2);
   }
+  /* Четыре кнопки в строку и на экране 360px. */
   .actions button {
     min-width: 44px;
     height: 44px;
+    padding-inline: 11px;
+  }
+  .actions svg {
+    flex: none;
   }
 }
