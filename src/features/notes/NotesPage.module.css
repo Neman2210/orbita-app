@@ -2,7 +2,7 @@
 .page {
   display: flex;
   flex-direction: column;
-  height: calc(100dvh - 76px - var(--s-1) - var(--s-6));
+  height: calc(100dvh - 76px - var(--s-1) - var(--s-7));
   min-height: 460px;
 }
 

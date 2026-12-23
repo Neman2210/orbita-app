@@ -25,7 +25,15 @@ export default function NotesWidget({ size }: WidgetProps) {
     <Card
       icon={NotebookPen}
       caption="Заметки"
-      action={<IconButton size="sm" icon={SquarePen} label="Новая запись" onClick={() => void navigate(newNotePath)} />}
+      action={
+        <IconButton
+          size="sm"
+          icon={SquarePen}
+          label="Новая запись"
+          className={styles.create}
+          onClick={() => void navigate(newNotePath)}
+        />
+      }
     >
       {notes?.length === 0 && (
         <EmptyState

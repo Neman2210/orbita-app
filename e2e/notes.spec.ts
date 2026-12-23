@@ -545,6 +545,8 @@ test('узкое и низкое окно ПК: папки, список и за
       }),
     );
     expect({ width, outside }).toEqual({ width, outside: [] });
+    // Прокручиваются колонки, а не страница.
+    expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight), `${width}x${height}`).toBeLessThanOrEqual(0);
   }
 });
 
