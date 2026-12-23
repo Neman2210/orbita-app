@@ -6,7 +6,7 @@ import { QuickLinks } from './QuickLinks';
 export default function LauncherWidget({ size }: WidgetProps) {
   return (
     <Card icon={Rocket} caption={size === 'S' ? 'Запуск' : 'Быстрый запуск'}>
-      <QuickLinks />
+      <QuickLinks size={size} />
     </Card>
   );
 }

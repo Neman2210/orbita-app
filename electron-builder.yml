@@ -1,0 +1,32 @@
+appId: app.orbita.desktop
+productName: Орбита
+publish: null
+directories:
+  output: release
+  buildResources: resources
+# Готовый Electron из node_modules, без повторной загрузки.
+electronDist: node_modules/electron/dist
+electronLanguages: [ru, en-US]
+# Весь код уже собран в dist и dist-electron, node_modules в установщик не нужны.
+files:
+  - dist/**
+  - dist-electron/**
+  - package.json
+  - '!node_modules/**'
+asar: true
+npmRebuild: false
+win:
+  target: [{ target: nsis, arch: [x64] }]
+  icon: resources/icon.png
+nsis:
+  # Только для текущего пользователя, без прав администратора.
+  oneClick: true
+  perMachine: false
+  allowElevation: false
+  artifactName: Orbita-Setup-${version}.${ext}
+  shortcutName: Орбита
+  installerLanguages: [ru_RU]
+  language: '1049'
+  # Заметки, планы и ключи остаются и при обновлении, и при удалении.
+  deleteAppDataOnUninstall: false
+  include: electron/installer.nsh

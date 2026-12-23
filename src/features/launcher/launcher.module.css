@@ -1,21 +1,28 @@
 .page {
   display: grid;
   grid-template-columns: 1fr 1fr;
+  align-items: start;
   gap: var(--gap);
 }
 
+/* Виджет: плитки делят высоту карточки, а когда их много, прокручиваются. */
 .links {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  grid-auto-rows: minmax(0, 1fr);
+  grid-auto-rows: minmax(44px, 1fr);
   gap: var(--s-2);
   flex: 1;
   min-height: 0;
+  overflow-y: auto;
+  border-radius: var(--r-md);
+}
+
+.wide {
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
 }
 
 .links li {
   container-type: size;
-  min-height: 52px;
 }
 
 .link {
@@ -26,10 +33,12 @@
   gap: var(--s-3);
   width: 100%;
   height: 100%;
+  min-width: 0;
   padding: 14px;
   border-radius: var(--r-md);
   font-size: var(--t-sm);
   font-weight: 600;
+  text-align: left;
   background: var(--hover);
   box-shadow: inset 0 0 0 1px var(--line);
   transition:
@@ -38,13 +47,53 @@
     transform var(--fast);
 }
 
+/* Внутри прокрутки наружная рамка фокуса обрезалась бы. */
+.link:focus-visible {
+  outline-offset: -2px;
+}
+
 .link svg {
+  flex: none;
   color: var(--accent);
 }
 
 .link:hover {
   background: var(--accent-soft);
   box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+
+.link[aria-busy='true'] {
+  background: var(--pressed);
+}
+
+.missing {
+  background: none;
+  box-shadow: none;
+  outline: 1px dashed var(--line-strong);
+  outline-offset: -1px;
+}
+
+.missing:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+.name {
+  display: flex;
+  flex-direction: column;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.name > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.name small {
+  font-size: var(--t-caption);
+  font-weight: 500;
+  color: var(--text-2);
 }
 
 /* Низкая кнопка: значок и имя в строку или один значок, если нет места. */
@@ -69,9 +118,193 @@
   transform: scale(0.97);
 }
 
-/* На странице раздела высоту ничто не задаёт. */
-.page .links li {
-  min-height: 96px;
+/* Страница раздела и окно набора: высоту ничто не задаёт. */
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  grid-auto-rows: 104px;
+  gap: var(--s-2);
+}
+
+.tiles li {
+  position: relative;
+  min-width: 0;
+}
+
+.more {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+}
+
+.sets {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+
+.set {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+  padding: var(--s-3);
+  border-radius: var(--r-md);
+  background: var(--hover);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.setIcon {
+  color: var(--accent);
+}
+
+.setText {
+  flex: 1;
+  min-width: 0;
+}
+
+.setText h3 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--t-base);
+  font-weight: 600;
+}
+
+.setText p,
+.result,
+.hint {
+  font-size: var(--t-sm);
+  color: var(--text-2);
+}
+
+.result {
+  width: 100%;
+}
+
+.result:empty {
+  display: none;
+}
+
+.hint {
+  margin-bottom: var(--s-3);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+}
+
+.form .hint {
+  margin: 0;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.group legend,
+.label {
+  padding: 0;
+  margin-bottom: var(--s-2);
+  font-size: var(--t-sm);
+  color: var(--text-2);
+}
+
+.label {
+  margin: 0;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.program {
+  flex: 1;
+  min-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+
+.programs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  margin-top: var(--s-3);
+}
+
+.programs button {
+  width: 100%;
+  min-height: 44px;
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-md);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.programs button:hover:enabled {
+  background: var(--accent-soft);
+}
+
+/* Высота окна не прыгает, пока список сужается. */
+.picker {
+  height: 420px;
+}
+
+.check {
+  min-height: var(--control);
+}
+
+/* Отмеченное входит в набор, а не выполнено: зачёркивать нечего. */
+.check.check input:checked ~ span {
+  color: var(--text);
+  text-decoration: none;
+}
+
+.error {
+  font-size: var(--t-sm);
+  color: var(--danger);
+}
+
+.icons {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+  gap: var(--s-1);
+  color: var(--accent);
+}
+
+.iconChoice {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 44px;
+  border-radius: var(--r-md);
+  cursor: pointer;
+}
+
+.iconChoice:hover {
+  background: var(--hover);
+}
+
+.iconChoice:has(input:checked) {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.iconChoice:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 @media (max-width: 767px) {

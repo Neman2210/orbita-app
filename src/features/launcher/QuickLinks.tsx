@@ -1,32 +1,61 @@
-import { Globe, MessageCircle, Send, Sparkles } from 'lucide-react';
+import { useNavigate } from 'react-router';
+import type { WidgetSize } from '@/app/feature';
 import { showToast } from '@/design';
+import { cx } from '@/lib/cx';
 import { getPlatform } from '@/platform';
+import { describeResult, launchSet, openItem } from './launch';
+import { defaultIcon, itemsOf, titleOf, useItems, useSets, type Item } from './model';
+import { Tile } from './Tile';
 import styles from './launcher.module.css';
 
-/** Пока это ссылки. Запуск самих программ добавит задача desktop. */
-const links = [
-  { title: 'Claude', icon: Sparkles, url: 'https://claude.ai' },
-  { title: 'ChatGPT', icon: MessageCircle, url: 'https://chatgpt.com' },
-  { title: 'Браузер', icon: Globe, url: 'https://www.google.com' },
-  { title: 'Telegram', icon: Send, url: 'https://web.telegram.org' },
-];
+/** Содержимое виджета. Лишнее не прячется, а прокручивается внутри карточки. */
+export function QuickLinks({ size }: { size: WidgetSize }) {
+  const navigate = useNavigate();
+  const items = useItems()?.items;
+  const sets = useSets();
+  const onDesktop = getPlatform().desktop !== null;
+  if (!items || !sets) return null;
 
-async function open(url: string) {
-  const result = await getPlatform().openTarget({ kind: 'url', url });
-  if (!result.ok) showToast({ text: result.message, tone: 'danger' });
-}
+  const setup = { label: 'Открыть «Запуск»', onSelect: () => void navigate('/launcher') };
 
-export function QuickLinks() {
+  const open = (item: Item) =>
+    openItem(item, (failure) =>
+      showToast({ text: `${titleOf(item, onDesktop)}: ${failure.message}`, tone: 'danger', action: setup }),
+    );
+
   return (
-    <ul className={styles.links}>
-      {links.map(({ title, icon: Icon, url }) => (
-        <li key={title}>
-          <button type="button" className={styles.link} onClick={() => void open(url)}>
-            <Icon size={24} strokeWidth={1.9} aria-hidden />
-            {title}
-          </button>
+    <ul className={cx(styles.links, size !== 'S' && styles.wide)}>
+      {items.map((item) => (
+        <li key={item.id}>
+          <Tile
+            title={titleOf(item, onDesktop)}
+            icon={item.icon}
+            fallback={defaultIcon(item)}
+            color={item.color}
+            onOpen={() => open(item)}
+          />
         </li>
       ))}
+      {size !== 'S' &&
+        sets.map((set) => (
+          <li key={set.id}>
+            <Tile
+              title={set.title}
+              icon={set.icon}
+              fallback="layers"
+              color={set.color}
+              onOpen={async () => {
+                if (!onDesktop) {
+                  await navigate('/launcher');
+                  return;
+                }
+                const result = await launchSet(itemsOf(set, items));
+                const text = `${set.title}. ${describeResult(result)}`;
+                showToast(result.failed.length > 0 ? { text, tone: 'danger', action: setup } : { text });
+              }}
+            />
+          </li>
+        ))}
     </ul>
   );
 }
