@@ -171,6 +171,37 @@ const metricSnapshotFields = z.object({
 
 const settingFields = z.object({ key: z.string().min(1), value: json });
 
+export const campusEventKinds = ['lecture', 'practice', 'exam', 'deadline', 'other'] as const;
+
+/**
+ * Занятие, экзамен или дедлайн из кампуса. Только на этом устройстве: не синхронизируется и не попадает в копию.
+ * Время: местное время Алматы, как на сайте, без пересчёта в часовой пояс устройства.
+ */
+export const campusEventSchema = z.object({
+  /** Стабильный id. Уникален среди всех видов: `lesson:<id>:<дата>`, `deadline:<id>`. */
+  id: z.string().min(1),
+  kind: z.enum(campusEventKinds),
+  title: z.string().min(1),
+  courseId: z.string().nullable().default(null),
+  date: isoDate,
+  /** `null`: время не указано. У дедлайна это время сдачи. */
+  startTime: timeOfDay.nullable().default(null),
+  endTime: endTimeOfDay.nullable().default(null),
+  room: z.string().nullable().default(null),
+  teachers: z.array(z.string()).default([]),
+  online: z.boolean().default(false),
+  url: webUrl.nullable().default(null),
+  /** Состояние как в кампусе: `SUBMITTED`, `GRADED`, отмена занятия и т. п. */
+  status: z.string().nullable().default(null),
+  /** Когда данные получены с сайта. */
+  updatedAt: timestamp,
+});
+
+export type CampusEvent = z.output<typeof campusEventSchema>;
+export type CampusEventKind = CampusEvent['kind'];
+/** То, что передают в `replaceRange`: `updatedAt` ставится сам. */
+export type CampusEventInput = Omit<z.input<typeof campusEventSchema>, 'updatedAt'>;
+
 /** Синхронизируемые таблицы: поля раздела и индексы Dexie. Порядок важен: родители раньше детей. */
 export const entities = {
   folders: { fields: folderFields, indexes: 'id, parentId, updatedAt' },

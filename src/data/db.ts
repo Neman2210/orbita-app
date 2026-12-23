@@ -3,6 +3,7 @@ import {
   entities,
   syncedTables,
   type CampusCacheRow,
+  type CampusEvent,
   type KeyValueRow,
   type OutboxRow,
   type RecordOf,
@@ -16,6 +17,7 @@ export type OrbitaDatabase = Dexie &
     outbox: Table<OutboxRow, string>;
     syncState: Table<KeyValueRow, string>;
     campusCache: Table<CampusCacheRow, string>;
+    campusEvents: Table<CampusEvent, string>;
     deviceSettings: Table<KeyValueRow, string>;
   };
 
@@ -24,6 +26,7 @@ const localStores = {
   outbox: 'key, table, queuedAt',
   syncState: 'key',
   campusCache: 'key',
+  campusEvents: 'id, date',
   deviceSettings: 'key',
 };
 

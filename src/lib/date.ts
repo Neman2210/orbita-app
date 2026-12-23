@@ -48,3 +48,22 @@ export const formatDateTime = formatter({ day: 'numeric', month: 'long', hour: '
 
 /** Месяц в родительном падеже: «декабря». */
 export const formatMonth = (date: Date): string => formatDayMonth(date).replace(/^\d+\s*/, '');
+
+const almaty = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Almaty',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
+/** Дата и минуты от полуночи в Алматы. С ними сравнивают события кампуса, где бы ни был ноутбук. */
+export function campusNow(moment: Date = new Date()): { date: IsoDate; minutes: number } {
+  const parts = Object.fromEntries(almaty.formatToParts(moment).map(({ type, value }) => [type, value]));
+  return {
+    date: `${parts.year}-${parts.month}-${parts.day}`,
+    minutes: Number(parts.hour) * 60 + Number(parts.minute),
+  };
+}

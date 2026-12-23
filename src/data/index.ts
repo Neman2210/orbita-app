@@ -1,13 +1,16 @@
 import { createCampusCache } from './campusCache';
+import { createCampusEvents } from './campusEvents';
 import { createSettings } from './settings';
 import { createDataStore } from './store';
 
 /** Хранилище приложения. Разделы работают через `repos`, `useLive`, `useSetting`. */
 export const store = createDataStore();
 export const { repos, atomically } = store;
-export const { getSetting, setSetting, useSetting } = createSettings(store);
+export const { getSetting, setSetting, updateSetting, useSetting } = createSettings(store);
 export const campusCache = createCampusCache(store.db);
+export const { campusEvents, useCampusEvents } = createCampusEvents(store.db);
 
+export type { CampusEventQuery } from './campusEvents';
 export { deriveId, habitLogId, metricSnapshotId, newId } from './ids';
 export { useLive } from './live';
 export { byOrder, orderBetween } from './order';

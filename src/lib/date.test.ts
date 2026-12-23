@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { addDays, formatMonth, fromMinutes, parseIsoDate, startOfWeek, toIsoDate, toMinutes, weekDates } from './date';
+import { addDays, campusNow, formatMonth, fromMinutes, parseIsoDate, startOfWeek, toIsoDate, toMinutes, weekDates } from './date';
 
 it('переводит дату туда и обратно в местном времени', () => {
   expect(toIsoDate(parseIsoDate('2026-12-23'))).toBe('2026-12-23');
@@ -24,4 +24,9 @@ it('переводит время в минуты', () => {
 
 it('месяц в родительном падеже', () => {
   expect(formatMonth(parseIsoDate('2026-12-23'))).toBe('декабря');
+});
+
+it('время кампуса не зависит от часового пояса устройства', () => {
+  expect(campusNow(new Date('2026-12-23T20:30:00Z'))).toEqual({ date: '2026-12-24', minutes: 90 });
+  expect(campusNow(new Date('2026-12-23T18:59:00Z'))).toEqual({ date: '2026-12-23', minutes: 1439 });
 });

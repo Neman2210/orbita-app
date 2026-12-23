@@ -36,6 +36,10 @@ export function createSettings(store: DataStore) {
     else await store.db.deviceSettings.put({ key, value });
   }
 
+  /** Правка от последнего сохранённого значения. Быстрые правки подряд не затирают друг друга. */
+  const update = <T extends JsonValue>(setting: SettingDefinition<T>, change: (current: T) => T): Promise<void> =>
+    store.atomically(async () => write(setting, change(await read(setting))));
+
   /** `undefined`, пока значение читается. */
   function useSetting<T extends JsonValue>(
     setting: SettingDefinition<T>,
@@ -45,5 +49,5 @@ export function createSettings(store: DataStore) {
     return [value, save];
   }
 
-  return { getSetting: read, setSetting: write, useSetting };
+  return { getSetting: read, setSetting: write, updateSetting: update, useSetting };
 }

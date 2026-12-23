@@ -263,6 +263,12 @@ describe('настройки', () => {
     expect(await store.outbox.count()).toBe(1);
   });
 
+  it('правки подряд складываются, а не затирают друг друга', async () => {
+    const settings = createSettings(open());
+    await Promise.all(['a', 'b', 'c'].map((id) => settings.updateSetting(hidden, (list) => [...list, id])));
+    expect((await settings.getSetting(hidden)).sort()).toEqual(['a', 'b', 'c']);
+  });
+
   it('испорченное значение заменяется запасным', async () => {
     const store = open();
     await store.db.deviceSettings.put({ key: 'ui.width', value: 'широко' });
