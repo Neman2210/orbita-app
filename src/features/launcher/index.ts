@@ -1,5 +1,6 @@
-import { Rocket } from 'lucide-react';
+import { AppWindow, Rocket } from 'lucide-react';
 import type { FeatureModule } from '@/app/feature';
+import { detectPlatform } from '@/platform';
 
 export const launcherFeature: FeatureModule = {
   id: 'launcher',
@@ -18,4 +19,17 @@ export const launcherFeature: FeatureModule = {
       load: () => import('./LauncherWidget'),
     },
   ],
+  // Автозапуск и трей есть только в Windows, на iPhone секция была бы пустой.
+  settingsSections:
+    detectPlatform() === 'electron'
+      ? [
+          {
+            id: 'launcher.desktop',
+            title: 'Приложение на ПК',
+            icon: AppWindow,
+            order: 40,
+            load: () => import('./DesktopSection'),
+          },
+        ]
+      : [],
 };

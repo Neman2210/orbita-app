@@ -1,18 +1,17 @@
 import { join } from 'node:path';
-import { app, BrowserWindow, shell } from 'electron';
+import { BrowserWindow, shell } from 'electron';
+import { watchClosing } from './desktop/closing.ts';
+import { hidden } from './desktop/env.ts';
 import { trackWindow } from './ipc/background.ts';
 import { appUrl, isAppUrl } from './origin.ts';
 import { sectionEvent } from './shared/bridge.ts';
-
-/** Автотесты работают в невидимом окне: не всплывают поверх чужой работы и не забирают фокус. */
-const hidden = !app.isPackaged && process.env.ORBITA_HIDDEN === '1';
 
 const isWebUrl = (url: string) => /^https?:\/\//.test(url);
 
 let mainWindow: BrowserWindow | null = null;
 
 /** Главное окно. Остальные окна (виджеты, кампус) создают свои модули. */
-export function createWindow(path = '/'): BrowserWindow {
+export function createWindow(path = '/', { show = true } = {}): BrowserWindow {
   const window = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -50,10 +49,12 @@ export function createWindow(path = '/'): BrowserWindow {
   // Без этой проверки часть разрешений считается выданной без запроса.
   webContents.session.setPermissionCheckHandler((_contents, permission) => allowed(permission));
 
-  if (!hidden) window.once('ready-to-show', () => window.show());
+  // При автозапуске окно ждёт в трее: его покажет showMainWindow.
+  if (!hidden && show) window.once('ready-to-show', () => window.show());
   window.on('closed', () => {
     if (mainWindow === window) mainWindow = null;
   });
+  watchClosing(window);
   trackWindow(window);
   void window.loadURL(appUrl(path));
   mainWindow = window;
