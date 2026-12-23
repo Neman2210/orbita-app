@@ -1,7 +1,7 @@
 import { app, net, session as sessions, type Session } from 'electron';
 import { z } from 'zod';
 import { getMainWindow } from '../window.ts';
-import { isReadablePath, sessionProbePath } from './campusAddress.ts';
+import { isReadablePath, sessionProbePath, signInState } from './campusAddress.ts';
 import { createCampusLogin } from './campusLogin.ts';
 import { createCampusReader, fail } from './campusReader.ts';
 import { handle } from './guard.ts';
@@ -39,10 +39,10 @@ export function registerCampus(): void {
     isOnline,
     isSignedIn: async () => {
       const answer = await reader.get(sessionProbePath, probeTimeout);
-      const isValid = answer.ok && answer.status === 200 && answer.contentType.includes('json');
+      const state = signInState(answer);
       // Иначе cookies лежали бы в памяти до полуминуты, и сбой сразу после входа их бы потерял.
-      if (isValid) await campusSession().cookies.flushStore();
-      return isValid;
+      if (state === 'yes') await campusSession().cookies.flushStore();
+      return state;
     },
   });
 

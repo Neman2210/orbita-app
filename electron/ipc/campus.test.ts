@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import type { ClientRequest } from 'electron';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { isCampusUrl, isPastSignIn, isReadablePath, isSignInUrl } from './campusAddress.ts';
+import { isCampusUrl, isPastSignIn, isReadablePath, isSignInUrl, signInState, siteName } from './campusAddress.ts';
 import { createCampusReader, failureOf } from './campusReader.ts';
 
 const origin = 'https://campus.example.edu';
@@ -73,6 +73,20 @@ test('страница входа, очередь и остальные разл
   expect(isSignInUrl(`${origin}/ru/loginov`)).toBe(false);
   expect(isPastSignIn(`${origin}/ru`)).toBe(true);
   expect([`${origin}/ru/login`, `${origin}/__queue?next=%2Fru`, 'https://example.com/ru'].map(isPastSignIn)).toEqual([false, false, false]);
+});
+
+test('ответ о входе: да, нет или пока неизвестно', () => {
+  const answer = (status: number, path = '/api/notifications/count', contentType = 'application/json') =>
+    signInState({ ok: true, status, finalUrl: `${origin}${path}`, contentType, body: '' });
+  expect([answer(200), answer(401), answer(200, '/ru/login', '')]).toEqual(['yes', 'no', 'no']);
+  expect([answer(503), answer(429), answer(200, '/__queue', 'text/html')]).toEqual(['unknown', 'unknown', 'unknown']);
+  expect(signInState({ ok: false, reason: 'timeout', message: '' })).toBe('unknown');
+});
+
+test('запрещённый переход называется именем сайта без остального адреса', () => {
+  expect(siteName('https://sso.example.com/auth?token=секрет&email=a@b.kz')).toBe('sso.example.com');
+  expect(siteName('http://campus.example.edu/ru')).toBe('campus.example.edu без защиты https');
+  expect(siteName('mailto:a@b.kz')).toBe('другую программу');
 });
 
 test('отдаёт адрес после перенаправлений и текст, разрезанный посреди буквы', async () => {

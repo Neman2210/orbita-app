@@ -50,15 +50,20 @@
   height: 100%;
 }
 
+/* «через 59 мин» рядом с крупным временем в узкую карточку не входит и переходит на свою строку. */
+.single {
+  container-type: inline-size;
+}
+
 .single .when {
-  flex-direction: row;
+  flex-flow: row wrap;
   align-items: baseline;
-  gap: 8px;
+  gap: 0 8px;
   font-size: var(--t-sm);
 }
 
 .single .when strong {
-  font-size: 2rem;
+  font-size: clamp(1.5rem, 18cqw, 2rem);
 }
 
 .single .what > :first-child {

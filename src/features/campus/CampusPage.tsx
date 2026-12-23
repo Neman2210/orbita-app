@@ -23,7 +23,7 @@ type Tab = (typeof tabs)[number]['value'];
 const problems: Record<CampusProblem, { icon: LucideIcon; title: string; text: string }> = {
   expired: { icon: KeyRound, title: 'Сессия кампуса закончилась', text: 'Войди снова, чтобы обновить данные.' },
   queue: { icon: Hourglass, title: 'Кампус поставил в очередь', text: 'Так бывает сразу после входа. Нажми «Обновить» через минуту.' },
-  offline: { icon: CloudOff, title: 'Нет сети', text: 'Данные обновятся, когда она появится.' },
+  offline: { icon: CloudOff, title: 'Нет сети', text: 'Когда она вернётся, данные обновятся сами.' },
   timeout: { icon: Hourglass, title: 'Кампус не ответил вовремя', text: 'Попробуй обновить через пару минут.' },
   overloaded: { icon: Hourglass, title: 'Кампус перегружен', text: 'Сайт просит подождать. Попробуй обновить через несколько минут.' },
   'server-error': { icon: CloudOff, title: 'Кампус отвечает ошибкой', text: 'Попробуй обновить позже.' },
