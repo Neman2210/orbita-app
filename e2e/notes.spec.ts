@@ -74,7 +74,7 @@ async function seed(page: Page, path: string, notes: readonly Note[], folders: r
 /** Место на диске кончилось: база читается, но ничего не принимает. */
 const breakDatabase = (page: Page) =>
   page.evaluate(() => {
-    const { put } = IDBObjectStore.prototype;
+    const put = Reflect.get(IDBObjectStore.prototype, 'put');
     (window as { repairDatabase?: () => void }).repairDatabase = () => (IDBObjectStore.prototype.put = put);
     IDBObjectStore.prototype.put = () => {
       throw new DOMException('Нет места на диске', 'QuotaExceededError');
@@ -363,7 +363,7 @@ test.describe('база не принимает записи', () => {
   test('перезагрузка с неисправной базой: текст из журнала виден и сохраняется после починки', async ({ page }) => {
     await seed(page, `/notes/${uuid(1)}`, [noteRow(1, 'Первая', ['раз'])]);
     await page.addInitScript(() => {
-      const { put } = IDBObjectStore.prototype;
+      const put = Reflect.get(IDBObjectStore.prototype, 'put');
       if (sessionStorage.getItem('test.broken')) {
         IDBObjectStore.prototype.put = () => {
           throw new DOMException('Нет места на диске', 'QuotaExceededError');
@@ -415,7 +415,7 @@ test.describe('база не принимает записи', () => {
     await seed(page, '/notes', [noteRow(1, 'Первая', ['раз'])]);
     await expect(noteLink(page, 'Первая')).toBeVisible();
     await page.evaluate(() => {
-      const { get } = IDBObjectStore.prototype;
+      const get = Reflect.get(IDBObjectStore.prototype, 'get');
       (window as { broken?: boolean }).broken = true;
       IDBObjectStore.prototype.get = function (this: IDBObjectStore, query) {
         if (this.name === 'notes' && (window as { broken?: boolean }).broken) throw new DOMException('Диск не отвечает', 'UnknownError');

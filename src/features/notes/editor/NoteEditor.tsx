@@ -119,7 +119,7 @@ function openSession({ id, fresh, place }: NoteEditorProps, texts: NonNullable<R
 }
 
 function OpenNote({ texts, ...props }: NoteEditorProps & { texts: NonNullable<ReturnType<typeof readTexts>> }) {
-  const { id, fresh, place, folders, back, onMoved } = props;
+  const { id, current: record, fresh, place, folders, back, onMoved } = props;
   const navigate = useNavigate();
   const titleField = useRef<HTMLTextAreaElement>(null);
   const [moving, setMoving] = useState(false);
@@ -162,11 +162,11 @@ function OpenNote({ texts, ...props }: NoteEditorProps & { texts: NonNullable<Re
   }, [editor]);
 
   useEffect(() => {
-    if (props.current) session.receive(props.current);
-  }, [props.current, session]);
+    if (record) session.receive(record);
+  }, [record, session]);
 
   // Стёртая новая запись для владельца всё ещё новая.
-  const current = props.current?.deletedAt !== null && gone !== 'deleted' ? null : props.current;
+  const current = record?.deletedAt !== null && gone !== 'deleted' ? null : record;
   const locked = gone !== null;
   useEffect(() => {
     if (editor.isEditable === locked) editor.setEditable(!locked, false);

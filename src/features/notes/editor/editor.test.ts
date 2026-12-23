@@ -319,7 +319,7 @@ describe('сохранение', () => {
   });
 
   test('журнал полон: текст ложится в запасное место и сразу в базу', async () => {
-    const setItem = Storage.prototype.setItem;
+    const setItem = Reflect.get(Storage.prototype, 'setItem');
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
       if (this === localStorage) throw new DOMException('Нет места', 'QuotaExceededError');
       setItem.call(this, key, value);
@@ -405,14 +405,7 @@ describe('сохранение', () => {
       ['глубоко внутри', { type: 'doc', content: [{ type: 'bulletList', content: [{ type: 'listItem', content: [paragraph({ attrs: { dir: 'rtl' } })] }] }] }],
     ];
     test.each(unknown)('%s: не открывается на правку', (_, content) => {
-      let doc: Node | null = null;
-      try {
-        doc = parseDoc(schema, content as JsonValue);
-      } catch {
-        return;
-      }
-      // Метку на абзаце схема умеет хранить: важно, что она на месте.
-      expect(doc.toJSON()).toEqual(content);
+      expect(() => parseDoc(schema, content as JsonValue)).toThrow();
     });
 
     test('другой порядок ключей и меток, пропущенные значения по умолчанию, пустые списки и дробный текст: не помеха', () => {
