@@ -3,9 +3,43 @@ import { useState } from 'react';
 import { Button, Dialog, showToast } from '@/design';
 import { getPlatform } from '@/platform';
 import styles from './campus.module.css';
+import type { CampusPart } from './engine';
 import { signIn, signOut } from './service';
-import { useCampusStatus } from './state';
+import { useCampusStatus, type CampusStatus } from './state';
 import { updatedAt } from './text';
+
+const partTitles: Record<CampusPart, string> = {
+  notifications: 'Уведомления',
+  assignments: 'Задания',
+  announcements: 'Объявления',
+  observations: 'Кампус заметил',
+  schedule: 'Расписание',
+  grades: 'Оценки',
+  attendance: 'Посещаемость',
+  attendedLessons: 'Отметки занятий',
+};
+
+/** Для сверки с сайтом: какие поля не прочитались. Самих данных здесь нет. */
+function Details({ parts }: Pick<CampusStatus, 'parts'>) {
+  const troubled = (Object.keys(partTitles) as CampusPart[]).flatMap((part) => {
+    const problems = parts[part]?.problems ?? [];
+    return problems.length > 0 ? [{ part, text: problems.join(', ') }] : [];
+  });
+  if (troubled.length === 0) return null;
+  return (
+    <details className={styles.details}>
+      <summary>Что не прочиталось</summary>
+      <dl>
+        {troubled.map(({ part, text }) => (
+          <div key={part}>
+            <dt>{partTitles[part]}</dt>
+            <dd>{text}</dd>
+          </div>
+        ))}
+      </dl>
+    </details>
+  );
+}
 
 export default function SettingsSection() {
   const { available } = getPlatform().campus;
@@ -49,6 +83,7 @@ export default function SettingsSection() {
           </Button>
         )}
       </div>
+      {status && <Details parts={status.parts} />}
       <Dialog
         open={isAsking}
         onClose={() => setAsking(false)}

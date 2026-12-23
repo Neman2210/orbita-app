@@ -19,6 +19,8 @@ const partStateSchema = z.object({
   /** Последний ответ хуже прежнего, поэтому на экране прежние данные. */
   kept: z.boolean(),
   skipped: z.number(),
+  /** Коды движка: `page.missing`, `assignments[].deadline`. Только имена полей, без значений. */
+  problems: z.array(z.string()).default([]),
   /** Сохранённые данные сами неполные: их заменит любой следующий ответ. */
   isStoredPartial: z.boolean(),
 });

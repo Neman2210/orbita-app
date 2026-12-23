@@ -517,6 +517,31 @@ details[open] > summary > svg:last-child {
   gap: var(--s-3);
 }
 
+.details {
+  flex-basis: 100%;
+  font-size: var(--t-sm);
+  color: var(--text-2);
+}
+
+.details summary {
+  min-height: 44px;
+  align-content: center;
+  cursor: pointer;
+}
+
+.details dl {
+  margin: 0;
+}
+
+.details dt {
+  font-weight: 600;
+}
+
+.details dd {
+  margin: 0 0 var(--s-2);
+  overflow-wrap: anywhere;
+}
+
 .settingsText {
   max-width: 48ch;
   color: var(--text-2);

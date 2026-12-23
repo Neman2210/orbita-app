@@ -74,14 +74,15 @@ function problemOf(result: LoadResult): CampusProblem | null {
 /** Сохраняет одну часть. Неполный ответ не заменяет полный: лучше вчерашнее целиком, чем сегодняшнее с дырами. */
 async function savePart<P extends CampusPart>(part: P, parsed: Parsed<CampusParts[P]>, at: number, before: PartState | undefined): Promise<PartState> {
   const stored = await readPart(part);
-  const { skipped, incomplete } = parsed.report;
+  const { skipped, incomplete, missingFields } = parsed.report;
+  const problems = [...parsed.report.problems, ...missingFields.map((field) => `нет поля ${field}`)];
   const isPartial = before?.isStoredPartial ?? false;
   if (!parsed.ok) {
-    return { result: incomplete ? 'incomplete' : 'format-changed', kept: stored !== null, skipped, isStoredPartial: isPartial };
+    return { result: incomplete ? 'incomplete' : 'format-changed', kept: stored !== null, skipped, problems, isStoredPartial: isPartial };
   }
-  if (incomplete && stored !== null && !isPartial) return { result: 'incomplete', kept: true, skipped, isStoredPartial: false };
+  if (incomplete && stored !== null && !isPartial) return { result: 'incomplete', kept: true, skipped, problems, isStoredPartial: false };
   await writePart(part, parsed.data, at);
-  return { result: incomplete ? 'incomplete' : 'ok', kept: false, skipped, isStoredPartial: incomplete };
+  return { result: incomplete ? 'incomplete' : 'ok', kept: false, skipped, problems, isStoredPartial: incomplete };
 }
 
 const replace = ({ range, events }: EventBatch) => externalEvents.replaceRange('campus', range, events);
@@ -122,7 +123,7 @@ async function save(result: LoadResult, isLate: boolean): Promise<void> {
     if (problem === 'server-error') {
       for (const part of partsOf[result.source]) {
         const stored = await readPart(part);
-        parts[part] = { result: 'failed', kept: stored !== null, skipped: 0, isStoredPartial: parts[part]?.isStoredPartial ?? false };
+        parts[part] = { result: 'failed', kept: stored !== null, skipped: 0, problems: [], isStoredPartial: parts[part]?.isStoredPartial ?? false };
       }
       return writeStatus({ ...status, checkedAt, parts });
     }

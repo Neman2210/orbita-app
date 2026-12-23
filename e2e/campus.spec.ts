@@ -165,6 +165,10 @@ test('смена формата и пропущенные записи не пр
   await tab(page, 'Задания').click();
   await expect(region(page, 'Задания')).toContainText('Не удалось прочитать 1 запись');
   await expect(region(page, 'Задания')).toContainText('Рельеф кратера');
+  await goTo(page, 'Настройки');
+  await page.getByText('Что не прочиталось').click();
+  await expect(page.getByText('assignments[].deadline')).toBeVisible();
+  await expectAccessible(page);
 });
 
 test('без сети и при перегрузке видно последнее сохранённое, кнопка не чаще раза в минуту', async ({ page }) => {
