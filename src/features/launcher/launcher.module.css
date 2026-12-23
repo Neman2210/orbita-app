@@ -241,6 +241,12 @@
   min-height: var(--control);
 }
 
+/* Отмеченное входит в набор, а не выполнено: зачёркивать нечего. */
+.check.check input:checked ~ span {
+  color: var(--text);
+  text-decoration: none;
+}
+
 .error {
   font-size: var(--t-sm);
   color: var(--danger);
