@@ -1,0 +1,76 @@
+.body {
+  container-type: inline-size;
+}
+
+.list li {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  height: 54px;
+  border-top: 1px solid var(--line);
+}
+
+.what {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.what > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.title {
+  font-weight: 600;
+}
+
+.metric {
+  font-size: var(--t-sm);
+  color: var(--text-2);
+}
+
+.trouble {
+  color: var(--warning);
+}
+
+.spark {
+  flex: 0 1 max(76px, 18cqw);
+  height: 26px;
+}
+
+.value {
+  flex: none;
+  min-width: 52px;
+  font: 700 1.25rem / 1 var(--font);
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* «Огромный» на телефоне высокий, но узкий: там одна колонка. */
+@container (max-width: 560px) {
+  .list li {
+    width: 100%;
+  }
+}
+
+/* Узкая карточка: название важнее, цифра крупная под ним. */
+.small li {
+  gap: var(--s-2);
+  height: 50px;
+}
+
+.small .title {
+  font-size: var(--t-sm);
+}
+
+.small .metric {
+  font-size: 0.75rem;
+}
+
+.small .value {
+  min-width: 0;
+  font-size: 1.125rem;
+}
