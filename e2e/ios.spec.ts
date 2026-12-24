@@ -1,6 +1,5 @@
 import type { Page } from '@playwright/test';
 import { FakeCampus, demoNow } from './campusBridge.ts';
-import type { Snapshot } from '../src/features/today/phoneWidgets/snapshot.ts';
 import { expect, expectNoSideScroll, goTo, isPhone, openApp, sections, test } from './helpers.ts';
 
 /**
@@ -12,6 +11,12 @@ const methods = [
   'open', 'secretsAvailable', 'secretGet', 'secretSet', 'secretDelete',
   'campusLogin', 'campusGet', 'campusLogout', 'httpRequest', 'httpCancel', 'widgetsPublish',
 ];
+
+/** Снимок для виджетов, только нужное тесту. Весь формат: src/features/today/phoneWidgets/snapshot.ts. */
+interface Snapshot {
+  campus: boolean;
+  events: { title: string; kind: string }[];
+}
 
 class FakePhone {
   readonly campus = new FakeCampus();
