@@ -37,7 +37,7 @@ function buildState({ campus, events: own, tasks: errands }: (typeof cases.state
   return build({
     campus,
     events: own.map((event) => externalEventSchema.parse({ ...event, id: `${event.source}:${event.externalId}`, updatedAt: 1 })),
-    tasks: errands.map((task) => ({ ...blankTask, ...task }) as Task),
+    tasks: errands.map((task) => ({ ...blankTask, ...task })),
     marks: [],
   });
 }
