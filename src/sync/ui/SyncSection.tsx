@@ -1,4 +1,4 @@
-import { LogOut, RefreshCw } from 'lucide-react';
+import { CircleHelp, LogOut, RefreshCw } from 'lucide-react';
 import { useState } from 'react';
 import { useSetting } from '@/data';
 import { Button, Dialog } from '@/design';
@@ -11,16 +11,19 @@ import styles from './sync.module.css';
 import { useSyncStatus } from './useSyncStatus';
 
 function Setup() {
+  const [isOpen, setOpen] = useState(false);
   return (
-    <details className={styles.details}>
-      <summary>Как подключить</summary>
-      <ol>
+    <div>
+      <Button size="sm" icon={CircleHelp} aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>
+        Как подключить
+      </Button>
+      <ol hidden={!isOpen} className={styles.steps}>
         <li>На supabase.com создай бесплатный проект.</li>
         <li>В «SQL Editor» выполни файл миграции «Орбиты» из папки supabase/migrations.</li>
         <li>В «Authentication» добавь пользователя: почта и пароль. Там же выключи регистрацию новых.</li>
         <li>Скопируй сюда адрес проекта и публичный ключ (publishable). Секретный ключ не нужен.</li>
       </ol>
-    </details>
+    </div>
   );
 }
 

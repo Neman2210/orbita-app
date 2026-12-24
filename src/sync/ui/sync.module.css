@@ -71,24 +71,21 @@
   color: var(--danger);
 }
 
-.details summary {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-  font-weight: 600;
-  color: var(--accent);
-  border-radius: var(--r-sm);
-  cursor: pointer;
-}
-
-.details ol {
+.steps:not([hidden]) {
   display: grid;
   gap: var(--s-2);
   max-width: 62ch;
+  margin-top: var(--s-3);
   padding-left: var(--s-5);
   font-size: var(--t-sm);
   color: var(--text-2);
   list-style: decimal;
+}
+
+@media (max-width: 767px) {
+  .section button {
+    min-height: 44px;
+  }
 }
 
 .dialog {

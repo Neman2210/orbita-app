@@ -104,6 +104,8 @@ test('два устройства: вход, обмен, работа без с�
   const { server } = await fakeSupabase(context);
   await openApp(page, '/settings');
   await expect(status(page, 'Не подключено')).toBeVisible();
+  await button(page, 'Как подключить').click();
+  await expect(page.getByText('Секретный ключ не нужен.')).toBeVisible();
   await expectAccessible(page);
   await importNotes(page, [note(1, 'С первого устройства', 10)]);
   await signIn(page);
@@ -253,7 +255,10 @@ test('снимки', async ({ page, context }) => {
       await page.waitForTimeout(500);
       await page.screenshot({ path: `test-results/sync/${device}-${name}-${step}.png`, fullPage: true });
     };
-    if (name === 'green') await shot('form');
+    if (name === 'green') {
+      await button(page, 'Как подключить').click();
+      await shot('form');
+    }
     await signIn(page, name === 'red' ? 'two@example.com' : 'one@example.com');
     const question = page.getByRole('dialog', { name: 'Другая учётная запись' });
     await expect(question.or(status(page, synced))).toBeVisible();
