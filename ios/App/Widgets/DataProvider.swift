@@ -32,6 +32,17 @@ struct DataProvider<Options: DataOptions>: AppIntentTimelineProvider {
     private static var longestWait: TimeInterval { 12 * 60 * 60 }
     private static var unlockWait: TimeInterval { 10 * 60 }
 
+    /// Система рисует все шаги сразу, а памяти у расширения около 30 МБ. Чем больше виджет, тем короче запас: когда он
+    /// кончится, система попросит продолжение. Не хватит памяти, и вместо данных останется серая заготовка.
+    private static func steps(in family: WidgetFamily) -> Int {
+        switch family {
+        case .systemSmall, .accessoryRectangular, .accessoryInline, .accessoryCircular: WidgetReader.longestTimeline
+        case .systemMedium: 20
+        case .systemLarge: 10
+        default: 6
+        }
+    }
+
     func placeholder(in context: Context) -> Entry {
         sample(Options(), in: context.family)
     }
@@ -50,7 +61,9 @@ struct DataProvider<Options: DataOptions>: AppIntentTimelineProvider {
             let wait = problem == .locked ? Self.unlockWait : Self.longestWait
             return Timeline(entries: [entry], policy: .after(now.addingTimeInterval(wait)))
         case .success(let reader):
-            let timeline = reader.timeline(from: now) { configuration.content(reader, at: $0, in: context.family) }
+            let timeline = reader.timeline(from: now, limit: Self.steps(in: context.family)) {
+                configuration.content(reader, at: $0, in: context.family)
+            }
             let palette = configuration.palette.palette
             let entries = timeline.steps.map { Entry(date: $0.date, content: $0.content, palette: palette) }
             let latest = now.addingTimeInterval(Self.longestWait)
