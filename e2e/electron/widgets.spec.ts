@@ -194,6 +194,8 @@ test('монитор отключили: виджет на видимом экр
   await openSettings(view);
   await addWidget(app, view, 'Кампус', 'campus-next');
   await placed(view, 'Кампус').getByRole('radiogroup', { name: 'Монитор: Кампус' }).getByText('Тестовый').click();
+  // Место берётся, когда окно уже переехало.
+  await expect.poll(async () => (await currentBounds(app, 'campus-next')).x).toBeGreaterThanOrEqual(area.x);
   await placed(view, 'Кампус').getByRole('button', { name: /^Переместить/ }).focus();
   const start = await currentBounds(app, 'campus-next');
   await view.keyboard.press('ArrowLeft');
@@ -204,8 +206,12 @@ test('монитор отключили: виджет на видимом экр
 
   await setSecondScreen(app, false);
   await expect(view.getByText('Свой монитор отключён. Виджет вернётся на него сам.')).toBeVisible();
-  const here = await currentBounds(app, 'campus-next');
-  expect(here.x + here.width).toBeLessThanOrEqual(area.x + 1);
+  await expect
+    .poll(async () => {
+      const here = await currentBounds(app, 'campus-next');
+      return here.x + here.width;
+    })
+    .toBeLessThanOrEqual(area.x + 1);
 
   await setSecondScreen(app, true);
   await expectBounds(app, 'campus-next', there);

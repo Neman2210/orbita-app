@@ -51,7 +51,7 @@ async function withSites(page: Page, sites: Sites = demoSites(today)): Promise<v
       },
       desktop: {
         widgets: {
-          get: () => Promise.resolve({ widgets: [], screens: [], editing: false }),
+          get: () => Promise.resolve({ widgets: [], screens: [], editing: false, blocked: false }),
           add: ok,
           update: ok,
           shift: ok,

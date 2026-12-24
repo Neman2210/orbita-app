@@ -234,9 +234,10 @@ public static class OrbitaLayer {
 }
 `;
 
+/** `-IgnoreWarnings`: чужая переменная LIB с несуществующей папкой даёт предупреждение, а оно сорвало бы запуск. */
 export const helperScript = `
 $ErrorActionPreference = 'Stop'
-Add-Type -TypeDefinition @'
+Add-Type -IgnoreWarnings -TypeDefinition @'
 ${source}
 '@
 [OrbitaLayer]::Run()`;

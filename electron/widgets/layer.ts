@@ -38,19 +38,31 @@ export interface Layer {
   /** Поставить виджеты на рабочий стол. Список окон берётся заново. */
   sink: () => void;
   stop: () => void;
-  /** Помощник готов или его не будет. До этого новый виджет оказался бы поверх открытых окон. */
+  /** Помощник готов или есть запасной путь. До этого новый виджет оказался бы поверх открытых окон. */
   ready: () => Promise<void>;
+  /** Помощник ни разу не назвал рабочий стол и пока не смог: виджетам негде появиться. */
+  blocked: () => boolean;
+}
+
+export interface LayerOptions {
+  /** `blocked` изменился. */
+  onBlocked?: () => void;
+  /** Чем запускать помощника. Подменяют только тесты. */
+  program?: string | undefined;
 }
 
 /**
  * Держит виджеты на рабочем столе под всеми окнами, а после «Показать рабочий стол» над ним. Этим занят помощник
  * (`helper.ts`), здесь его запуск и список окон. Помощник один и работает, только пока есть виджеты.
  *
- * Запасной путь, пока помощника нет: раз в секунду `moveAbove` к последнему известному окну рабочего стола. Он хуже:
- * Electron ставит виджет за соседним окном, а окно более защищённой программы Windows соседом не даёт.
- * Если и номер неизвестен, виджет просто не всплывает: он не активируется, и любое открытое окно его закроет.
+ * Пока помощник ни разу не назвал рабочий стол, виджеты не показываются (`ready` ждёт): без него новое окно ложится
+ * поверх открытых программ, а после «Показать рабочий стол» пропадает. Запуски повторяются с растущей паузой.
+ *
+ * Запасной путь, когда помощник работал и умер: раз в секунду `moveAbove` к последнему известному окну рабочего стола.
+ * Он хуже: Electron ставит виджет за соседним окном, а окно более защищённой программы Windows соседом не даёт.
  */
-export function createLayer(getWindows: () => BrowserWindow[], isNeeded: () => boolean): Layer {
+export function createLayer(getWindows: () => BrowserWindow[], isNeeded: () => boolean, options: LayerOptions = {}): Layer {
+  const { onBlocked, program = powershell } = options;
   let helper: ChildProcessByStdio<Writable, Readable, null> | null = null;
   let desktop: string | null = null;
   let pause = firstPause;
@@ -58,6 +70,17 @@ export function createLayer(getWindows: () => BrowserWindow[], isNeeded: () => b
   let timer: NodeJS.Timeout | undefined;
   let settled = false;
   let waiting: (() => void)[] = [];
+  /** Рабочий стол назван хотя бы раз: значит помощник на этом ПК запускается. */
+  let known = false;
+  let blocked = false;
+  /** Срок, за который первый помощник должен отозваться. */
+  let silence: NodeJS.Timeout | undefined;
+
+  const setBlocked = (next: boolean) => {
+    if (blocked === next) return;
+    blocked = next;
+    onBlocked?.();
+  };
 
   const settle = () => {
     settled = true;
@@ -65,21 +88,38 @@ export function createLayer(getWindows: () => BrowserWindow[], isNeeded: () => b
     waiting = [];
   };
 
-  const start = () => {
-    const child = spawn(powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', helperScript], {
+  const failed = (startedAt: number) => {
+    helper = null;
+    clearTimeout(silence);
+    pause = Date.now() - startedAt > steadyAfter ? firstPause : Math.min(pause * 2, longestPause);
+    nextTry = Date.now() + pause;
+    console.error('Помощник виджетов остановился, запустится снова');
+    if (known) settle();
+    else setBlocked(true);
+  };
+
+  const run = () =>
+    spawn(program, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', helperScript], {
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'ignore'],
     });
-    helper = child;
+
+  const start = () => {
     const startedAt = Date.now();
+    let child: ChildProcessByStdio<Writable, Readable, null>;
+    try {
+      child = run();
+    } catch {
+      // Часть запретов Windows (политика запуска программ) приходит не событием, а исключением.
+      failed(startedAt);
+      return;
+    }
+    helper = child;
+    if (!known) silence = setTimeout(() => setBlocked(true), readyWithin);
     let text = '';
     const gone = () => {
       if (helper !== child) return;
-      helper = null;
-      pause = Date.now() - startedAt > steadyAfter ? firstPause : Math.min(pause * 2, longestPause);
-      nextTry = Date.now() + pause;
-      console.error('Помощник виджетов остановился, запустится снова');
-      settle();
+      failed(startedAt);
       sink();
     };
     child.on('error', gone);
@@ -91,9 +131,14 @@ export function createLayer(getWindows: () => BrowserWindow[], isNeeded: () => b
       text = lines.pop() ?? '';
       for (const line of lines) {
         const [kind, value = ''] = line.split(' ');
-        if (kind === 'failed') console.error(`Windows не дала переставить виджет, ошибка ${value}`);
+        // 1400: окно закрыли, пока номер был в пути. Это не отказ.
+        if (kind === 'failed' && value !== '1400') console.error(`Windows не дала переставить виджет, ошибка ${value}`);
         if (kind !== 'desktop' || !/^\d+$/.test(value)) continue;
         desktop = value === '0' ? null : `window:${value}:0`;
+        known ||= desktop !== null;
+        if (!known) continue;
+        clearTimeout(silence);
+        setBlocked(false);
         settle();
       }
     });
@@ -101,6 +146,7 @@ export function createLayer(getWindows: () => BrowserWindow[], isNeeded: () => b
 
   const stop = () => {
     clearInterval(timer);
+    clearTimeout(silence);
     timer = undefined;
     const old = helper;
     helper = null;
@@ -146,8 +192,9 @@ export function createLayer(getWindows: () => BrowserWindow[], isNeeded: () => b
         return;
       }
       waiting.push(resolve);
-      setTimeout(resolve, readyWithin);
+      // Помощник уже работал на этом ПК: долго молчащий новый виджет не задерживает.
+      if (known) setTimeout(resolve, readyWithin);
     });
 
-  return { sink, stop, ready };
+  return { sink, stop, ready, blocked: () => blocked };
 }

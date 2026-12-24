@@ -163,3 +163,84 @@ it('помощник упал: запасной путь до нового за�
   expect(helpers).toHaveLength(9);
   layer.stop();
 });
+
+it('помощник ни разу не назвал рабочий стол: виджеты ждут сколько угодно, попытки идут, потом появляются', async () => {
+  const onBlocked = vi.fn();
+  const shown = vi.fn();
+  const log: string[] = [];
+  const layer = createLayer(() => [fakeWindow('1', log)], () => true, { onBlocked });
+  layer.sink();
+  void layer.ready().then(shown);
+  expect(layer.blocked()).toBe(false);
+
+  // Constrained Language Mode: Add-Type отказывает, PowerShell выходит.
+  helpers[0]?.emit('exit', 1);
+  await wait();
+  expect(layer.blocked()).toBe(true);
+  expect(onBlocked).toHaveBeenCalledTimes(1);
+  await wait(25_000);
+  expect(helpers).toHaveLength(2);
+  expect(shown).not.toHaveBeenCalled();
+  expect(log).toEqual([]);
+
+  helpers[1]?.emit('error', new Error('ENOENT'));
+  await wait(25_000);
+  expect(helpers).toHaveLength(3);
+  // Номера ещё нет: проводник не запущен.
+  helpers[2]?.stdout.write('desktop 0\n');
+  await wait();
+  expect(shown).not.toHaveBeenCalled();
+  helpers[2]?.stdout.write('desktop 65552\n');
+  await wait();
+  expect(shown).toHaveBeenCalledTimes(1);
+  expect(layer.blocked()).toBe(false);
+  expect(onBlocked).toHaveBeenCalledTimes(2);
+
+  // Помощник работал и умер: новый виджет не ждёт, дальше запасной путь.
+  helpers[2]?.emit('exit', 1);
+  void layer.ready().then(shown);
+  await wait();
+  expect(shown).toHaveBeenCalledTimes(2);
+  expect(layer.blocked()).toBe(false);
+  expect(log).toEqual(['1 над window:65552:0']);
+  layer.stop();
+});
+
+it('запуск отклонён исключением: приложение не падает, попытки идут', async () => {
+  spawn.mockReset().mockImplementation(() => {
+    throw new Error('spawn UNKNOWN');
+  });
+  const layer = createLayer(() => [], () => true);
+  expect(() => layer.sink()).not.toThrow();
+  expect(layer.blocked()).toBe(true);
+  await wait(11_000);
+  expect(spawn).toHaveBeenCalledTimes(2);
+  layer.stop();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('помощник запущен, но молчит дольше 20 секунд: об этом сказано, виджеты ждут', async () => {
+  const shown = vi.fn();
+  const layer = createLayer(() => [], () => true);
+  layer.sink();
+  void layer.ready().then(shown);
+  await wait(19_000);
+  expect(layer.blocked()).toBe(false);
+  await wait(2_000);
+  expect(layer.blocked()).toBe(true);
+  expect(shown).not.toHaveBeenCalled();
+  helpers[0]?.stdout.write('desktop 65552\n');
+  await wait();
+  expect(shown).toHaveBeenCalledTimes(1);
+  expect(layer.blocked()).toBe(false);
+  layer.stop();
+});
+
+it('окно закрыли, пока помощник его ставил: в журнал не пишется, прочие отказы пишутся', async () => {
+  const layer = createLayer(() => [], () => true);
+  layer.sink();
+  helpers[0]?.stdout.write('failed 1400\nfailed 5\n');
+  await wait();
+  expect(vi.mocked(console.error).mock.calls).toEqual([['Windows не дала переставить виджет, ошибка 5']]);
+  layer.stop();
+});

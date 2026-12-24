@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium } from '@playwright/test';
 import { expect, test } from './helpers.ts';
@@ -89,6 +89,15 @@ test('виджеты под окнами, а с поднятым рабочим 
     }
     console.warn(`Виджеты после подъёма и опускания стола, мс: ${times.map(Math.round).join(', ')}`);
 
+    // Пока стол поднят, проверка идёт каждые 0,1 с: виджеты возвращаются и без сообщения от Windows.
+    await settles(desktop, 'raise', [first, second, 'стол', 'первое', 'второе'], 300);
+    await new Promise((done) => setTimeout(done, 1_200));
+    for (let round = 0; round < 3; round++) {
+      await settles(desktop, 'cover', [first, second, 'стол', 'первое', 'второе'], 400);
+      await new Promise((done) => setTimeout(done, 300));
+    }
+    await settles(desktop, 'lower', ['первое', 'второе', ...under], 300);
+
     // Нажатие на видимый край рабочего стола виджеты не поднимает.
     await desktop.send('press');
     await new Promise((done) => setTimeout(done, 1_200));
@@ -144,6 +153,59 @@ test('правка поднимает виджеты над окнами, «Го
     await run('add');
     await settles(desktop, 'look', ['первое', 'второе', first, second, 'План дня', 'стол'], 10_000);
     await browser.close();
+  } finally {
+    process.kill(desktop.pid);
+    await desktop.close();
+  }
+  await expect.poll(() => isRemoved(userData)).toBe(true);
+});
+
+/** Главное окно приложения, запущенного на отдельном столе. */
+async function mainPage(userData: string) {
+  const file = join(userData, 'DevToolsActivePort');
+  await expect.poll(() => existsSync(file) && readFileSync(file, 'utf8').includes('\n'), { timeout: 60_000 }).toBe(true);
+  const port = readFileSync(file, 'utf8').split('\n')[0] ?? '';
+  const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+  const find = () => browser.contexts()[0]?.pages().find((page) => page.url().startsWith('app:') && !page.url().includes('/widget/'));
+  await expect.poll(() => find() !== undefined).toBe(true);
+  const view = find();
+  if (!view) throw new Error('Нет главного окна');
+  return { browser, view };
+}
+
+test('помощник не запускается: виджетов на столе нет и сказано почему; запустился: они сразу под окнами', async ({ userData }) => {
+  saveWidgets(userData);
+  // Сначала такой программы нет, потом вместо папки появляется ссылка на настоящий PowerShell.
+  const shell = join(userData, 'shell');
+  const desktop = await openSpareDesktop(userData, ['--remote-debugging-port=0'], { ORBITA_WIDGET_SHELL: join(shell, 'powershell.exe') });
+  try {
+    const { browser, view } = await mainPage(userData);
+    await view.getByRole('link', { name: 'Настройки' }).click();
+    const message = view.getByText('Виджеты пока не могут появиться: Windows не дала запустить помощника.');
+    await expect(message).toBeVisible({ timeout: 60_000 });
+    // Страницы виджетов загружены, а окна всё равно не показаны.
+    await expect.poll(() => browser.contexts()[0]?.pages().filter((page) => page.url().includes('/widget/')).length).toBe(2);
+    await new Promise((done) => setTimeout(done, 3_000));
+    await settles(desktop, 'look', ['первое', 'второе', 'стол'], 0);
+
+    symlinkSync(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0'), shell, 'junction');
+    await settles(desktop, 'look', ['первое', 'второе', first, second, 'стол'], 90_000);
+    await expect(message).toHaveCount(0);
+    await browser.close();
+  } finally {
+    // Ссылку убираем первой: уборка профиля не должна идти по ней в папку Windows.
+    if (existsSync(shell)) rmdirSync(shell);
+    process.kill(desktop.pid);
+    await desktop.close();
+  }
+  await expect.poll(() => isRemoved(userData)).toBe(true);
+});
+
+test('переменная LIB с несуществующей папкой помощнику не мешает', async ({ userData }) => {
+  saveWidgets(userData);
+  const desktop = await openSpareDesktop(userData, [], { LIB: join(userData, 'нет-такой-папки') });
+  try {
+    await settles(desktop, 'look', ['первое', 'второе', first, second, 'стол'], 45_000);
   } finally {
     process.kill(desktop.pid);
     await desktop.close();

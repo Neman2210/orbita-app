@@ -45,13 +45,16 @@ export default function DesktopWidgetsSection() {
   }, [ready, hash]);
 
   if (!api || !state) return null;
-  const { widgets: placed, screens, editing } = state;
+  const { widgets: placed, screens, editing, blocked } = state;
   const run = (action: Promise<void>) =>
     void action.catch(() => showToast({ text: 'Не получилось изменить виджеты. Попробуй ещё раз.', tone: 'danger' }));
 
   return (
     <div ref={section} className={styles.desktop}>
       <p>Лежат под окнами, прямо на обоях. Работают, пока «Орбита» открыта или остаётся в трее.</p>
+      {blocked && placed.length > 0 && (
+        <p role="status">Виджеты пока не могут появиться: Windows не дала запустить помощника. «Орбита» попробует снова.</p>
+      )}
       <div className={styles.actions}>
         <Menu
           label="Добавить виджет"

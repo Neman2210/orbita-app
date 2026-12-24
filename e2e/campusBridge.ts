@@ -50,7 +50,7 @@ export async function useFakeCampus(page: Page): Promise<FakeCampus> {
       http: { request: () => Promise.resolve({ ok: false, reason: 'offline', message: 'Нет сети.' }), cancel: nothing },
       desktop: {
         widgets: {
-          get: () => Promise.resolve({ widgets: [], screens: [], editing: false }),
+          get: () => Promise.resolve({ widgets: [], screens: [], editing: false, blocked: false }),
           add: nothing,
           update: nothing,
           shift: nothing,

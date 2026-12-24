@@ -47,6 +47,8 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
         ? []
         : [...live.values()].map(({ window }) => window).filter((window) => window.isVisible() && !window.isFocused()),
     () => !hidden && live.size > 0,
+    // Подмена помощника нужна тестам, в собранном приложении её нет.
+    { onBlocked: () => pushStates(), program: app.isPackaged ? undefined : process.env.ORBITA_WIDGET_SHELL },
   );
 
   const stateOf = (item: Item, bounds: Rectangle): WidgetWindowState => ({
@@ -60,6 +62,7 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
     const screens = screensNow();
     return {
       editing,
+      blocked: layer.blocked(),
       screens: screens.map(({ id, label, primary }, index) => ({
         id,
         title: `${label || `Монитор ${index + 1}`}${primary ? ' (основной)' : ''}`,

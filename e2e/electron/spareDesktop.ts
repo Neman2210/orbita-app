@@ -83,6 +83,8 @@ public static class Spare {
     if (parts[0] == "raise") { Order(shell, Top); NotifyWinEvent(3, shell, 0, 0); }
     if (parts[0] == "lower") { Order(shell, Bottom); NotifyWinEvent(3, windows["первое"], 0, 0); }
     if (parts[0] == "press") NotifyWinEvent(3, shell, 0, 0);
+    // Стол снова поверх окон, но без сообщения о смене активного: заметить это может только проверка по таймеру.
+    if (parts[0] == "cover") Order(shell, Top);
     if (parts[0] == "front") { Order(windows[name], Top); NotifyWinEvent(3, windows[name], 0, 0); }
     if (parts[0] == "topmost") Order(Create(name), Topmost);
     if (parts[0] == "open") { Order(Create(name), Top); NotifyWinEvent(3, windows[name], 0, 0); }
@@ -132,17 +134,19 @@ $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
 ${source}
 '@
+# Переменные только для приложения: такая LIB сорвала бы Add-Type самого стола.
+foreach ($one in (ConvertFrom-Json $env:ORBITA_SPARE_APP_ENV).PSObject.Properties) { Set-Item -LiteralPath "env:$($one.Name)" -Value $one.Value }
 [Spare]::Run($env:ORBITA_SPARE_COMMAND, $env:ORBITA_SPARE_FOLDER)`;
 
 export interface SpareDesktop {
   /** Номер процесса приложения. */
   pid: number;
   /** Команда и окна сверху вниз сразу после неё. */
-  send: (command: 'look' | 'raise' | 'lower' | 'press' | 'restart' | `${'front' | 'open' | 'topmost'} ${string}`) => Promise<string[]>;
+  send: (command: 'look' | 'raise' | 'lower' | 'press' | 'cover' | 'restart' | `${'front' | 'open' | 'topmost'} ${string}`) => Promise<string[]>;
   close: () => Promise<void>;
 }
 
-export async function openSpareDesktop(userData: string, args: string[] = []): Promise<SpareDesktop> {
+export async function openSpareDesktop(userData: string, args: string[] = [], env: Record<string, string> = {}): Promise<SpareDesktop> {
   const folder = resolve(import.meta.dirname, '../..');
   const electron = join(folder, 'node_modules/electron/dist/electron.exe');
   const inherited = { ...process.env };
@@ -155,6 +159,7 @@ export async function openSpareDesktop(userData: string, args: string[] = []): P
       ORBITA_WALLPAPER: '',
       ORBITA_SPARE_COMMAND: [electron, noCampus, ...args, '.'].map((part) => `"${part}"`).join(' '),
       ORBITA_SPARE_FOLDER: folder,
+      ORBITA_SPARE_APP_ENV: JSON.stringify(env),
     },
   });
   let errors = '';
