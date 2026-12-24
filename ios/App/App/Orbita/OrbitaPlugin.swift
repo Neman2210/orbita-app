@@ -19,6 +19,8 @@ final class OrbitaPlugin: CAPInstancePlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "campusLogout", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "httpRequest", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "httpCancel", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "speechStart", returnType: CAPPluginReturnCallback),
+        CAPPluginMethod(name: "speechStop", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "widgetsPublish", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "widgetsMarks", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "widgetsInstalled", returnType: CAPPluginReturnPromise),
@@ -26,6 +28,7 @@ final class OrbitaPlugin: CAPInstancePlugin, CAPBridgedPlugin {
 
     @MainActor private lazy var campus = CampusSession()
     @MainActor private lazy var login = CampusLogin(session: campus)
+    @MainActor private lazy var speech = SpeechListener()
     @MainActor private var requests: [String: Task<Void, Never>] = [:]
 
     override func load() {
@@ -173,6 +176,35 @@ final class OrbitaPlugin: CAPInstancePlugin, CAPBridgedPlugin {
         let id = call.getString("id") ?? ""
         Task { @MainActor in
             self.requests[id]?.cancel()
+            call.resolve()
+        }
+    }
+
+    // MARK: - Голос
+
+    /// Ответов много, поэтому вызов живёт до итога. Очередь главного потока сохраняет порядок «начать» и «закончить».
+    @objc func speechStart(_ call: CAPPluginCall) {
+        guard let id = call.getString("id"), !id.isEmpty else { return call.reject("Неверный запрос") }
+        call.keepAlive = true
+        DispatchQueue.main.async {
+            self.speech.start(id: id) { event in
+                let answer: [String: Any]
+                switch event {
+                case .text(let text): return call.resolve(["type": "text", "text": text])
+                case .end(let text): answer = ["type": "end", "text": text]
+                case .fail(let problem): answer = ["type": "fail", "code": problem.rawValue]
+                }
+                call.keepAlive = false
+                call.resolve(answer)
+                self.bridge?.releaseCall(call)
+            }
+        }
+    }
+
+    @objc func speechStop(_ call: CAPPluginCall) {
+        let id = call.getString("id") ?? ""
+        DispatchQueue.main.async {
+            self.speech.stop(id: id)
             call.resolve()
         }
     }

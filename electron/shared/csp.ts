@@ -23,6 +23,8 @@ const directives: Record<string, readonly string[]> = {
     'https://www.googleapis.com',
     'https://*.supabase.co',
     'wss://*.supabase.co',
+    // Мини-чат, только с ключом владельца.
+    'https://api.anthropic.com',
   ],
   'worker-src': ["'self'"],
   'manifest-src': ["'self'"],

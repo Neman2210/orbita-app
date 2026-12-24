@@ -234,9 +234,12 @@ test('зоны касания на телефоне не меньше 44px', asy
   await signIn(page);
   for (const name of ['Занятия', 'Задания', 'Оценки', 'Новости']) {
     await tab(page, name).click();
+    // Раздел рисуется не сразу: без ожидания новости проверялись бы пустыми.
+    if (name === 'Новости') await expect(region(page, 'Объявления').locator('summary').first()).toBeVisible();
     const small = await page.locator('main button, main summary, main label, main a').evaluateAll((elements) =>
       elements.flatMap((element) => {
-        // Ссылка внутри текста объявления это исключение и по WCAG.
+        // Ссылка внутри текста объявления это исключение и по WCAG. Вложения под текстом (`files`) это уже отдельные строки.
+        if (element.matches('details p a, details li a') && !element.closest('[class*="files"]')) return [];
         const { width, height } = element.getBoundingClientRect();
         if (width === 0) return [];
         const after = getComputedStyle(element, '::after');

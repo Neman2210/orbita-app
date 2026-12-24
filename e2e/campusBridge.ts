@@ -47,6 +47,7 @@ export async function useFakeCampus(page: Page): Promise<FakeCampus> {
       launcher: { openItem: () => call('open'), openUrl: (url) => call('open', url) },
       secrets: { isPersistent: () => Promise.resolve(false), get: () => Promise.resolve(null), set: nothing, delete: nothing },
       campus: { openLogin: () => call('login'), logout: () => call('logout'), get: (path) => call('get', path) },
+      speech: { openTyping: () => Promise.reject(new Error('В тесте нет')) },
       http: { request: () => Promise.resolve({ ok: false, reason: 'offline', message: 'Нет сети.' }), cancel: nothing },
       desktop: {
         widgets: {

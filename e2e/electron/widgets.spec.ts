@@ -6,7 +6,7 @@ import { seedExternalEvents } from '../helpers.ts';
 import { button, fakeSupabase, signIn, status, synced } from '../syncSite.ts';
 import { expect, launch, test } from './helpers.ts';
 import { dayScene, nightScene, samplePicture } from './samplePicture.ts';
-import { addWidget, currentBounds, drag, expectBounds, findWidget, openSettings, placed, setSecondScreen } from './widgetWindows.ts';
+import { addWidget, currentBounds, drag, expectBounds, findWidget, openSettings, placed, setScreen, setSecondScreen } from './widgetWindows.ts';
 
 // Невидимое окно рисует около кадра в секунду, поэтому каждое нажатие занимает до двух секунд.
 test.describe.configure({ timeout: 240_000 });
@@ -325,6 +325,8 @@ for (const [palette, scene] of Object.entries(palettes)) {
     const app = await launch(userData, [], { ORBITA_WALLPAPER: wallpaper });
     const view = await app.firstWindow();
     await expect(view.locator('main h1')).toBeVisible();
+    // Семь виджетов и «Огромный» на экран ноутбука не помещаются.
+    await setScreen(app);
     await seedExternalEvents(view, campusWeek(toIsoDate(new Date())));
     await openSettings(view);
     await view.getByText(palette, { exact: true }).click();

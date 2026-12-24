@@ -1,7 +1,7 @@
 import path from 'node:path';
 
 const packages = /^(dexie|dexie-react-hooks|electron|@capacitor\/.+)$/;
-/** Общий код «Сегодня», «Недели» и «Целей». Остальным разделам он не виден. */
+/** Общий код «Сегодня», «Недели» и «Целей». Остальным разделам виден только его index.ts. */
 const plannerUsers = ['today', 'week', 'goals', 'planner'];
 
 /** Путь файла или модуля от src: `features/week/WeekPage`. `null`: не из src. */
@@ -25,7 +25,8 @@ function violation(file, target) {
   if (layer === 'sync' || layer === 'standalone') return 'Раздел не обращается к синхронизации и окнам виджетов.';
   if (layer !== 'features' || name === own) return null;
   if (name === 'planner') {
-    return plannerUsers.includes(own) ? null : 'src/features/planner видят только today, week и goals.';
+    if (plannerUsers.includes(own) || target === 'features/planner') return null;
+    return 'Внутренности src/features/planner видят только today, week и goals, остальным открыт его index.ts.';
   }
   return target === `features/${name}` ? null : 'Чужой раздел импортируется только через его index.ts.';
 }
