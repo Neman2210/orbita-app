@@ -3,6 +3,7 @@ import { existsSync, readFileSync, rmdirSync, rmSync, symlinkSync, writeFileSync
 import { join } from 'node:path';
 import { chromium } from '@playwright/test';
 import { expect, test } from './helpers.ts';
+import { samplePicture } from './samplePicture.ts';
 import { openSpareDesktop, type SpareDesktop } from './spareDesktop.ts';
 
 test.describe.configure({ timeout: 180_000 });
@@ -253,10 +254,13 @@ test('страница «Сегодня» всегда ниже виджетов
     const card = pages().find((page) => page.url().includes('/widget/today-inbox?'));
     if (!card) throw new Error('Нет окна для ввода');
     await expect(card.getByRole('textbox', { name: 'Что сделать' })).toBeFocused();
+    // Два виджета и окно для ввода: под ними страница пустая. Первый прямоугольник маски это вся страница.
+    await expect(today.locator('mask rect')).toHaveCount(4);
     await card.keyboard.type('купить цветы');
     await card.keyboard.press('Enter');
     await expect(today.getByRole('button', { name: 'купить цветы' })).toBeVisible();
     await settles(desktop, `escape ${typing}`, under, 2_000);
+    await expect(today.locator('mask rect')).toHaveCount(3);
     await press();
     console.warn(`Окно для ввода появилось, мс: ${opened.map(Math.round).join(', ')}`);
     await settles(desktop, `escape ${typing}`, under, 2_000);
@@ -324,6 +328,63 @@ test('переменная LIB с несуществующей папкой по
   const desktop = await openSpareDesktop(userData, [], { LIB: join(userData, 'нет-такой-папки') });
   try {
     await settles(desktop, 'look', ['первое', 'второе', first, second, 'стол'], 45_000);
+  } finally {
+    process.kill(desktop.pid);
+    await desktop.close();
+  }
+  await expect.poll(() => isRemoved(userData)).toBe(true);
+});
+
+test('живые обои замечены на ходу: «Стекло» без чужой картинки, «Прозрачный» плотнее; закрыли, и всё как было', async ({ userData }) => {
+  saveWidgets(userData, true);
+  const wallpaper = join(userData, 'wallpaper');
+  writeFileSync(wallpaper, samplePicture(960, 540, () => [0, 0, 20]));
+  const desktop = await openSpareDesktop(userData, ['--remote-debugging-port=0'], { ORBITA_WALLPAPER: wallpaper });
+  try {
+    await settles(desktop, 'look', ['первое', 'второе', first, second, 'Сегодня', 'стол'], 90_000);
+    const { browser, view } = await mainPage(userData);
+    const find = (id: string) => {
+      const page = browser.contexts()[0]?.pages().find((one) => one.url().includes(`/widget/${id}?`));
+      if (!page) throw new Error(`Нет окна ${id}`);
+      return page;
+    };
+    const [widget, today] = [find('today-top3'), find('today')];
+    const setLook = (change: { background?: 'glass' | 'clear'; clear?: number }) =>
+      view.evaluate((next) => window.orbita?.desktop.widgets.setLook(next), change);
+    const kind = () => view.evaluate(async () => (await window.orbita?.desktop.widgets.get())?.wallpaper);
+    const style = (page: typeof view, name: string) => page.locator('main').evaluate((main, key) => main.style.getPropertyValue(key), name);
+
+    await setLook({ background: 'glass' });
+    expect(await kind()).toBe('still');
+    await expect(widget.locator('canvas')).toHaveCount(1);
+    await expect.poll(() => style(today, '--glass-image')).toContain('blob:');
+    await expect(today.locator('mask rect')).toHaveCount(3);
+
+    // Запустили.
+    await desktop.send('live');
+    await expect.poll(kind, { timeout: 20_000 }).toBe('live');
+    await expect(widget.locator('canvas')).toHaveCount(0);
+    await expect.poll(() => style(today, '--glass-image')).toBe('');
+    await view.getByRole('link', { name: 'Настройки' }).dispatchEvent('click');
+    await expect(view.getByText('Сейчас живые обои: «Стекло» показывает их без размытия.')).toBeVisible();
+
+    // На тёмной картинке Windows «Прозрачный» был бы тонким, но она закрыта живой.
+    await setLook({ background: 'clear' });
+    for (const page of [widget, today]) await expect.poll(() => style(page, '--backing')).toBe('65%');
+    const warning = view.getByText('Ниже 65% текст на светлых обоях может не читаться.');
+    await expect(warning).toHaveCount(0);
+    await setLook({ clear: 40 });
+    for (const page of [widget, today]) await expect.poll(() => style(page, '--backing')).toBe('40%');
+    await expect(warning).toBeVisible();
+    await setLook({ clear: 20 });
+
+    // Закрыли: плотность снова по картинке Windows.
+    await desktop.send('still');
+    await expect.poll(kind, { timeout: 10_000 }).toBe('still');
+    await expect(warning).toHaveCount(0);
+    await setLook({ background: 'glass' });
+    await expect(widget.locator('canvas')).toHaveCount(1);
+    await browser.close();
   } finally {
     process.kill(desktop.pid);
     await desktop.close();

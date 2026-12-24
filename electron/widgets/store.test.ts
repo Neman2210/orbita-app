@@ -38,6 +38,8 @@ it('файл до появления сетки: места и своя плот
     { opacity: 95, background: null },
   ]);
   // В новом файле своя плотность 82 это уже выбор владельца.
+  // Плотности «Прозрачного» в прежних файлах нет: подбирается сама.
+  expect(old).toMatchObject({ look: { clear: null }, items: [{ clear: null }, { clear: null }] });
   const saved = storeSchema.parse({ ...old, version: 2, items: [{ ...old.items[0], opacity: 82 }] });
   expect(saved).toMatchObject({ version: 2, items: [{ opacity: 82 }] });
   expect(storeSchema.parse({ ...saved, look: { background: 'чужой' }, before: 'мусор' })).toMatchObject({ look: { background: 'app' }, before: null });

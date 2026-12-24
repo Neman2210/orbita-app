@@ -3,7 +3,7 @@ import { copyFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { app } from 'electron';
 import { z } from 'zod';
-import { widgetBackgrounds, widgetOpacity, type WidgetLook } from '../../src/platform/types.ts';
+import { widgetBackgrounds, widgetClear, widgetOpacity, type WidgetLook } from '../../src/platform/types.ts';
 import { createJsonFile, type JsonFile } from '../desktop/jsonFile.ts';
 import { isPage } from './places.ts';
 
@@ -11,6 +11,7 @@ import { isPage } from './places.ts';
 export const widgetName = z.string().max(60).regex(/^[a-z0-9-]+$/);
 export const widgetSize = z.enum(['S', 'M', 'L', 'XL']);
 export const opacity = z.number().int().min(widgetOpacity.min).max(widgetOpacity.max);
+export const clear = z.number().int().min(widgetClear.min).max(widgetClear.max).nullable();
 export const background = z.enum(widgetBackgrounds);
 const pixels = z.number().int().min(-20_000).max(20_000);
 const length = z.number().int().min(1).max(20_000);
@@ -32,6 +33,7 @@ const itemSchema = z.object({
   widget: widgetName,
   size: widgetSize,
   opacity: opacity.nullable(),
+  clear: clear.default(null),
   background: background.nullable().default(null),
   home: z.string(),
   places,
@@ -39,7 +41,7 @@ const itemSchema = z.object({
 export type Item = z.output<typeof itemSchema>;
 
 export const maxWidgets = 30;
-export const initialLook: WidgetLook = { background: 'app', opacity: widgetOpacity.initial };
+export const initialLook: WidgetLook = { background: 'app', opacity: widgetOpacity.initial, clear: null };
 
 const beforeSchema = z.array(z.object({ id: z.uuid(), home: z.string(), places }));
 
@@ -58,7 +60,7 @@ export const storeSchema = z
         .filter((item, at, all) => all.findIndex((other) => other.id === item.id || (isPage(other) && isPage(item))) === at)
         .slice(0, maxWidgets),
     ),
-    look: z.object({ background, opacity }).catch(initialLook),
+    look: z.object({ background, opacity, clear: clear.default(null) }).catch(initialLook),
     /** Места до «Разложить ровно». */
     before: beforeSchema.nullable().catch(null),
   })

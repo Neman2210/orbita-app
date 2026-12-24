@@ -87,3 +87,16 @@ export const setSecondScreen = (app: ElectronApplication, connected: boolean): P
     screen.emit(on ? 'display-added' : 'display-removed');
     return area;
   }, connected);
+
+/** Цвета точек на снимке самой страницы, RGBA. Пустое место прозрачно: ни обоев, ни экрана владельца на снимке нет. */
+export async function colorsIn(page: Page, clip: Bounds): Promise<[number, number, number, number][]> {
+  const image = await page.screenshot({ omitBackground: true, clip, scale: 'css' });
+  return page.evaluate(async (bytes) => {
+    const picture = await createImageBitmap(new Blob([Uint8Array.from(atob(bytes), (one) => one.charCodeAt(0))]));
+    const context = new OffscreenCanvas(picture.width, picture.height).getContext('2d');
+    if (!context) throw new Error('Нет холста');
+    context.drawImage(picture, 0, 0);
+    const { data } = context.getImageData(0, 0, picture.width, picture.height);
+    return Array.from({ length: data.length / 4 }, (_, at) => [...data.slice(at * 4, at * 4 + 4)] as [number, number, number, number]);
+  }, image.toString('base64'));
+}

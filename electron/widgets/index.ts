@@ -6,8 +6,10 @@ import { z } from 'zod';
 import {
   todayPage,
   type ActionResult,
+  type CoveredRect,
   type DesktopWidgetsState,
   type TypingTile,
+  type WallpaperKind,
   type WidgetShift,
   type WidgetLook,
   type WidgetWindowState,
@@ -16,7 +18,7 @@ import { hidden } from '../desktop/env.ts';
 import { handle, handleWidget, markWidget } from '../ipc/guard.ts';
 import { appUrl } from '../origin.ts';
 import { widgetsEvent, widgetStateEvent } from '../shared/bridge.ts';
-import { glassFor, useGlass } from './glass.ts';
+import { glassFor, isMixed, useGlass } from './glass.ts';
 import { allowFocus, createLayer, letGo } from './layer.ts';
 import {
   dragged,
@@ -33,7 +35,7 @@ import {
   withSize,
   type Screen,
 } from './places.ts';
-import { background, initialLook, keepOldFile, maxWidgets, opacity, openStore, widgetName, widgetSize, type Item, type Saved } from './store.ts';
+import { background, clear, initialLook, keepOldFile, maxWidgets, opacity, openStore, widgetName, widgetSize, type Item, type Saved } from './store.ts';
 import { createEditTools } from './tools.ts';
 
 const distance = z.number().min(-20_000).max(20_000);
@@ -98,7 +100,7 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
     () => (editing ? [] : inOrder().filter((window) => window.isVisible() && !(window.isFocused() && window.isFocusable()))),
     () => !hidden && live.size > 0,
     // Подмена помощника нужна тестам, в собранном приложении её нет.
-    { onBlocked: () => pushStates(), program: app.isPackaged ? undefined : process.env.ORBITA_WIDGET_SHELL },
+    { onBlocked: () => pushStates(), onLive: () => pushStates(), program: app.isPackaged ? undefined : process.env.ORBITA_WIDGET_SHELL },
   );
 
   /** Окна сверху вниз: страница «Сегодня» всегда под виджетами. */
@@ -109,7 +111,24 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
 
   const spotsNow = () => layoutOf(items, screensNow());
   /** Своё у виджета важнее общего. */
-  const lookOf = (item: Item): WidgetLook => ({ background: item.background ?? look.background, opacity: item.opacity ?? look.opacity });
+  const lookOf = (item: Item): WidgetLook => ({
+    background: item.background ?? look.background,
+    opacity: item.opacity ?? look.opacity,
+    clear: item.clear ?? look.clear,
+  });
+  const wallpaperNow = (): WallpaperKind => (layer.live() ? 'live' : isMixed() ? 'mixed' : 'still');
+  /** Под живыми обоями картинка Windows не видна: копию её не показываем. */
+  const pictureFor = (bounds: Rectangle) => (layer.live() ? null : glassFor(bounds));
+
+  /** Окна, которые лежат поверх страницы «Сегодня». Под ними она пустая: сквозь прозрачную карточку её текст мешал бы. */
+  function coveredOn(page: Rectangle): CoveredRect[] {
+    const over = [...live.values()].filter((one) => !isPage(one) && (hidden || one.window.isVisible())).map(({ window }) => window);
+    if (typing?.window.isVisible()) over.push(typing.window);
+    return over
+      .map((window) => window.getBounds())
+      .filter(({ x, y, width, height }) => x < page.x + page.width && page.x < x + width && y < page.y + page.height && page.y < y + height)
+      .map((bounds) => ({ ...bounds, x: bounds.x - page.x, y: bounds.y - page.y }));
+  }
 
   const stateOf = (item: Item, bounds: Rectangle): WidgetWindowState => ({
     placed: live.get(item.id)?.placed ?? false,
@@ -118,7 +137,9 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
     look: lookOf(item),
     editing,
     canRestore: before !== null,
-    background: glassFor(bounds),
+    background: pictureFor(bounds),
+    wallpaper: wallpaperNow(),
+    covered: isPage(item) ? coveredOn(bounds) : [],
   });
   const pageLook = () => {
     const page = items.find(isPage);
@@ -131,7 +152,9 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
     look: pageLook(),
     editing: false,
     canRestore: false,
-    background: glassFor(window.getBounds()),
+    background: pictureFor(window.getBounds()),
+    wallpaper: wallpaperNow(),
+    covered: [],
   });
 
   const listState = (): DesktopWidgetsState => {
@@ -140,6 +163,7 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
     return {
       editing,
       look,
+      wallpaper: wallpaperNow(),
       canRestore: before !== null,
       blocked: layer.blocked(),
       screens: screens.map(({ id, label, primary }, index) => ({
@@ -151,6 +175,7 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
         widget: item.widget,
         size: spots.get(item.id)?.size ?? item.size,
         opacity: item.opacity,
+        clear: item.clear,
         background: item.background,
         screen: spots.get(item.id)?.screen.id ?? '',
         noRoom: spots.get(item.id)?.bounds === null,
@@ -317,6 +342,8 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
     window.on('closed', () => {
       if (typing === opened) typing = null;
     });
+    window.on('show', pushPage);
+    window.on('hide', pushPage);
     // Набранное остаётся в спрятанном окне. Прятать активное окно безопасно: фокус Windows возвращает прежней программе.
     window.on('blur', () => {
       if (!window.isDestroyed()) window.hide();
@@ -384,6 +411,13 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
     if (main && !main.isDestroyed()) main.webContents.send(widgetsEvent, listState());
   }
 
+  /** Только страница «Сегодня»: что-то поверх неё сдвинулось. */
+  function pushPage(): void {
+    const page = items.find(isPage);
+    const window = page && live.get(page.id)?.window;
+    if (window && !window.isDestroyed()) window.webContents.send(widgetStateEvent, stateOf(page, window.getBounds()));
+  }
+
   const panelState = (): WidgetWindowState => ({
     placed: true,
     typing: false,
@@ -392,6 +426,8 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
     editing,
     canRestore: before !== null,
     background: null,
+    wallpaper: wallpaperNow(),
+    covered: [],
   });
 
   async function save(edit: (current: Saved) => Saved): Promise<void> {
@@ -471,7 +507,7 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
       const target = screens.find(({ id }) => id === near) ?? screens[0];
       if (!target) throw new Error('Монитор не найден');
       if (widget === todayPage && current.some(isPage)) return current;
-      const blank: Item = { id: randomUUID(), widget, size, opacity: null, background: null, home: target.id, places: {} };
+      const blank: Item = { id: randomUUID(), widget, size, opacity: null, clear: null, background: null, home: target.id, places: {} };
       return withNew(current, blank, target, screens) ?? (everything ? tidied(current, screens, blank) : null);
     }, everything ? crowded : 'На рабочем столе нет свободного места.');
   });
@@ -480,7 +516,7 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
     [
       itemId,
       z
-        .strictObject({ widget: widgetName, size: widgetSize, opacity: opacity.nullable(), background: background.nullable(), screen: z.string().max(40) })
+        .strictObject({ widget: widgetName, size: widgetSize, opacity: opacity.nullable(), clear, background: background.nullable(), screen: z.string().max(40) })
         .partial(),
     ],
     async (id, { screen: target, size, ...change }) => {
@@ -502,7 +538,7 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
       return done;
     },
   );
-  handle('widgets:set-look', [z.strictObject({ background, opacity }).partial()], (change) =>
+  handle('widgets:set-look', [z.strictObject({ background, opacity, clear }).partial()], (change) =>
     save((current) => ({ ...current, look: { ...current.look, ...change } })),
   );
   handle('widgets:shift', [itemId, shiftSchema], shift);
@@ -551,6 +587,7 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
       if (!isPage(item)) tools.shadow(landing(items, item.id, bounds, by.mode, screens)?.bounds ?? null, current.window);
       if (isStart) tools.raise();
       sender.send(widgetStateEvent, stateOf(item, bounds));
+      if (!isPage(item)) pushPage();
       return;
     }
     tools.shadow(null);

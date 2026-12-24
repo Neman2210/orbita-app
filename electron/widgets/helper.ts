@@ -18,6 +18,7 @@ using System.Text;
 using System.Threading;
 
 public static class OrbitaLayer {
+  delegate bool Visit(IntPtr window, IntPtr data);
   delegate void Changed(IntPtr hook, uint type, IntPtr window, int item, int child, uint thread, uint time);
   [StructLayout(LayoutKind.Sequential)] struct Message { public IntPtr window; public uint id; public IntPtr a, b; public uint time; public int x, y; }
   [StructLayout(LayoutKind.Sequential)] struct Rect { public int left, top, right, bottom; }
@@ -25,6 +26,7 @@ public static class OrbitaLayer {
   [DllImport("user32.dll")] static extern IntPtr GetShellWindow();
   [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr window, uint direction);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string kind, string title);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, Visit visit, IntPtr data);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateWindowEx(int extra, string kind, string title, int style,
     int x, int y, int width, int height, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr data);
   [DllImport("user32.dll", SetLastError = true)] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
@@ -55,7 +57,8 @@ public static class OrbitaLayer {
   static IntPtr mark, desktop, timer;
   static uint period;
   static bool raised;
-  static int hurryUntil;
+  static int hurryUntil, lookedAt;
+  static bool? live;
   static volatile IntPtr[] inbox = new IntPtr[0];
   static IntPtr[] widgets = new IntPtr[0];
   static readonly HashSet<IntPtr> refused = new HashSet<IntPtr>();
@@ -70,6 +73,38 @@ public static class OrbitaLayer {
     while ((next = FindWindowEx(IntPtr.Zero, next, "WorkerW", null)) != IntPtr.Zero)
       if (FindWindowEx(next, IntPtr.Zero, "SHELLDLL_DefView", null) != IntPtr.Zero) return next;
     return shell;
+  }
+
+  /**
+   * Живые обои: внутри окон рабочего стола, за значками, лежит большое видимое окно другой программы. Так делают
+   * Wallpaper Engine и похожие. Когда обои остановлены или программа закрыта, такого окна нет.
+   */
+  static bool HasLive() {
+    uint own;
+    GetWindowThreadProcessId(desktop, out own);
+    bool found = false;
+    Visit visit = delegate(IntPtr window, IntPtr data) {
+      uint process;
+      Rect rect;
+      GetWindowThreadProcessId(window, out process);
+      found = process != 0 && process != own && IsWindowVisible(window) && GetWindowRect(window, out rect)
+        && rect.right - rect.left >= 600 && rect.bottom - rect.top >= 400;
+      return !found;
+    };
+    foreach (string kind in new[] { "Progman", "WorkerW" }) {
+      IntPtr next = IntPtr.Zero;
+      while (!found && (next = FindWindowEx(IntPtr.Zero, next, kind, null)) != IntPtr.Zero) EnumChildWindows(next, visit, IntPtr.Zero);
+    }
+    return found;
+  }
+
+  static void LookForLive() {
+    if (live != null && unchecked(Environment.TickCount - lookedAt) < 2000) return;
+    lookedAt = Environment.TickCount;
+    bool now = HasLive();
+    if (live == now) return;
+    live = now;
+    Say(now ? "live 1" : "live 0");
   }
 
   /** Лежит ли окно выше другого. Порядок может смениться посреди обхода, поэтому шаги ограничены. */
@@ -155,8 +190,11 @@ public static class OrbitaLayer {
 
   static void Check(bool renew) {
     IntPtr found = FindDesktop();
-    if (found != desktop) {
-      desktop = found;
+    bool renamed = found != desktop;
+    desktop = found;
+    // Раньше имени стола: после него виджеты уже показываются.
+    if (desktop != IntPtr.Zero) LookForLive();
+    if (renamed) {
       Say("desktop " + desktop.ToInt64());
     }
     if (desktop != IntPtr.Zero) {

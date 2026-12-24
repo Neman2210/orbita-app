@@ -11,7 +11,7 @@ import { navigator } from './navigator';
 import type { WidgetWindow } from './params';
 import { useWidgetWindow } from './useWidgetWindow';
 import { useLook } from './useLook';
-import { WidgetClear, WidgetGlass } from './WidgetGlass';
+import { WidgetGlass } from './WidgetGlass';
 import styles from './StandaloneWidget.module.css';
 
 const WidgetEditor = lazy(async () => ({ default: (await import('./WidgetEditor')).WidgetEditor }));
@@ -30,12 +30,13 @@ export function StandaloneWidget({
   useThemeSync();
   // Размер и прозрачность меняются на ходу, без перезагрузки страницы.
   const desktop = useWidgetWindow();
-  const { size, look, background } = desktop?.state ?? {
+  const { size, look, background, wallpaper } = desktop?.state ?? {
     size: initialSize,
-    look: { background: 'glass' as const, opacity: initialOpacity },
+    look: { background: 'glass' as const, opacity: initialOpacity, clear: null },
     background: null,
+    wallpaper: 'still' as const,
   };
-  const { mode, backing } = useLook(look, background);
+  const { mode, backing } = useLook(look, background, wallpaper);
   const editing = desktop?.state.editing ?? false;
   const shown = widget && !isAllowedSize(widget, size) ? initialSize : size;
 
@@ -43,7 +44,6 @@ export function StandaloneWidget({
     <Router location="/" navigator={navigator}>
       {!transparent && <Backdrop />}
       {transparent && background && mode === 'glass' && <WidgetGlass {...background} />}
-      {transparent && background && mode === 'clear' && <WidgetClear {...background} />}
       <main
         className={cx(styles.window, transparent && styles.transparent)}
         style={{ '--backing': `${backing}%` } as CSSProperties}

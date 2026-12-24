@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useAppBackgroundMode, type BackgroundMode } from '@/app/background/background';
 import { useTheme } from '@/app/theme/useTheme';
 import { baseColor } from '@/design/theme/theme';
-import { widgetOpacity, type BackgroundState, type WidgetLook } from '@/platform';
+import { widgetClear, type BackgroundState, type WallpaperKind, type WidgetLook } from '@/platform';
 import { brightest, clearBacking, openPicture, readLight, type LightMap, type Wallpaper } from './wallpaper';
 
 /** Размер окна в точках: от него зависит, какие обои под ним. */
@@ -23,13 +23,16 @@ export interface CardLook {
 }
 
 /** Фон карточек: выбор для рабочего стола или, по умолчанию, тот же, что у окна «Орбиты». */
-export function useLook({ background, opacity }: WidgetLook, desktop: BackgroundState | null): CardLook {
+export function useLook({ background, opacity, clear }: WidgetLook, desktop: BackgroundState | null, wallpaper: WallpaperKind): CardLook {
   const inApp = useAppBackgroundMode();
   const mode = background === 'app' ? inApp : background;
-  const clear = useClearBacking(mode === 'clear' ? desktop : null);
-  return { mode, backing: mode === 'solid' ? 100 : mode === 'clear' ? clear : opacity };
+  const needed = useClearBacking(mode === 'clear' && wallpaper === 'still' ? desktop : null);
+  // Обои известны: выбранная плотность не опускается ниже нужной. Неизвестны: решает владелец, а настройки предупреждают.
+  const seeThrough = wallpaper === 'still' ? Math.max(needed, clear ?? 0) : (clear ?? widgetClear.safe);
+  return { mode, backing: mode === 'solid' ? 100 : mode === 'clear' ? seeThrough : opacity };
 }
 
+/** Наименьшая плотность, при которой текст читается на картинке Windows под этим окном. */
 function useClearBacking(desktop: BackgroundState | null): number {
   const [{ preset, custom }] = useTheme();
   const base = useMemo(() => baseColor({ preset, custom }), [preset, custom]);
@@ -54,7 +57,7 @@ function useClearBacking(desktop: BackgroundState | null): number {
   const { width: across, height: down } = view;
   return useMemo(() => {
     // Обои ещё не прочитаны или их не видно: плотность, которой хватает и на белом.
-    if (read?.from !== key) return widgetOpacity.min;
+    if (read?.from !== key) return widgetClear.safe;
     return clearBacking(base, brightest(read.map, { x: -x, y: -y, width: across, height: down }, read.wallpaper));
   }, [read, key, base, x, y, across, down]);
 }

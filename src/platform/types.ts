@@ -133,6 +133,14 @@ export interface BackgroundState {
 
 /** Подложка под карточкой виджета на рабочем столе, проценты. Ниже 65 текст поверх светлых обоев не читается. */
 export const widgetOpacity = { min: 65, max: 100, initial: 82 } as const;
+/** То же у «Прозрачного». Ниже `safe` текст читается не на всяких обоях. */
+export const widgetClear = { min: 20, max: 100, safe: widgetOpacity.min } as const;
+
+/**
+ * Что известно об обоях на экране. `still`: это картинка Windows. `mixed`: на мониторах разные, и какая где, неизвестно.
+ * `live`: поверх картинки Windows рисует другая программа, например Wallpaper Engine.
+ */
+export type WallpaperKind = 'still' | 'mixed' | 'live';
 
 /** Фон карточек на рабочем столе. `app`: тот же, что у окна «Орбиты», и меняется вместе с ним. */
 export const widgetBackgrounds = ['app', 'solid', 'glass', 'clear'] as const;
@@ -143,6 +151,8 @@ export interface WidgetLook {
   background: WidgetBackground;
   /** Плотность подложки у «Стекла», проценты из `widgetOpacity`. */
   opacity: number;
+  /** Плотность подложки у «Прозрачного», проценты из `widgetClear`. `null`: подбирается сама. */
+  clear: number | null;
 }
 
 /** Те же размеры, что у виджетов в сетке «Сегодня». */
@@ -160,6 +170,7 @@ export interface DesktopWidget {
   size: DesktopWidgetSize;
   /** Свой вид. `null`: как у всех. */
   opacity: number | null;
+  clear: number | null;
   background: WidgetBackground | null;
   /** Монитор, на котором виджет стоит сейчас. */
   screen: string;
@@ -172,6 +183,7 @@ export interface DesktopWidget {
 export interface DesktopWidgetsState {
   widgets: DesktopWidget[];
   look: WidgetLook;
+  wallpaper: WallpaperKind;
   /** Раскладку перед «Разложить ровно» ещё можно вернуть. */
   canRestore: boolean;
   screens: { id: string; title: string }[];
@@ -196,7 +208,7 @@ export interface DesktopWidgetsApi {
   get(): Promise<DesktopWidgetsState>;
   /** `no-room`: свободного места нет. С `rearrange` остальные виджеты раскладываются заново вместе с новым. */
   add(widget: string, size: DesktopWidgetSize, rearrange: boolean): Promise<ActionResult>;
-  update(id: string, change: Partial<Pick<DesktopWidget, 'widget' | 'size' | 'opacity' | 'background' | 'screen'>>): Promise<ActionResult>;
+  update(id: string, change: Partial<Pick<DesktopWidget, 'widget' | 'size' | 'opacity' | 'clear' | 'background' | 'screen'>>): Promise<ActionResult>;
   setLook(change: Partial<WidgetLook>): Promise<void>;
   /** «Разложить ровно»: все виджеты плотно, без дыр. `no-room`: столько не помещается, ничего не тронуто. */
   arrange(): Promise<ActionResult>;
@@ -218,8 +230,18 @@ export interface WidgetWindowState {
   look: WidgetLook;
   editing: boolean;
   canRestore: boolean;
-  /** Обои под окном. `null`: ещё не прочитаны или в Windows выключены эффекты прозрачности. */
+  /** Картинка Windows под окном. `null`: ещё не прочитана, обои живые или в Windows выключены эффекты прозрачности. */
   background: BackgroundState | null;
+  wallpaper: WallpaperKind;
+  /** Что на странице «Сегодня» закрыто виджетами и окном для ввода, от угла страницы. У виджета пусто. */
+  covered: CoveredRect[];
+}
+
+export interface CoveredRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
 
 /** Карточка страницы «Сегодня», место от угла страницы. */

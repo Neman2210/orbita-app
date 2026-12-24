@@ -52,7 +52,7 @@ async function withSites(page: Page, sites: Sites = demoSites(today)): Promise<v
       desktop: {
         widgets: {
           get: () =>
-            Promise.resolve({ widgets: [], look: { background: 'app', opacity: 82 }, canRestore: false, screens: [], editing: false, blocked: false }),
+            Promise.resolve({ widgets: [], look: { background: 'app', opacity: 82, clear: null }, wallpaper: 'still', canRestore: false, screens: [], editing: false, blocked: false }),
           add: () => Promise.resolve({ ok: true }),
           update: () => Promise.resolve({ ok: true }),
           setLook: ok,

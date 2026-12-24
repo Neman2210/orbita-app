@@ -10,6 +10,8 @@ export interface Wallpaper {
   file: string | null;
   fit: WallpaperFit;
   color: string;
+  /** На мониторах разные картинки, а `file` только одна из них. */
+  mixed: boolean;
 }
 
 const run = promisify(execFile);
@@ -42,7 +44,7 @@ export function parseColor(value: string): string {
 export async function readWallpaper(): Promise<Wallpaper> {
   // Тесты и снимки экрана берут придуманную картинку: настоящие обои владельца в них не попадают.
   const sample = app.isPackaged ? undefined : process.env.ORBITA_WALLPAPER;
-  if (sample !== undefined) return { file: sample || null, fit: 'fill', color: 'rgb(40 60 90)' };
+  if (sample !== undefined) return { file: sample || null, fit: 'fill', color: 'rgb(40 60 90)', mixed: false };
 
   const desktop = 'HKCU\\Control Panel\\Desktop';
   const [source, style, tile, color] = await Promise.all([
@@ -54,7 +56,9 @@ export async function readWallpaper(): Promise<Wallpaper> {
   // Готовая копия Windows есть и у слайд-шоу. Пустой `WallPaper` означает сплошной цвет, даже если копия осталась.
   const ready = join(themes, 'TranscodedWallpaper');
   const file = source === '' ? null : [ready, source].find((path) => existsSync(path));
-  return { file: file ?? null, fit: parseFit(style, tile), color: parseColor(color) };
+  // Вторая готовая копия появляется, когда у мониторов свои картинки.
+  const mixed = existsSync(join(themes, 'Transcoded_001'));
+  return { file: file ?? null, fit: parseFit(style, tile), color: parseColor(color), mixed };
 }
 
 /** Метка версии: меняется вместе с картинкой, чтобы страница загрузила новую. */

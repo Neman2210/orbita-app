@@ -49,6 +49,8 @@ public static class Spare {
   static readonly Handler handler = DefWindowProc;
   static readonly IntPtr Top = IntPtr.Zero, Bottom = new IntPtr(1), Topmost = new IntPtr(-1);
   static IntPtr shell;
+  static string place;
+  static int live;
   static Dictionary<string, IntPtr> windows = new Dictionary<string, IntPtr>();
 
   static void Order(IntPtr window, IntPtr after) {
@@ -68,6 +70,25 @@ public static class Spare {
     CreateWindowEx(0, "SHELLDLL_DefView", "", 0x50000000, 0, 0, 9, 9, shell, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
     Order(shell, Bottom);
   }
+  static int Start(string command, string folder) {
+    Startup startup = new Startup(); startup.size = Marshal.SizeOf(typeof(Startup)); startup.desktop = "WinSta0\\" + place;
+    Started started;
+    if (!CreateProcess(null, new StringBuilder(command), IntPtr.Zero, IntPtr.Zero, false, 0x08000000, IntPtr.Zero, folder, ref startup, out started))
+      throw new Exception("CreateProcess " + Marshal.GetLastWin32Error());
+    return started.id;
+  }
+  /** Другая программа кладёт своё окно внутрь окна со значками, как Wallpaper Engine. Сама закроется через две минуты. */
+  static void StartLive() {
+    string text = "Add-Type -AssemblyName System.Windows.Forms; $p = New-Object Windows.Forms.CreateParams; $p.Parent = [IntPtr]" + shell.ToInt64()
+      + "; $p.Style = 0x50000000; $p.Width = 1600; $p.Height = 900; $w = New-Object Windows.Forms.NativeWindow; $w.CreateHandle($p);"
+      + "$t = New-Object Windows.Forms.Timer; $t.Interval = 120000; $t.add_Tick({ [Environment]::Exit(0) }); $t.Start(); [Windows.Forms.Application]::Run()";
+    live = Start("powershell.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(text)), null);
+  }
+  static void StopLive() {
+    if (live != 0) try { System.Diagnostics.Process.GetProcessById(live).Kill(); } catch { }
+    live = 0;
+  }
+
   /** Следит за порядком окон без пауз и считает, сколько раз первое видели выше второго. */
   static string Watch(string name, string other, int ms) {
     int looks = 0, over = 0;
@@ -124,12 +145,14 @@ public static class Spare {
     // Escape приходит окну так же, как от клавиатуры.
     if (parts[0] == "escape") PostMessage(Find(name), 0x100, new IntPtr(27), new IntPtr(0x00010001));
     if (parts[0] == "close") DestroyWindow(windows[name]);
+    if (parts[0] == "live") StartLive();
+    if (parts[0] == "still") StopLive();
     if (parts[0] == "restart") { DestroyWindow(GetShellWindow()); DestroyWindow(shell); MakeShell(); }
     return Look();
   }
 
   public static void Run(string command, string folder) {
-    string place = "OrbitaTest" + System.Diagnostics.Process.GetCurrentProcess().Id;
+    place = "OrbitaTest" + System.Diagnostics.Process.GetCurrentProcess().Id;
     IntPtr desktop = CreateDesktop(place, IntPtr.Zero, IntPtr.Zero, 0, 0x10000000, IntPtr.Zero);
     if (desktop == IntPtr.Zero) throw new Exception("CreateDesktop " + Marshal.GetLastWin32Error());
     BlockingCollection<string> commands = new BlockingCollection<string>();
@@ -140,11 +163,7 @@ public static class Spare {
         Kind kind = new Kind(); kind.handler = handler; 
         foreach (string one in new[] { "OrbitaSpare", "WorkerW", "SHELLDLL_DefView" }) { kind.name = one; RegisterClass(ref kind); }
         MakeShell(); Create("второе"); Create("первое");
-        Startup startup = new Startup(); startup.size = Marshal.SizeOf(typeof(Startup)); startup.desktop = "WinSta0\\" + place;
-        Started started;
-        if (!CreateProcess(null, new StringBuilder(command), IntPtr.Zero, IntPtr.Zero, false, 0x08000000, IntPtr.Zero, folder, ref startup, out started))
-          throw new Exception("CreateProcess " + Marshal.GetLastWin32Error());
-        Console.Out.WriteLine(started.id); Console.Out.Flush();
+        Console.Out.WriteLine(Start(command, folder)); Console.Out.Flush();
         while (true) {
           Message message;
           while (PeekMessage(out message, IntPtr.Zero, 0, 0, 1)) DispatchMessage(ref message);
@@ -159,6 +178,7 @@ public static class Spare {
     thread.Start();
     new Thread(delegate() { string line; while ((line = Console.In.ReadLine()) != null) commands.Add(line); commands.Add("exit"); }) { IsBackground = true }.Start();
     thread.Join();
+    StopLive();
     if (failure != null) throw failure;
   }
 }
@@ -178,7 +198,7 @@ export interface SpareDesktop {
   /** Номер процесса приложения. */
   pid: number;
   /** Команда и окна сверху вниз сразу после неё. */
-  send: (command: 'look' | 'raise' | 'lower' | 'press' | 'cover' | 'restart' | `${'front' | 'open' | 'topmost' | 'watch' | 'touch' | 'escape' | 'activate' | 'close'} ${string}`) => Promise<string[]>;
+  send: (command: 'look' | 'raise' | 'lower' | 'press' | 'cover' | 'restart' | 'live' | 'still' | `${'front' | 'open' | 'topmost' | 'watch' | 'touch' | 'escape' | 'activate' | 'close'} ${string}`) => Promise<string[]>;
   close: () => Promise<void>;
 }
 
