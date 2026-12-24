@@ -95,6 +95,7 @@ extension WidgetSnapshot {
             first: today,
             last: today.adding(6),
             isCampusConnected: true,
+            isExpired: false,
             lessonsAt: now,
             deadlinesAt: now,
             events: [

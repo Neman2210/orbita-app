@@ -36,12 +36,15 @@ struct Updated: View {
     @Environment(\.ink) private var ink
 
     var body: some View {
-        Text(text)
-            .font(.orbita(10))
-            .foregroundStyle(ink.tertiary)
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        // Без данных кампуса подписывать нечего: пустая строка место не занимает.
+        if !text.isEmpty {
+            Text(text)
+                .font(.orbita(10))
+                .foregroundStyle(ink.tertiary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }
 

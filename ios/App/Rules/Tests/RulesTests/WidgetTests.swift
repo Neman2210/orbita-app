@@ -45,11 +45,23 @@ private struct Cases: Decodable {
         let rows: [String]?
     }
 
+    struct State: Decodable {
+        let name: String
+        let at: String
+        let next: String
+        let schedule: String
+        let deadlines: String
+        let plan: String
+        let updated: String
+        let isDoubtful: Bool
+    }
+
     struct Timeline: Decodable { let from: String; let next: [String] }
     struct DayName: Decodable { let day: String; let today: String; let title: String; let weekday: Int }
     struct Links: Decodable { let sections: [String]; let launch: [String]; let foreign: [String] }
 
     let next: [Next]
+    let states: [State]
     let exams: [Next]
     let schedule: [Schedule]
     let plan: [Plan]
@@ -62,6 +74,12 @@ private struct Cases: Decodable {
 
     static func file() throws -> Data {
         try Data(contentsOf: XCTUnwrap(Bundle.module.url(forResource: "widgets", withExtension: "json")))
+    }
+
+    /// Снимки из `states`, в том же порядке.
+    static func stateSnapshots() throws -> [Data] {
+        let states = try JSONSerialization.jsonObject(with: part("states")) as? [[String: Any]]
+        return try XCTUnwrap(states).map { try JSONSerialization.data(withJSONObject: XCTUnwrap($0["snapshot"])) }
     }
 
     static func load() throws -> Cases {
@@ -159,6 +177,63 @@ final class WidgetTests: XCTestCase {
         XCTAssertNil(problem(foreign.plan(at: now)))
     }
 
+    /// «Пусто», «данные старые» и «ещё не загружалось» это три разных ответа.
+    func testStates() throws {
+        let states = try Cases.load().states
+        let snapshots = try Cases.stateSnapshots()
+        XCTAssertEqual(states.count, snapshots.count)
+        for (state, json) in zip(states, snapshots) {
+            let source = WidgetReader(snapshot: try XCTUnwrap(WidgetSnapshot(json: json), state.name), device: almaty)
+            let now = try date(state.at)
+            let next = try XCTUnwrap(value(source.next(at: now)), state.name)
+            XCTAssertEqual(next.free, state.next, state.name)
+            XCTAssertEqual(next.isDoubtful, state.isDoubtful, state.name)
+            XCTAssertEqual(next.updated, state.updated, state.name)
+            XCTAssertEqual(value(source.schedule(at: now))?.free, state.schedule, state.name)
+            XCTAssertEqual(value(source.schedule(at: now))?.updated, state.updated, state.name)
+            let list = try XCTUnwrap(value(source.deadlines(at: now)), state.name)
+            XCTAssertEqual(list.free, state.deadlines, state.name)
+            XCTAssertEqual(list.isDoubtful, state.isDoubtful, state.name)
+            XCTAssertEqual(list.updated, state.updated, state.name)
+            XCTAssertEqual(value(source.plan(at: now))?.free, state.plan, state.name)
+            // Только дела и только конкурсы от кампуса не зависят.
+            XCTAssertEqual(value(source.plan(at: now, choice: .tasks))?.free, "День свободен", state.name)
+            XCTAssertEqual(value(source.deadlines(at: now, choice: .contests))?.free, "Ближайших сроков нет", state.name)
+        }
+    }
+
+    /// С кончившейся сессией старые пары и сроки видны, но подпись просит войти.
+    func testExpiredKeepsRows() throws {
+        var snapshot = try reader().snapshot
+        snapshot.isExpired = true
+        let now = try date("2026-12-24T08:30:00+05:00")
+        let home = WidgetReader(snapshot: snapshot, device: almaty)
+        XCTAssertEqual(value(home.next(at: now))?.lesson?.title, "Основы звёздной навигации")
+        XCTAssertEqual(value(home.next(at: now))?.updated, "нужен вход · 08:00")
+        XCTAssertEqual(value(home.deadlines(at: now))?.updated, "нужен вход · 08:00")
+        let away = WidgetReader(snapshot: snapshot, device: try XCTUnwrap(TimeZone(identifier: "Europe/London")))
+        XCTAssertEqual(value(away.next(at: now))?.updated, "Алматы · нужен вход")
+        // Расписание не приходило, а конкурсы есть: про кампус говорит подпись.
+        snapshot.isExpired = false
+        snapshot.deadlinesAt = nil
+        snapshot.events = snapshot.events.filter { !$0.isCampus }
+        let contests = WidgetReader(snapshot: snapshot, device: almaty)
+        XCTAssertEqual(value(contests.deadlines(at: now))?.updated, "кампус не загружен")
+    }
+
+    /// Данные стареют и без приложения: в ленте есть шаг на этот момент.
+    func testGrowingOld() throws {
+        var snapshot = try reader().snapshot
+        snapshot.events = []
+        snapshot.lessonsAt = try date("2026-12-18T10:00:00+05:00")
+        let source = WidgetReader(snapshot: snapshot, device: almaty)
+        let start = try date("2026-12-24T08:30:00+05:00")
+        let timeline = source.timeline(from: start) { value(source.schedule(at: $0))?.free }
+        XCTAssertEqual(timeline.steps.first?.content, "Пар нет")
+        let old = try XCTUnwrap(timeline.steps.first { $0.content == "Данные старые, войди в кампус" })
+        XCTAssertEqual(old.date, try date("2026-12-25T10:00:00+05:00"))
+    }
+
     func testSchedule() throws {
         for item in try Cases.load().schedule {
             let choice = try XCTUnwrap(ScheduleDay(rawValue: item.day))
@@ -234,7 +309,7 @@ final class WidgetTests: XCTestCase {
         let later = now.addingTimeInterval(60 * 60)
         XCTAssertEqual(value(home.plan(at: later, choice: .tasks))?.left, 0)
         XCTAssertEqual(value(away.plan(at: later, choice: .tasks))?.left, 3)
-        XCTAssertEqual(value(away.next(at: later))?.updated, "время Алматы, обновлено 03:00")
+        XCTAssertEqual(value(away.next(at: later))?.updated, "Алматы · обн. 03:00")
         XCTAssertEqual(value(away.plan(at: later, choice: .tasks))?.updated, "обновлено 03:00")
     }
 

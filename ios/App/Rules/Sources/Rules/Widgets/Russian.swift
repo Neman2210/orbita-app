@@ -44,14 +44,19 @@ enum Russian {
         return "\(number) \(word)"
     }
 
-    /// «обновлено 14:05», «обновлено вчера, 14:05», «обновлено 22 декабря». По часам телефона.
+    /// «обновлено 14:05», «обновлено вчера, 14:05», «обновлено 22 декабря».
     static func updated(_ moment: Date, now: Date, in zone: TimeZone) -> String {
+        "обновлено \(Russian.moment(moment, now: now, in: zone))"
+    }
+
+    /// «14:05», «вчера, 14:05», «22 декабря». По часам телефона.
+    static func moment(_ moment: Date, now: Date, in zone: TimeZone) -> String {
         let (day, today) = (Day(moment, in: zone), Day(now, in: zone))
         let time = ClockTime.text(Int(moment.timeIntervalSince(day.moment(0, in: zone))) / 60 % Day.minutes)
         switch day.number - today.number {
-        case 0: return "обновлено \(time)"
-        case -1: return "обновлено вчера, \(time)"
-        default: return "обновлено \(pastDay(day, today: today))"
+        case 0: return time
+        case -1: return "вчера, \(time)"
+        default: return pastDay(day, today: today)
         }
     }
 }

@@ -44,6 +44,9 @@ struct WidgetSnapshot: Equatable {
     var first: Day
     var last: Day
     var isCampusConnected: Bool
+    /// Сессия кампуса кончилась: новых данных не будет, пока владелец не войдёт.
+    var isExpired: Bool
+    /// Когда пришли расписание и сроки кампуса. `nil`: ещё не приходили.
     var lessonsAt: Date?
     var deadlinesAt: Date?
     var events: [Event]
@@ -63,6 +66,7 @@ extension WidgetSnapshot {
             first: first,
             last: last,
             isCampusConnected: raw.campus,
+            isExpired: raw.expired ?? false,
             lessonsAt: raw.lessonsAt.map(date),
             deadlinesAt: raw.deadlinesAt.map(date),
             events: raw.events.compactMap { $0.value?.event },
@@ -79,6 +83,7 @@ private struct Raw: Decodable {
     let from: String
     let to: String
     let campus: Bool
+    let expired: Bool?
     let lessonsAt: Double?
     let deadlinesAt: Double?
     let events: [Lossy<RawEvent>]

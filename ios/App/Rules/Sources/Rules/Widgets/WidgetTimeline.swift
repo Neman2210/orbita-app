@@ -33,6 +33,10 @@ extension WidgetReader {
                 moments.insert(moment.addingTimeInterval(-WidgetReader.countdownLength))
             }
         }
+        // Данные стареют и сами: пустой ответ после этого значит другое.
+        for loaded in [snapshot.lessonsAt, snapshot.deadlinesAt].compactMap({ $0 }) {
+            moments.insert(loaded.addingTimeInterval(WidgetReader.staleAfter))
+        }
         return moments.filter { $0 > now }.sorted()
     }
 

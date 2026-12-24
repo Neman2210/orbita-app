@@ -8,7 +8,7 @@ import {
   type Task,
   type TaskOccurrence,
 } from '@/data';
-import { readCampusStatus } from '@/features/campus';
+import { readCampusFreshness, type CampusFreshness } from '@/features/campus';
 import { addDays, campusNow, toIsoDate, type IsoDate } from '@/lib/date';
 import { top3Of, top3Slots } from '../../planner/actions';
 import { byStart, eventItem, isUnclear, taskItems, type TaskItem } from '../../planner/items';
@@ -31,7 +31,7 @@ export interface SnapshotEvent {
   title: string;
   room?: string;
   online?: true;
-  /** Сдано, закрыто или заявка подана: ждать нечего. */
+  /** Сдано, сдавать не нужно или заявка подана: ждать нечего. */
   done?: true;
   /** Неизвестно, касается ли это владельца. */
   unclear?: true;
@@ -59,7 +59,9 @@ export interface SnapshotContent {
   to: IsoDate;
   /** Владелец входил в кампус на этом устройстве. */
   campus: boolean;
-  /** Когда пришли расписание и сроки кампуса, миллисекунды. */
+  /** Сессия кампуса кончилась: новых данных не будет, пока владелец не войдёт. */
+  expired?: true;
+  /** Когда пришли расписание и сроки кампуса, миллисекунды. Нет поля: ещё не приходили. */
   lessonsAt?: number;
   deadlinesAt?: number;
   events: SnapshotEvent[];
@@ -96,7 +98,8 @@ function snapshotEvent(event: ExternalEvent): SnapshotEvent {
     title: cut(event.title),
     room: event.room === null ? undefined : cut(event.room),
     online: flag(event.online),
-    done: flag(item.done || event.status === 'CLOSED'),
+    // Как в «Плане дня»: «Приём закрыт» не значит «сделано», такой срок ждёт, пока не пройдёт.
+    done: flag(item.done),
     unclear: flag(isUnclear(item)),
   };
 }
@@ -119,7 +122,8 @@ interface Input {
   tasks: readonly Task[];
   marks: readonly TaskOccurrence[];
   events: readonly ExternalEvent[];
-  isCampusConnected: boolean;
+  /** `null`: владелец не входил в кампус. */
+  campus: CampusFreshness | null;
 }
 
 /** День телефона и день Алматы в поездке разные, поэтому снимок накрывает оба. */
@@ -128,13 +132,10 @@ export function snapshotDays(now: Date): { from: IsoDate; to: IsoDate } {
   return { from, to: addDays(last, daysAhead) };
 }
 
-const lastUpdate = (events: readonly ExternalEvent[]) =>
-  events.length > 0 ? Math.max(...events.map(({ updatedAt }) => updatedAt)) : undefined;
-
 /** Занятие 23:00–01:00 стоит на вчерашней дате, но после полуночи ещё идёт. */
 const isOvernight = ({ startTime, endTime }: ExternalEvent) => startTime !== null && endTime !== null && endTime < startTime;
 
-export function buildContent({ now, tasks, marks, events, isCampusConnected }: Input): SnapshotContent {
+export function buildContent({ now, tasks, marks, events, campus }: Input): SnapshotContent {
   const { from, to } = snapshotDays(now);
   const days: IsoDate[] = [];
   for (let day = from; day <= to; day = addDays(day, 1)) days.push(day);
@@ -168,16 +169,16 @@ export function buildContent({ now, tasks, marks, events, isCampusConnected }: I
     perDay.set(event.date, count);
     return count <= maxPerDay;
   });
-  const campus = visible.filter(({ source }) => source === 'campus');
 
   return {
     version: snapshotVersion,
     timeZone: 'Asia/Almaty',
     from,
     to,
-    campus: isCampusConnected,
-    lessonsAt: lastUpdate(campus.filter(({ kind }) => kind !== 'deadline')),
-    deadlinesAt: lastUpdate(campus.filter(({ kind }) => kind === 'deadline')),
+    campus: campus !== null,
+    expired: flag(campus?.isExpired === true),
+    lessonsAt: campus?.lessonsAt ?? undefined,
+    deadlinesAt: campus?.deadlinesAt ?? undefined,
     events: visible.map(snapshotEvent),
     tasks: [...carried, ...planned],
   };
@@ -206,14 +207,14 @@ export function fitContent(content: SnapshotContent, limit = maxBytes): Snapshot
 /** Читает всё одним запросом: внутри `watch` он повторится, когда изменится любая из прочитанных записей. */
 export async function readContent(now = new Date()): Promise<SnapshotContent> {
   const { from, to } = snapshotDays(now);
-  const [tasks, marks, events, status] = await Promise.all([
+  const [tasks, marks, events, campus] = await Promise.all([
     repos.tasks.list({
       range: { field: 'date', from: '', to },
       filter: (task) => task.recurrence !== null || (task.date ?? '') >= from || canCarry(task),
     }),
     repos.taskOccurrences.list({ range: { field: 'date', from, to } }),
     externalEvents.list({ from: addDays(from, -1), to: addDays(from, farDaysAhead) }),
-    readCampusStatus(),
+    readCampusFreshness(),
   ]);
-  return fitContent(buildContent({ now, tasks, marks, events, isCampusConnected: status !== null }));
+  return fitContent(buildContent({ now, tasks, marks, events, campus }));
 }

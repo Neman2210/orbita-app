@@ -38,10 +38,6 @@ private struct ScheduleView: View {
         family == .systemLarge ? schedule.rows : schedule.ahead
     }
 
-    private var emptyText: String {
-        schedule.rows.isEmpty ? "Пар нет" : "Пары закончились"
-    }
-
     var body: some View {
         if family == .accessoryRectangular {
             rectangular
@@ -53,7 +49,7 @@ private struct ScheduleView: View {
                     note: family == .systemSmall ? "" : schedule.updated
                 )
                 if rows.isEmpty {
-                    Quiet(text: emptyText)
+                    Quiet(text: schedule.free)
                 } else {
                     FitRows(rows: rows, limit: family == .systemLarge ? 9 : 4) { lesson in
                         ListLine(
@@ -77,7 +73,7 @@ private struct ScheduleView: View {
         VStack(alignment: .leading, spacing: 1) {
             Text(schedule.title).font(.orbita(12, .semibold)).widgetAccentable()
             if rows.isEmpty {
-                Text(emptyText).font(.orbita(13))
+                Text(schedule.free).font(.orbita(13))
             } else {
                 ForEach(Array(rows.prefix(2).enumerated()), id: \.offset) { item in
                     Text(joined(item.element.start, item.element.title)).font(.orbita(13)).privacySensitive()

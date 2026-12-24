@@ -134,7 +134,7 @@ private struct NextLessonView: View {
                         Text(shortWhen.replacingOccurrences(of: ", \(lesson.start)", with: "")).font(.orbita(9))
                     }
                 } else {
-                    Text("нет").font(.orbita(14, .bold))
+                    Text(next.isDoubtful ? "?" : "нет").font(.orbita(14, .bold))
                 }
             }
             .lineLimit(1)

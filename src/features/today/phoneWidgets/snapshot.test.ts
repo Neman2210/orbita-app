@@ -21,11 +21,14 @@ const blankTask = {
 const tasks = cases.input.tasks.map((task) => ({ ...blankTask, ...task }) as Task);
 const marks = cases.input.marks.map((mark, index) => ({ ...base, id: String(index), ...mark }) as TaskOccurrence);
 const events: ExternalEvent[] = cases.input.events
-  .map((event) => externalEventSchema.parse({ ...event, id: `${event.source}:${event.externalId}`, updatedAt: now.getTime() }))
+  .map((event) =>
+    // Запись событий не в тот же миг, что приход данных: время в снимке берётся из кампуса.
+    externalEventSchema.parse({ ...event, id: `${event.source}:${event.externalId}`, updatedAt: now.getTime() - 3_600_000 }),
+  )
   .sort((a, b) => a.date.localeCompare(b.date) || (a.startTime ?? '').localeCompare(b.startTime ?? ''));
 
 const build = (change: Partial<Parameters<typeof buildContent>[0]> = {}) =>
-  buildContent({ now, tasks, marks, events, isCampusConnected: true, ...change });
+  buildContent({ now, tasks, marks, events, campus: cases.input.campus, ...change });
 const plain = (value: unknown) => JSON.parse(JSON.stringify(value)) as unknown;
 
 it('снимок из общих примеров ровно такой, какой читает Swift', () => {
@@ -101,6 +104,47 @@ it('самый занятый день помещается целиком', () 
   expect(new TextEncoder().encode(JSON.stringify(small)).length).toBeLessThanOrEqual(maxBytes);
   expect(small.to >= '2026-12-24').toBe(true);
   expect(small.tasks).toHaveLength(40);
+});
+
+it('пусто, данные старые и не загружались различимы и без событий впереди', () => {
+  for (const { name, campus, snapshot } of cases.states) {
+    const content = build({ tasks: [], marks: [], events: [], campus });
+    expect(plain({ ...content, createdAt: now.getTime() }), name).toEqual(snapshot);
+  }
+});
+
+it('время данных и истёкшая сессия берутся из кампуса, а не из видимых событий', async () => {
+  const status = { problem: 'expired', checkedAt: 2, loadedAt: 1, parts: {} };
+  await campusCache.put('status', status);
+  await campusCache.put('schedule@1', {}, 111);
+  await campusCache.put('assignments@1', {}, 222);
+  expect(await readContent()).toMatchObject({ campus: true, expired: true, lessonsAt: 111, deadlinesAt: 222, events: [] });
+  // Ответ не дошёл до событий: за свежий он не сходит.
+  const notShared = { result: 'not-shared', kept: false, skipped: 0, problems: [], isStoredPartial: false };
+  await campusCache.put('status', { ...status, problem: null, parts: { schedule: notShared } });
+  const content = await readContent();
+  expect(content).toMatchObject({ campus: true, deadlinesAt: 222 });
+  expect(plain(content)).not.toHaveProperty('lessonsAt');
+  expect(plain(content)).not.toHaveProperty('expired');
+  await campusCache.clear();
+});
+
+it('вошёл, но ещё ничего не загружалось: времени в снимке нет', async () => {
+  await campusCache.put('status', { problem: null, checkedAt: null, loadedAt: null, parts: {} });
+  const content = plain(await readContent());
+  expect(content).toMatchObject({ campus: true });
+  expect(content).not.toHaveProperty('lessonsAt');
+  expect(content).not.toHaveProperty('deadlinesAt');
+  await campusCache.clear();
+});
+
+it('«Приём закрыт» с будущим сроком ждёт, как в «Плане дня»', () => {
+  const closed = externalEventSchema.parse({
+    id: 'campus:closed', externalId: 'closed', source: 'campus', kind: 'deadline', title: 'Отчёт',
+    date: '2026-12-26', startTime: '18:00', status: 'CLOSED', updatedAt: 1,
+  });
+  expect(eventItem(closed).done).toBe(false);
+  expect(plain(build({ events: [closed] }).events[0])).not.toHaveProperty('done');
 });
 
 it('читает базу: пустая, с делом, после выхода из кампуса', async () => {

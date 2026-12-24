@@ -66,6 +66,8 @@ struct NextLesson: Equatable {
     /// Дальше в тот же день.
     var following: [LessonRow]
     var free: String
+    /// Впереди пусто, но этому нельзя верить: данные старые или не приходили.
+    var isDoubtful: Bool
     var updated: String
 }
 
@@ -79,6 +81,8 @@ struct DaySchedule: Equatable {
     /// «чт, 24 декабря», если этого нет в `title`.
     var date: String
     var rows: [LessonRow]
+    /// Что сказать, когда показать нечего.
+    var free: String
     var updated: String
 
     var ahead: [LessonRow] { rows.filter { $0.phase != .past } }
@@ -133,6 +137,10 @@ struct DeadlineList: Equatable {
     var rows: [DeadlineRow]
     /// До самого близкого.
     var countdown: Countdown?
+    /// Что сказать, когда показать нечего.
+    var free: String
+    /// Пусто, но этому нельзя верить: данные старые или не приходили.
+    var isDoubtful: Bool
     var updated: String
 }
 
@@ -140,6 +148,8 @@ struct DeadlineList: Equatable {
 struct WidgetReader {
     /// За столько до начала пары включается живой отсчёт. Раньше полезнее день и время.
     static let countdownLength: TimeInterval = 4 * 60 * 60
+    /// Снимок накрывает неделю. Данные старше уже не отвечают за то, что «ничего нет».
+    static let staleAfter: TimeInterval = 7 * 24 * 60 * 60
 
     let snapshot: WidgetSnapshot
     /// Пояс телефона: по нему живут дела.
@@ -159,9 +169,31 @@ struct WidgetReader {
         device.secondsFromGMT(for: now) != snapshot.zone.secondsFromGMT(for: now)
     }
 
-    private func updated(_ moment: Date?, now: Date, hasCampusTime: Bool = true) -> String {
-        let text = Russian.updated(moment ?? snapshot.createdAt, now: now, in: device)
-        return hasCampusTime && isAway(now) ? "время Алматы, \(text)" : text
+    /// Подпись о снимке приложения: дела и конкурсы всегда свежие на момент его записи.
+    /// `hasCampusTime`: рядом стоят пары или сроки по времени Алматы.
+    private func written(now: Date, hasCampusTime: Bool) -> String {
+        hasCampusTime && isAway(now)
+            ? "Алматы · обн. \(Russian.moment(snapshot.createdAt, now: now, in: device))"
+            : Russian.updated(snapshot.createdAt, now: now, in: device)
+    }
+
+    /// Подпись о данных кампуса. `nil`: они не приходили, и времени у них нет.
+    private func fetched(_ loaded: Date?, now: Date) -> String {
+        guard let loaded else { return "" }
+        let time = Russian.moment(loaded, now: now, in: device)
+        if snapshot.isExpired { return isAway(now) ? "Алматы · нужен вход" : "нужен вход · \(time)" }
+        return isAway(now) ? "Алматы · обн. \(time)" : Russian.updated(loaded, now: now, in: device)
+    }
+
+    /// Почему «ничего нет» может быть неправдой. `nil`: данным можно верить.
+    private func distrust(_ loaded: Date?, never: String, now: Date) -> String? {
+        guard let loaded else { return never }
+        let isOld = snapshot.isExpired || now.timeIntervalSince(loaded) >= WidgetReader.staleAfter
+        return isOld ? "Данные старые, войди в кампус" : nil
+    }
+
+    private func lessonDoubt(now: Date) -> String? {
+        distrust(snapshot.lessonsAt, never: "Расписание ещё не загружалось", now: now)
     }
 
     /// «09:00–10:30», «09:00». `nil`: времени нет.
@@ -233,10 +265,13 @@ struct WidgetReader {
             .compactMap { span($0) }
             .filter { $0.end > now }
             .sorted { ($0.start, $0.event.title) < ($1.start, $1.event.title) }
-        let stamp = updated(snapshot.lessonsAt, now: now)
+        let stamp = fetched(snapshot.lessonsAt, now: now)
         guard let index = spans.lastIndex(where: { $0.start <= now }) ?? spans.indices.first else {
-            let free = examsOnly ? "Экзаменов пока нет" : "Пар нет по \(Russian.dayMonth(snapshot.last))"
-            return .value(NextLesson(lesson: nil, when: "", countdown: nil, following: [], free: free, updated: stamp))
+            let doubt = lessonDoubt(now: now)
+            let free = doubt ?? (examsOnly ? "Экзаменов пока нет" : "Пар нет по \(Russian.dayMonth(snapshot.last))")
+            return .value(NextLesson(
+                lesson: nil, when: "", countdown: nil, following: [], free: free, isDoubtful: doubt != nil, updated: stamp
+            ))
         }
         let chosen = spans[index]
         let opens = chosen.start.addingTimeInterval(-WidgetReader.countdownLength)
@@ -254,6 +289,7 @@ struct WidgetReader {
             countdown: countdown,
             following: spans[(index + 1)...].filter { $0.event.day == chosen.event.day }.map { row($0.event, at: now) },
             free: "",
+            isDoubtful: false,
             updated: stamp
         ))
     }
@@ -281,11 +317,13 @@ struct WidgetReader {
         }
         guard covers(day) else { return .problem(.ended) }
         let isNear = abs(day.number - today.number) <= 1
+        let shown = rows(day)
         return .value(DaySchedule(
             title: Russian.dayTitle(day, today: today),
             date: isNear ? Russian.weekdayDate(day, today: today) : "",
-            rows: rows(day),
-            updated: updated(snapshot.lessonsAt, now: now)
+            rows: shown,
+            free: shown.isEmpty ? lessonDoubt(now: now) ?? "Пар нет" : "Пары закончились",
+            updated: fetched(snapshot.lessonsAt, now: now)
         ))
     }
 
@@ -378,13 +416,16 @@ struct WidgetReader {
             rows += carried.map { row($0, today: today) }
             rows += own.filter { $0.isDone }.map { row($0, today: today) }
         }
+        var free = choice == .top3 ? "Топ-3 не выбран" : items.isEmpty ? "День свободен" : "На сегодня всё"
+        // Без расписания день только выглядит свободным.
+        if choice == .all, items.isEmpty, snapshot.isCampusConnected, let doubt = lessonDoubt(now: now) { free = doubt }
         return .value(DayPlan(
             left: waiting.filter { !$0.row.isUnclear }.count,
             done: items.filter { $0.isOver }.count,
             rows: rows,
             top: Array(top.prefix(3)),
-            free: choice == .top3 ? "Топ-3 не выбран" : items.isEmpty ? "День свободен" : "На сегодня всё",
-            updated: updated(nil, now: now, hasCampusTime: choice == .all)
+            free: free,
+            updated: written(now: now, hasCampusTime: choice == .all)
         ))
     }
 
@@ -420,7 +461,20 @@ struct WidgetReader {
             let opens = due(first).addingTimeInterval(-WidgetReader.countdownLength)
             if opens <= now { countdown = Countdown(from: opens, to: due(first)) }
         }
-        let stamp = choice == .contests ? nil : snapshot.deadlinesAt
-        return .value(DeadlineList(rows: rows, countdown: countdown, updated: updated(stamp, now: now)))
+        let usesCampus = choice != .contests && snapshot.isCampusConnected
+        let doubt = usesCampus && rows.isEmpty
+            ? distrust(snapshot.deadlinesAt, never: "Сроки ещё не загружались", now: now)
+            : nil
+        var stamp = written(now: now, hasCampusTime: choice != .contests)
+        if usesCampus { stamp = snapshot.deadlinesAt == nil ? "кампус не загружен" : fetched(snapshot.deadlinesAt, now: now) }
+        // Пустой виджет без данных кампуса: всё уже сказано посередине.
+        if rows.isEmpty, usesCampus, snapshot.deadlinesAt == nil { stamp = "" }
+        return .value(DeadlineList(
+            rows: rows,
+            countdown: countdown,
+            free: doubt ?? "Ближайших сроков нет",
+            isDoubtful: doubt != nil,
+            updated: stamp
+        ))
     }
 }

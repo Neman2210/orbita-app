@@ -60,6 +60,28 @@ export async function readStatus(): Promise<CampusStatus | null> {
 
 export const writeStatus = (status: CampusStatus): Promise<void> => campusCache.put(statusKey, status);
 
+export interface CampusFreshness {
+  /** Сессия кончилась: данные не обновятся, пока владелец не войдёт. */
+  isExpired: boolean;
+  /** Когда пришли расписание и задания, миллисекунды. `null`: ещё не приходили. */
+  lessonsAt: number | null;
+  deadlinesAt: number | null;
+}
+
+/**
+ * Для виджетов iPhone: по видимым событиям свежесть не узнать, впереди их может не быть совсем.
+ * `null`: владелец не входил.
+ */
+export async function readFreshness(): Promise<CampusFreshness | null> {
+  const status = await readStatus();
+  if (!status) return null;
+  /** `not-shared`: ответ есть в кеше, но в события, которые видит виджет, не попал. */
+  const at = async (part: 'schedule' | 'assignments') =>
+    status.parts[part]?.result === 'not-shared' ? null : ((await readPart(part))?.fetchedAt ?? null);
+  const [lessonsAt, deadlinesAt] = await Promise.all([at('schedule'), at('assignments')]);
+  return { isExpired: status.problem === 'expired', lessonsAt, deadlinesAt };
+}
+
 export interface Stored<P extends CampusPart> {
   data: CampusParts[P];
   fetchedAt: number;

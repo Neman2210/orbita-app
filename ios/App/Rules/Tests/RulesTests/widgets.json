@@ -1,7 +1,7 @@
 {
   "input": {
     "now": "2026-12-24T08:00:00+05:00",
-    "isCampusConnected": true,
+    "campus": { "isExpired": false, "lessonsAt": 1798081200000, "deadlinesAt": 1798081200000 },
     "tasks": [
       { "id": "00000000-0000-4000-8000-000000000001", "title": "Дописать эссе", "note": "Этого текста в снимке быть не должно", "date": "2026-12-24", "startTime": "18:00", "endTime": "19:30", "top3Slot": 1, "color": "violet" },
       { "id": "00000000-0000-4000-8000-000000000002", "title": "Купить чай", "date": "2026-12-24" },
@@ -67,7 +67,34 @@
     { "at": "2026-12-28T05:00:00+05:00", "title": "Ғарыш тарихы", "phase": "ahead", "when": "сегодня, 09:00", "until": "2026-12-28T09:00:00+05:00", "following": [] },
     { "at": "2026-12-28T10:00:00+05:00", "title": "Ғарыш тарихы", "detail": "Экзамен, Б-202", "phase": "ahead", "when": "пт, 8 января 2027, 10:00", "until": null, "following": [] },
     { "at": "2026-12-31T00:00:00+05:00", "problem": "ended" },
-    { "at": "2026-12-24T07:30:00+03:00", "device": "Europe/Istanbul", "title": "Основы звёздной навигации", "phase": "now", "when": "сегодня, 09:00", "until": "2026-12-24T09:50:00+05:00", "following": ["Введение в телескопы"], "updated": "время Алматы, обновлено 06:00" }
+    { "at": "2026-12-24T07:30:00+03:00", "device": "Europe/Istanbul", "title": "Основы звёздной навигации", "phase": "now", "when": "сегодня, 09:00", "until": "2026-12-24T09:50:00+05:00", "following": ["Введение в телескопы"], "updated": "Алматы · обн. 06:00" }
+  ],
+  "states": [
+    {
+      "name": "пусто", "at": "2026-12-24T09:00:00+05:00", "next": "Пар нет по 30 декабря", "schedule": "Пар нет", "deadlines": "Ближайших сроков нет", "plan": "День свободен", "updated": "обновлено 08:00", "isDoubtful": false,
+      "campus": {"isExpired": false, "lessonsAt": 1798081200000, "deadlinesAt": 1798081200000},
+      "snapshot": {"version": 1, "createdAt": 1798081200000, "timeZone": "Asia/Almaty", "from": "2026-12-24", "to": "2026-12-30", "campus": true, "lessonsAt": 1798081200000, "deadlinesAt": 1798081200000, "events": [], "tasks": []}
+    },
+    {
+      "name": "сессия кончилась", "at": "2026-12-24T09:00:00+05:00", "next": "Данные старые, войди в кампус", "schedule": "Данные старые, войди в кампус", "deadlines": "Данные старые, войди в кампус", "plan": "Данные старые, войди в кампус", "updated": "нужен вход · 10 декабря", "isDoubtful": true,
+      "campus": {"isExpired": true, "lessonsAt": 1796871600000, "deadlinesAt": 1796871600000},
+      "snapshot": {"version": 1, "createdAt": 1798081200000, "timeZone": "Asia/Almaty", "from": "2026-12-24", "to": "2026-12-30", "campus": true, "expired": true, "lessonsAt": 1796871600000, "deadlinesAt": 1796871600000, "events": [], "tasks": []}
+    },
+    {
+      "name": "сессия кончилась, данные сегодняшние", "at": "2026-12-24T09:00:00+05:00", "next": "Данные старые, войди в кампус", "schedule": "Данные старые, войди в кампус", "deadlines": "Данные старые, войди в кампус", "plan": "Данные старые, войди в кампус", "updated": "нужен вход · 08:00", "isDoubtful": true,
+      "campus": {"isExpired": true, "lessonsAt": 1798081200000, "deadlinesAt": 1798081200000},
+      "snapshot": {"version": 1, "createdAt": 1798081200000, "timeZone": "Asia/Almaty", "from": "2026-12-24", "to": "2026-12-30", "campus": true, "expired": true, "lessonsAt": 1798081200000, "deadlinesAt": 1798081200000, "events": [], "tasks": []}
+    },
+    {
+      "name": "давно не обновлялось", "at": "2026-12-24T09:00:00+05:00", "next": "Данные старые, войди в кампус", "schedule": "Данные старые, войди в кампус", "deadlines": "Данные старые, войди в кампус", "plan": "Данные старые, войди в кампус", "updated": "обновлено 10 декабря", "isDoubtful": true,
+      "campus": {"isExpired": false, "lessonsAt": 1796871600000, "deadlinesAt": 1796871600000},
+      "snapshot": {"version": 1, "createdAt": 1798081200000, "timeZone": "Asia/Almaty", "from": "2026-12-24", "to": "2026-12-30", "campus": true, "lessonsAt": 1796871600000, "deadlinesAt": 1796871600000, "events": [], "tasks": []}
+    },
+    {
+      "name": "ещё не загружалось", "at": "2026-12-24T09:00:00+05:00", "next": "Расписание ещё не загружалось", "schedule": "Расписание ещё не загружалось", "deadlines": "Сроки ещё не загружались", "plan": "Расписание ещё не загружалось", "updated": "", "isDoubtful": true,
+      "campus": {"isExpired": false, "lessonsAt": null, "deadlinesAt": null},
+      "snapshot": {"version": 1, "createdAt": 1798081200000, "timeZone": "Asia/Almaty", "from": "2026-12-24", "to": "2026-12-30", "campus": true, "events": [], "tasks": []}
+    }
   ],
   "exams": [
     { "at": "2026-12-24T08:30:00+05:00", "title": "Ғарыш тарихы", "when": "пт, 8 января 2027, 10:00" }

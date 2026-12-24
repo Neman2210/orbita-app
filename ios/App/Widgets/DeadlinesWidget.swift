@@ -41,8 +41,6 @@ private struct DeadlinesView: View {
     @Environment(\.widgetFamily) private var family
     @Environment(\.ink) private var ink
 
-    private let emptyText = "Ближайших сроков нет"
-
     var body: some View {
         switch family {
         case .accessoryInline: inline
@@ -90,7 +88,7 @@ private struct DeadlinesView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             } else {
-                Quiet(text: emptyText)
+                Quiet(text: list.free)
             }
             Updated(text: list.updated)
         }
@@ -101,7 +99,7 @@ private struct DeadlinesView: View {
         VStack(alignment: .leading, spacing: 8) {
             Caption(icon: "hourglass", title: "Дедлайны", note: list.updated)
             if list.rows.isEmpty {
-                Quiet(text: emptyText)
+                Quiet(text: list.free)
             } else {
                 FitRows(rows: list.rows, limit: family == .systemLarge ? 9 : 4) { row in
                     ListLine(
@@ -118,7 +116,11 @@ private struct DeadlinesView: View {
     // MARK: - Экран блокировки
 
     @ViewBuilder private var inline: some View {
-        if let first = list.rows.first { Text(verbatim: "\(left(first)): \(first.title)").privacySensitive() } else { Text("Сроков нет") }
+        if let first = list.rows.first {
+            Text(verbatim: "\(left(first)): \(first.title)").privacySensitive()
+        } else {
+            Text(list.isDoubtful ? list.free : "Сроков нет")
+        }
     }
 
     private var circular: some View {
@@ -130,7 +132,7 @@ private struct DeadlinesView: View {
                     Text(verbatim: first.days == 0 ? "сегодня" : "\(first.days)").font(.orbita(first.days == 0 ? 11 : 18, .bold))
                     if first.days > 0 { Text("дн.").font(.orbita(9)) }
                 } else {
-                    Text("нет").font(.orbita(14, .bold))
+                    Text(list.isDoubtful ? "?" : "нет").font(.orbita(14, .bold))
                 }
             }
             .lineLimit(1)
@@ -138,7 +140,7 @@ private struct DeadlinesView: View {
             .padding(5)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(list.rows.first.map { "Срок \(left($0))" } ?? emptyText))
+        .accessibilityLabel(Text(list.rows.first.map { "Срок \(left($0))" } ?? list.free))
     }
 
     @ViewBuilder private var rectangular: some View {
@@ -161,7 +163,7 @@ private struct DeadlinesView: View {
             .minimumScaleFactor(0.8)
             .frame(maxWidth: .infinity, alignment: .leading)
         } else {
-            Text(emptyText).font(.orbita(14, .semibold)).frame(maxWidth: .infinity, alignment: .leading)
+            Text(list.free).font(.orbita(14, .semibold)).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
