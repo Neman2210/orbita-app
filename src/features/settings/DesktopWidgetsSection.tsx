@@ -82,7 +82,7 @@ export default function DesktopWidgetsSection() {
           </Button>
         )}
       </div>
-      <p>«Сегодня» ложится целиком, под виджеты. Значки под ней не нажимаются: чтобы достать до них, отодвинь её край.</p>
+      <p>Значки под страницей «Сегодня» не нажимаются: отодвинь её край.</p>
       {placed.length > 0 && (
         <ul className={styles.placed} aria-label="Виджеты на рабочем столе">
           {today && row(today)}

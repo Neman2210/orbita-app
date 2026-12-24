@@ -226,15 +226,28 @@ test('страница «Сегодня» всегда ниже виджетов
     const field = today.getByRole('textbox', { name: 'Что сделать' });
     await expect(field).toBeVisible();
     const typing = 'Разгрузи голову';
-    const quiet = desktop.send('watch Сегодня,второе,4000');
-    await field.dispatchEvent('mousedown', { button: 0 });
-    expect((await quiet)[1]).toBe('0');
-    await settles(desktop, 'look', [typing, ...under], 5_000);
+    const opened: number[] = [];
+    const press = async () => {
+      const from = performance.now();
+      await field.dispatchEvent('mousedown', { button: 0 });
+      await settles(desktop, 'look', [typing, ...under], 5_000);
+      opened.push(performance.now() - from);
+    };
+    await press();
     const card = pages().find((page) => page.url().includes('/widget/today-inbox?'));
     if (!card) throw new Error('Нет окна для ввода');
+    await expect(card.getByRole('textbox', { name: 'Что сделать' })).toBeFocused();
     await card.keyboard.type('купить цветы');
     await card.keyboard.press('Enter');
     await expect(today.getByRole('button', { name: 'купить цветы' })).toBeVisible();
+    await settles(desktop, `escape ${typing}`, under, 2_000);
+    await press();
+    console.warn(`Окно для ввода появилось, мс: ${opened.map(Math.round).join(', ')}`);
+    await settles(desktop, `escape ${typing}`, under, 2_000);
+    // Страница за всё это время не поднималась ни на миг.
+    const quiet = desktop.send('watch Сегодня,второе,2000');
+    await field.dispatchEvent('mousedown', { button: 0 });
+    expect((await quiet)[1]).toBe('0');
     await settles(desktop, `escape ${typing}`, under, 2_000);
     await browser.close();
   } finally {

@@ -318,6 +318,24 @@ for (const [palette, scene] of Object.entries(palettes)) {
       await today.waitForTimeout(400);
       await today.screenshot({ path: `test-results/preview/today-${palette}-${name}-end.png` });
     }
+    // Настройки, правка на столе и окно для ввода.
+    await row(view).scrollIntoViewIfNeeded();
+    await view.waitForTimeout(500);
+    await view.screenshot({ path: `test-results/preview/today-${palette}-settings.png` });
+    const today = await findWidget(app, 'today');
+    await view.getByRole('button', { name: 'Править на рабочем столе' }).click();
+    await expect(today.getByRole('group', { name: 'Правка: Сегодня' })).toBeVisible();
+    await today.waitForTimeout(500);
+    await today.screenshot({ path: `test-results/preview/today-${palette}-edit.png` });
+    await view.getByRole('button', { name: 'Готово' }).click();
+    await today.evaluate(() =>
+      window.orbita?.desktop.widgetWindow.type({ widget: 'today-inbox', size: 'M', x: 40, y: 40, width: 460, height: 380 }),
+    );
+    const card = await findWidget(app, 'today-inbox');
+    await expect(card.getByRole('textbox', { name: 'Что сделать' })).toBeFocused();
+    await card.keyboard.type('стоматолог вт 16:00');
+    await card.waitForTimeout(700);
+    await card.screenshot({ path: `test-results/preview/today-${palette}-typing.png` });
     await app.close();
   });
 }

@@ -24,7 +24,7 @@ export function StaticGrid() {
   }, [visible, cells, columns]);
 
   return (
-    <div className={cx(styles.grid, isColumn ? styles.phone : styles.desktop)} style={{ '--columns': columns } as CSSProperties}>
+    <div className={cx(styles.grid, isColumn ? styles.phone : isHuge ? styles.huge : styles.desktop)} style={{ '--columns': columns } as CSSProperties}>
       {tiles.map(({ widget: { id, load }, size, cell }) => {
         const Widget = lazyComponent(load);
         return (
