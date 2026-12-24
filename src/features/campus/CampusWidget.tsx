@@ -1,7 +1,7 @@
 import { GraduationCap } from 'lucide-react';
 import { Link } from 'react-router';
 import type { WidgetProps, WidgetSize } from '@/app/feature';
-import { useExternalEvents, type ExternalEvent } from '@/data';
+import { useExternalEvents, type ExternalEvent, type ExternalEventKind } from '@/data';
 import { Card, EmptyState, FitList } from '@/design';
 import { addDays, campusNow, formatDayMonth, parseIsoDate, toMinutes } from '@/lib/date';
 import { useNow } from '@/lib/useNow';
@@ -22,9 +22,23 @@ const settled: readonly (string | null)[] = ['SUBMITTED', 'GRADED', 'CLOSED', 'N
 
 /** Ближайшая неделя. Заодно пример виджета: живые данные, четыре размера, гибкая высота. */
 export default function CampusWidget({ size }: WidgetProps) {
+  return <CampusEvents size={size} caption="Кампус" empty="Занятия, экзамены и дедлайны на неделю появятся здесь." />;
+}
+
+export function CampusEvents({
+  size,
+  caption,
+  empty,
+  kinds,
+}: WidgetProps & {
+  caption: string;
+  empty: string;
+  /** Без списка: всё, в том числе сроки сдачи. */
+  kinds?: readonly ExternalEventKind[];
+}) {
   const { date: today, minutes } = campusNow(useNow());
   const status = useCampusStatus();
-  const events = useExternalEvents({ from: today, to: addDays(today, 7), sources: ['campus'] });
+  const events = useExternalEvents({ from: today, to: addDays(today, 7), sources: ['campus'], kinds });
 
   const isAhead = ({ date, startTime, endTime }: ExternalEvent) => {
     const isOvernight = startTime !== null && endTime !== null && endTime < startTime;
@@ -41,14 +55,14 @@ export default function CampusWidget({ size }: WidgetProps) {
   return (
     <Card
       icon={GraduationCap}
-      caption="Кампус"
+      caption={caption}
       action={size !== 'S' && status?.problem === 'expired' && <Link to="/campus" className={styles.open}>Нужен вход</Link>}
     >
       {upcoming?.length === 0 && status !== undefined && (
         <EmptyState
           compact
           title={status ? 'Ближайших занятий нет' : 'Кампус не подключён'}
-          text={size !== 'S' && 'Занятия, экзамены и дедлайны на неделю появятся здесь.'}
+          text={size !== 'S' && empty}
           action={
             !status && (
               <Link to="/campus" className={styles.open}>

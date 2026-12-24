@@ -127,11 +127,11 @@ function PlacedWidget({
           )}
         />
         <span className={styles.spacer} />
-        <IconButton size="sm" icon={Move} label={`Переместить «${title}». Нажимай стрелки`} onKeyDown={onArrows('move')} />
-        <IconButton size="sm" icon={Scaling} label={`Растянуть «${title}». Нажимай стрелки`} onKeyDown={onArrows('resize')} />
+        <IconButton size="sm" icon={Move} label={`Переместить «${title}». Нажимай стрелки`} onKeyDown={onArrows('move')} onClick={() => run(api.setEditing(true))} />
+        <IconButton size="sm" icon={Scaling} label={`Растянуть «${title}». Нажимай стрелки`} onKeyDown={onArrows('resize')} onClick={() => run(api.setEditing(true))} />
         <IconButton size="sm" icon={Trash2} label={`Убрать «${title}»`} onClick={() => run(api.remove(item.id))} />
       </div>
-      {definition && (
+      {definition && definition.sizes.length > 1 && (
         <SegmentedControl
           label={`Размер: ${title}`}
           value={item.size}

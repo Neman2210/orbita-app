@@ -25,6 +25,25 @@ async function findDesktop(): Promise<string | null> {
   }
 }
 
+/**
+ * Нажатие снова не активирует окно. Electron при этом отдаёт фокус окну, которое лежит следом, даже если этот виджет
+ * фокуса не держал: программа, в которую владелец только что перешёл, потеряла бы его. Невидимое окно он не трогает,
+ * поэтому виджет на миг прячется.
+ */
+export function letGo(window: BrowserWindow): void {
+  if (!window.isFocusable()) return;
+  const shown = window.isVisible();
+  if (shown) window.hide();
+  window.setFocusable(false);
+  if (shown) window.showInactive();
+}
+
+/** `setFocusable(true)` заодно возвращает окно на панель задач. */
+export function allowFocus(window: BrowserWindow): void {
+  window.setFocusable(true);
+  window.setSkipTaskbar(true);
+}
+
 const checkEvery = 1_000;
 const retryAfter = 30_000;
 

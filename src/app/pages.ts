@@ -1,9 +1,9 @@
 import type { FeatureId } from './feature';
 import { preload, withParts } from './lazy';
-import { features, settingsSections, widgets } from './registry';
+import { features, gridWidgets, settingsSections } from './registry';
 
 const parts: Partial<Record<FeatureId, (() => Promise<void>)[]>> = {
-  today: widgets.map((widget) => () => preload(widget.load)),
+  today: gridWidgets.map((widget) => () => preload(widget.load)),
   settings: settingsSections.map((section) => () => preload(section.load)),
 };
 

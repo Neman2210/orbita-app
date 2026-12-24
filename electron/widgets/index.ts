@@ -8,7 +8,7 @@ import { handle, handleWidget, markWidget } from '../ipc/guard.ts';
 import { appUrl } from '../origin.ts';
 import { widgetsEvent, widgetStateEvent } from '../shared/bridge.ts';
 import { glassFor, useGlass } from './glass.ts';
-import { createLayer } from './layer.ts';
+import { allowFocus, createLayer, letGo } from './layer.ts';
 import { freeSpot, homeScreen, moveToScreen, put, resolve, shifted, withSize, type Screen } from './places.ts';
 import { maxWidgets, opacity, openStore, widgetName, widgetSize, type Item } from './store.ts';
 
@@ -128,7 +128,7 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
     // Напечатали что нужно: окно снова не активируется и уходит под остальные.
     window.on('blur', () => {
       if (editing || window.isDestroyed()) return;
-      setFocusable(window, false);
+      letGo(window);
       layer.sink();
     });
     window.once('ready-to-show', () => {
@@ -137,15 +137,9 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
       if (editing) window.setAlwaysOnTop(true);
       layer.sink();
     });
-    if (editing) setFocusable(window, true);
+    if (editing) allowFocus(window);
     void window.loadURL(urlOf(item)).catch(() => undefined);
     return { window, widget: item.widget, start: null };
-  }
-
-  /** `setFocusable(true)` заодно возвращает окно на панель задач. */
-  function setFocusable(window: BrowserWindow, focusable: boolean): void {
-    window.setFocusable(focusable);
-    window.setSkipTaskbar(true);
   }
 
   /** Приводит окна к списку: открывает новые, закрывает убранные, ставит на места. */
@@ -199,12 +193,17 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
   function setEditing(next: boolean): void {
     if (editing === next || (next && items.length === 0)) return;
     editing = next;
-    for (const current of live.values()) {
+    const windows = [...live.values()].map((current) => {
       current.start = null;
-      setFocusable(current.window, next);
       if (!hidden) current.window.setAlwaysOnTop(next);
-    }
+      return current.window;
+    });
+    if (next) windows.forEach(allowFocus);
+    const active = windows.find((window) => window.isFocused());
+    if (!next) windows.filter((window) => window !== active).forEach(letGo);
     render();
+    // Правку закончили в самом виджете: остальные уже внизу, фокус уходит окну, которое было под ним.
+    if (!next) active?.setFocusable(false);
   }
 
   const boundsOf = (item: Item) => resolve(item, screensNow())?.bounds;
@@ -276,7 +275,7 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
   handleWidget('widget:focus', [], (sender) => {
     const { window } = own(sender).current;
     if (editing) return;
-    setFocusable(window, true);
+    allowFocus(window);
     if (!hidden) window.focus();
   });
 
