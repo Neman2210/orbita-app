@@ -1,4 +1,4 @@
-import { weekdayOf } from '@/lib/date';
+import { toMinutes, weekdayOf } from '@/lib/date';
 import { capital, findFolders, toEvening, type Clock, type Context, type Draft, type Question } from './draft';
 import { dayPart, isTimeOnly, isUnsure } from './guard';
 import { askNight, cleanTitle, readPhrase, readTask, siteOf } from './rules';
@@ -71,6 +71,9 @@ function mergeWhen(draft: Draft, question: Question, said: string, clock: Clock)
     const bare = title.replace(maybeTime?.text ?? '', ' ').replace(dayPart, ' ').replace(/\s+/g, ' ').trim();
     next = without(next, 'time', 'maybeTime', 'bareHour', 'pastOk', 'part');
     next = withTask(next, { startTime, endTime, title: capital(bare) || title }, bareHour ? { bareHour: true } : {});
+    // «Каждый день в 7» → «в 8 вечера»: сегодняшний вечер ещё впереди.
+    const { eveningDate } = next.open;
+    if (!bareHour && eveningDate !== undefined) next = withTask(without(next, 'eveningDate'), toMinutes(startTime) >= clock.minutes ? { date: eveningDate } : {});
     const half = bareHour && known ? hourOfPart(known, Number(startTime.slice(0, 2))) : null;
     if (half && next.action.kind === 'task') next = { action: half === 'am' ? next.action : toEvening(next.action, next.open, clock), open: { ...next.open, bareHour: false } };
     return /ноч/.test(known) ? askNight(next) : next;

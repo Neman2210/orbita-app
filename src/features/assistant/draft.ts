@@ -1,5 +1,5 @@
 import { addDays, formatDayMonth, formatWeekday, fromMinutes, parseIsoDate, startOfWeek, toIsoDate, toMinutes, weekdayOf, type IsoDate } from '@/lib/date';
-import { minutesInDay, } from '@/features/planner';
+import { minutesInDay } from '@/features/planner';
 import { actionSchema, type Action, type Proposal, type TaskProposal } from './schema';
 
 export interface Clock {
