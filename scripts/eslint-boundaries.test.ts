@@ -51,6 +51,7 @@ it.each([
   ['другой раздел через index', week, `import { notesFeature } from '@/features/notes';`],
   ['planner из today', 'src/features/today/Example.tsx', `import { x } from '@/features/planner/schedule';`],
   ['planner из goals относительным путём', 'src/features/goals/Example.tsx', `import { x } from '../planner/x';`],
+  ['planner из чужого раздела через index', 'src/features/notes/Example.tsx', `import { x } from '@/features/planner';`],
   ['store в синхронизации', 'src/sync/Example.ts', `import { store } from '@/data'; void store.db.syncState;`],
 ])('пропускает: %s', async (_name, file, code) => {
   expect(await problems(file, code)).toBe(0);
