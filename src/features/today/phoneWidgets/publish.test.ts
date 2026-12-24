@@ -71,3 +71,33 @@ it('неудачная запись повторяется при возвращ
   expect(report).toHaveBeenCalledOnce();
   report.mockRestore();
 });
+
+it('в фоне пауза не действует: правка, дошедшая после ухода, пишется сразу', async () => {
+  stop = startPublishing({ publish }, 60_000);
+  await vi.waitFor(() => expect(publish).toHaveBeenCalledOnce());
+  setVisible('hidden');
+  await repos.tasks.create({ title: 'Последняя правка', date: toIsoDate(new Date()) });
+  await vi.waitFor(() => expect(last().tasks).toHaveLength(1));
+});
+
+it('после ошибки чтения базы пробует снова сам', async () => {
+  const report = vi.spyOn(console, 'error').mockReturnValue(undefined);
+  const list = vi.spyOn(repos.tasks, 'list').mockRejectedValueOnce(new Error('база занята'));
+  stop = startPublishing({ publish }, pause);
+  await vi.waitFor(() => expect(report).toHaveBeenCalledOnce());
+  expect(publish).not.toHaveBeenCalled();
+  await vi.waitFor(() => expect(publish).toHaveBeenCalledOnce());
+  list.mockRestore();
+  report.mockRestore();
+});
+
+it('после ошибки чтения базы пробует снова при возвращении, не дожидаясь паузы', async () => {
+  const report = vi.spyOn(console, 'error').mockReturnValue(undefined);
+  const list = vi.spyOn(repos.tasks, 'list').mockRejectedValueOnce(new Error('база занята'));
+  stop = startPublishing({ publish }, 60_000);
+  await vi.waitFor(() => expect(report).toHaveBeenCalledOnce());
+  setVisible('visible');
+  await vi.waitFor(() => expect(publish).toHaveBeenCalledOnce());
+  list.mockRestore();
+  report.mockRestore();
+});

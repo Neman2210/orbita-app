@@ -17,6 +17,9 @@ export function startPublishing(api: PhoneWidgetsApi, pause = defaultPause): () 
   let lastAt = -Infinity;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let running = false;
+  /** Повтор после ошибки чтения: живой запрос после неё сам может и не ожить. */
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let failures = 0;
 
   /** Имя ошибки, а не текст: в тексте могут быть записи владельца. */
   const report = (error: unknown) =>
@@ -50,23 +53,42 @@ export function startPublishing(api: PhoneWidgetsApi, pause = defaultPause): () 
   }
 
   const schedule = () => {
+    // В фоне iPhone останавливает таймеры: отложенная запись могла бы не случиться.
+    if (document.visibilityState === 'hidden') return void send();
     timer ??= setTimeout(() => void send(), Math.max(0, lastAt + pause - Date.now()));
   };
 
-  /** Окно в семь дней сдвигается вместе с датой. */
-  function follow(): void {
-    const next = JSON.stringify(snapshotDays(new Date()));
-    if (next === days) return;
-    days = next;
+  const cancelRetry = () => {
+    clearTimeout(retry);
+    retry = undefined;
+  };
+
+  function read(): void {
+    cancelRetry();
     stopWatching();
     stopWatching = watch(
       () => readContent(),
       (content) => {
+        cancelRetry();
+        failures = 0;
         latest = content;
         schedule();
       },
-      report,
+      (error) => {
+        report(error);
+        cancelRetry();
+        // Пауза растёт: база, которая не читается долго, не должна занимать телефон.
+        retry = setTimeout(read, Math.min(pause * 5 * 2 ** failures++, pause * 150));
+      },
     );
+  }
+
+  /** Окно в семь дней сдвигается вместе с датой. `retry`: прошлое чтение не удалось. */
+  function follow(): void {
+    const next = JSON.stringify(snapshotDays(new Date()));
+    if (next === days && retry === undefined) return;
+    days = next;
+    read();
   }
 
   const onVisibility = () => {
@@ -79,6 +101,7 @@ export function startPublishing(api: PhoneWidgetsApi, pause = defaultPause): () 
   document.addEventListener('visibilitychange', onVisibility);
   return () => {
     stopWatching();
+    cancelRetry();
     clearTimeout(timer);
     document.removeEventListener('visibilitychange', onVisibility);
   };
