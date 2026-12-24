@@ -106,6 +106,8 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
         backgroundThrottling: !hidden,
       },
     });
+    // При масштабе 125% новое окно без рамки получается на пару пикселей выше, чем просили.
+    placeWindow(window, bounds);
     const { webContents } = window;
     markWidget(webContents);
     webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -134,6 +136,8 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
     window.once('ready-to-show', () => {
       if (hidden || window.isDestroyed()) return;
       window.showInactive();
+      const now = items.find(({ id }) => id === item.id);
+      placeWindow(window, (now && boundsOf(now)) ?? bounds);
       if (editing) window.setAlwaysOnTop(true);
       layer.sink();
     });
