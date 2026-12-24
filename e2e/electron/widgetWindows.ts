@@ -74,6 +74,22 @@ export async function drag(app: ElectronApplication, widget: Page, id: string, m
   return after;
 }
 
+/** Монитор 1920×1080 с панелью задач вместо настоящего. */
+export const setScreen = (app: ElectronApplication, width = 1920, height = 1080) =>
+  app.evaluate(
+    ({ screen }, size) => {
+      const [first] = screen.getAllDisplays();
+      if (!first) throw new Error('Нет монитора');
+      const bounds = { x: 0, y: 0, ...size };
+      const one = { ...first, bounds, workArea: { ...bounds, height: size.height - 48 } };
+      screen.getAllDisplays = () => [one];
+      screen.getPrimaryDisplay = () => one;
+      screen.getDisplayMatching = () => one;
+      screen.emit('display-metrics-changed');
+    },
+    { width, height },
+  );
+
 /** Делает вид, что справа подключён ещё один монитор, или убирает его. */
 export const setSecondScreen = (app: ElectronApplication, connected: boolean): Promise<Bounds> =>
   app.evaluate(({ screen }, on) => {

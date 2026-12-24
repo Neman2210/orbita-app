@@ -6,7 +6,7 @@ import { campusWeek } from '../../src/test/externalFixture.ts';
 import { seedExternalEvents } from '../helpers.ts';
 import { expect, launch, test } from './helpers.ts';
 import { dayScene, nightScene, samplePicture } from './samplePicture.ts';
-import { addWidget, colorsIn, currentBounds, findWidget, openSettings, placed, setSecondScreen, type Bounds } from './widgetWindows.ts';
+import { addWidget, colorsIn, currentBounds, findWidget, openSettings, placed, setScreen, setSecondScreen, type Bounds } from './widgetWindows.ts';
 
 test.describe.configure({ timeout: 240_000 });
 
@@ -34,22 +34,6 @@ const oldFile = (userData: string) => {
   writeFileSync(join(userData, 'widgets.json'), text);
   return text;
 };
-
-/** Монитор 1920×1080 с панелью задач вместо настоящего. */
-const setScreen = (app: ElectronApplication, width = 1920, height = 1080) =>
-  app.evaluate(
-    ({ screen }, size) => {
-      const [first] = screen.getAllDisplays();
-      if (!first) throw new Error('Нет монитора');
-      const bounds = { x: 0, y: 0, ...size };
-      const one = { ...first, bounds, workArea: { ...bounds, height: size.height - 48 } };
-      screen.getAllDisplays = () => [one];
-      screen.getPrimaryDisplay = () => one;
-      screen.getDisplayMatching = () => one;
-      screen.emit('display-metrics-changed');
-    },
-    { width, height },
-  );
 
 const boxes = (app: ElectronApplication): Promise<Record<string, Bounds>> =>
   app.evaluate(({ BrowserWindow }) =>
