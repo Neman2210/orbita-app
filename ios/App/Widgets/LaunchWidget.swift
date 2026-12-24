@@ -73,7 +73,8 @@ private struct LaunchView: View {
     }
 }
 
-private struct LaunchTile: View {
+/// Плитка программы, её же ставит «Мой день».
+struct LaunchTile: View {
     let app: WidgetLink.Launch
 
     @Environment(\.ink) private var ink

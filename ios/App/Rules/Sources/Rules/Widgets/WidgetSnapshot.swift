@@ -38,6 +38,16 @@ struct WidgetSnapshot: Equatable {
         var carries: Bool
     }
 
+    struct Note: Equatable {
+        /// Уже проверен: `WidgetLink.note(id)` не `nil`.
+        var id: String
+        var title: String
+        /// Начало текста. Пусто: в записи только название.
+        var text: String
+        var isPinned: Bool
+        var color: String?
+    }
+
     var createdAt: Date
     /// Пояс занятий и сроков.
     var zone: TimeZone
@@ -51,6 +61,10 @@ struct WidgetSnapshot: Equatable {
     var deadlinesAt: Date?
     var events: [Event]
     var errands: [Errand]
+    /// Закреплённые, потом последние. `nil`: приложение их не передавало, показывать было негде.
+    var notes: [Note]?
+    /// Всего заметок, вместе с теми, что в снимок не вошли.
+    var noteCount = 0
 }
 
 extension WidgetSnapshot {
@@ -70,7 +84,9 @@ extension WidgetSnapshot {
             lessonsAt: raw.lessonsAt.map(date),
             deadlinesAt: raw.deadlinesAt.map(date),
             events: raw.events.compactMap { $0.value?.event },
-            errands: raw.tasks.compactMap { $0.value?.errand }
+            errands: raw.tasks.compactMap { $0.value?.errand },
+            notes: raw.notes.map { list in list.compactMap { $0.value?.note } },
+            noteCount: raw.noteCount ?? 0
         )
     }
 }
@@ -88,6 +104,8 @@ private struct Raw: Decodable {
     let deadlinesAt: Double?
     let events: [Lossy<RawEvent>]
     let tasks: [Lossy<RawErrand>]
+    let notes: [Lossy<RawNote>]?
+    let noteCount: Int?
 }
 
 private struct Lossy<Value: Decodable>: Decodable {
@@ -156,5 +174,18 @@ private struct RawErrand: Decodable {
             color: color,
             carries: carries ?? false
         )
+    }
+}
+
+private struct RawNote: Decodable {
+    let id: String
+    let title: String
+    let text: String?
+    let pinned: Bool?
+    let color: String?
+
+    var note: WidgetSnapshot.Note? {
+        guard WidgetLink.note(id) != nil else { return nil }
+        return WidgetSnapshot.Note(id: id, title: title, text: text ?? "", isPinned: pinned ?? false, color: color)
     }
 }

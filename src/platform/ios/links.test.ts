@@ -22,12 +22,14 @@ it('ссылка виджета открывает раздел, чужая ни
   const listener = vi.fn();
   const stop = onWidgetLink(listener);
   expect(addListener).toHaveBeenCalledExactlyOnceWith('appUrlOpen', expect.any(Function));
-  for (const url of ['orbita://open/settings', 'orbita://open/today?x=1', 'https://evil.test/today', 'orbita://launch/claude', '']) {
+  for (const url of ['orbita://open/settings', 'orbita://open/today?x=1', 'https://evil.test/today', 'orbita://launch/claude', 'orbita://open/notes/1', '']) {
     opened.deliver({ url });
   }
   expect(listener).not.toHaveBeenCalled();
   opened.deliver({ url: 'orbita://open/campus/assignments' });
   expect(listener).toHaveBeenCalledExactlyOnceWith('/campus/assignments');
+  opened.deliver({ url: 'orbita://open/notes/00000000-0000-4000-8000-00000000000a' });
+  expect(listener).toHaveBeenLastCalledWith('/notes/00000000-0000-4000-8000-00000000000a');
   stop();
 });
 

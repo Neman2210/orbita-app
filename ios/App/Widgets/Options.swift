@@ -91,6 +91,23 @@ enum LaunchOption: String, AppEnum {
     ]
 }
 
+/// Значения те же, что у BoardSlot.
+enum BoardOption: String, AppEnum {
+    case plan, top3, schedule, next, deadlines, notes, launch, empty
+
+    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Блок"
+    static var caseDisplayRepresentations: [BoardOption: DisplayRepresentation] = [
+        .plan: "План дня",
+        .top3: "Топ-3",
+        .schedule: "Расписание",
+        .next: "Следующая пара",
+        .deadlines: "Дедлайны",
+        .notes: "Заметки",
+        .launch: "Запуск",
+        .empty: "Пусто",
+    ]
+}
+
 struct NextLessonOptions: WidgetConfigurationIntent {
     static var title: LocalizedStringResource = "Следующая пара"
     static var description = IntentDescription("Идущая или ближайшая пара с обратным отсчётом.")
@@ -145,4 +162,54 @@ struct LaunchOptions: WidgetConfigurationIntent {
 
     @Parameter(title: "Цвет", default: .green)
     var palette: PaletteOption
+}
+
+/// Места сборного виджета по порядку сверху вниз. Значения по умолчанию рассчитаны на оба размера: в большом видны
+/// первые четыре.
+struct BoardOptions: WidgetConfigurationIntent {
+    static var title: LocalizedStringResource = "Мой день"
+    static var description = IntentDescription("Несколько блоков в одном виджете.")
+
+    @Parameter(title: "Блок 1", default: .plan)
+    var block1: BoardOption
+
+    @Parameter(title: "Блок 2", default: .schedule)
+    var block2: BoardOption
+
+    @Parameter(title: "Блок 3", default: .deadlines)
+    var block3: BoardOption
+
+    @Parameter(title: "Блок 4", default: .notes)
+    var block4: BoardOption
+
+    @Parameter(title: "Блок 5", default: .launch)
+    var block5: BoardOption
+
+    @Parameter(title: "Блок 6", default: .empty)
+    var block6: BoardOption
+
+    @Parameter(title: "Цвет", default: .green)
+    var palette: PaletteOption
+
+    static var parameterSummary: some ParameterSummary {
+        When(widgetFamily: .equalTo, .systemLarge) {
+            Summary {
+                \.$block1
+                \.$block2
+                \.$block3
+                \.$block4
+                \.$palette
+            }
+        } otherwise: {
+            Summary {
+                \.$block1
+                \.$block2
+                \.$block3
+                \.$block4
+                \.$block5
+                \.$block6
+                \.$palette
+            }
+        }
+    }
 }

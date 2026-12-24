@@ -38,6 +38,8 @@ export interface OrbitaNative {
   httpCancel: (options: { id: string }) => Promise<void>;
   /** Снимок для виджетов: кладёт в общий Keychain и просит WidgetKit перерисовать. */
   widgetsPublish: (options: { snapshot: string }) => Promise<NativeResult>;
+  /** Виды виджетов, которые владелец поставил, с повторами: `app.orbita.plan`. */
+  widgetsInstalled: () => Promise<{ ok: true; kinds: string[] } | NativeFailure>;
 }
 
 export const native = registerPlugin<OrbitaNative>('Orbita');

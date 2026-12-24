@@ -1,6 +1,9 @@
 import { NotebookPen } from 'lucide-react';
 import type { FeatureModule } from '@/app/feature';
 
+/** Для виджета iPhone: заметки кратко. */
+export { readNoteCards, type NoteCards } from './model/cards';
+
 export const notesFeature: FeatureModule = {
   id: 'notes',
   title: 'Заметки',

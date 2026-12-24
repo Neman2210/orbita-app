@@ -61,6 +61,8 @@ struct Ink {
     var accent: Color { isFullColor ? palette.accent : .white }
     var tile: Color { isFullColor ? palette.accentSoft : .white.opacity(0.14) }
     var tileLine: Color { isFullColor ? palette.accentLine : .white.opacity(0.3) }
+    /// Черта между блоками.
+    var line: Color { isFullColor ? palette.line : .white.opacity(0.22) }
 
     /// Цвет пометки по имени из приложения. Без пометки это цвет темы.
     func mark(_ name: String?) -> Color {
@@ -118,9 +120,8 @@ struct WidgetFrame<Content: View>: View {
     /// Системные поля выключены (`contentMarginsDisabled`): на «Домой» ставятся свои, на блокировке прежние.
     private var insets: EdgeInsets {
         switch family {
-        case .systemSmall, .systemMedium, .systemLarge:
-            EdgeInsets(top: Fit.margin, leading: Fit.margin, bottom: Fit.margin, trailing: Fit.margin)
-        default: margins
+        case .accessoryRectangular, .accessoryInline, .accessoryCircular: margins
+        default: EdgeInsets(top: Fit.margin, leading: Fit.margin, bottom: Fit.margin, trailing: Fit.margin)
         }
     }
 
