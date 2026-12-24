@@ -1,0 +1,182 @@
+/* Поверх стилей общего окна: окно постоянной высоты, чтобы поле не прыгало с каждым ответом. */
+.window.window {
+  width: min(440px, calc(100vw - 32px));
+  height: min(600px, calc(100dvh - 48px));
+}
+
+.window > div {
+  height: 100%;
+}
+
+.window > div > :last-child {
+  display: flex;
+  padding: var(--s-2) 0 0;
+  overflow: hidden;
+}
+
+.chat {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.log {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--s-2);
+  min-height: 0;
+  padding: var(--s-2) var(--s-5) var(--s-3);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.log:focus {
+  outline: none;
+}
+
+.intro {
+  margin-top: auto;
+  font-size: var(--t-sm);
+  color: var(--text-2);
+}
+
+.intro ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  margin-top: var(--s-3);
+}
+
+.intro button {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  border-radius: var(--r-md);
+  text-align: left;
+  color: var(--text);
+  background: var(--hover);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.bubble {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  align-self: flex-start;
+  gap: var(--s-2);
+  max-width: 92%;
+  padding: 10px 14px;
+  border-radius: var(--r-card) var(--r-card) var(--r-card) var(--r-xs);
+  background: var(--hover);
+  box-shadow: inset 0 0 0 1px var(--line);
+  overflow-wrap: anywhere;
+}
+
+.bubble:first-child {
+  margin-top: auto;
+}
+
+.mine {
+  align-self: flex-end;
+  border-radius: var(--r-card) var(--r-card) var(--r-xs) var(--r-card);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+
+.added {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+
+.added li {
+  display: flex;
+  gap: var(--s-2);
+}
+
+.added svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--accent);
+}
+
+.added div {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.added span {
+  font-size: var(--t-sm);
+  color: var(--text-2);
+}
+
+.undone strong {
+  font-weight: 500;
+  text-decoration: line-through;
+}
+
+.link {
+  min-height: 28px;
+  font-size: var(--t-sm);
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
+.thinking {
+  font-size: var(--t-sm);
+  color: var(--text-2);
+}
+
+.form {
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  gap: var(--s-2);
+  padding: var(--s-3) var(--s-4) var(--s-4) var(--s-5);
+  border-top: 1px solid var(--line);
+}
+
+.field {
+  flex: 1;
+}
+
+.field textarea {
+  max-height: 120px;
+  min-height: var(--control);
+  padding-block: 8px;
+  field-sizing: content;
+  resize: none;
+}
+
+.send:enabled {
+  color: var(--on-light);
+  background: linear-gradient(180deg, var(--light), var(--light-2));
+}
+
+@media (max-width: 767px) {
+  .window.window {
+    width: 100%;
+    height: min(620px, calc(var(--assistant-height, 100dvh) - var(--safe-top) - 24px));
+    max-height: none;
+    margin-bottom: var(--assistant-keyboard, 0px);
+  }
+  .options {
+    gap: 14px var(--s-2);
+    padding-block: 7px;
+  }
+  .link {
+    min-height: 44px;
+  }
+}

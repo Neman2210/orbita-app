@@ -2,6 +2,7 @@ import { Ellipsis } from 'lucide-react';
 import { useState } from 'react';
 import { NavLink, useLocation } from 'react-router';
 import { mobileMain, mobileMore } from '@/app/registry';
+import { AssistantButton } from '@/features/assistant';
 import { Dialog } from '@/design';
 import { cx } from '@/lib/cx';
 import styles from './MobileNav.module.css';
@@ -21,6 +22,7 @@ export function MobileNav() {
             <span>{title}</span>
           </NavLink>
         ))}
+        <AssistantButton className={cx(styles.item, styles.chat)} caption="Чат" />
         <button
           type="button"
           aria-haspopup="dialog"
