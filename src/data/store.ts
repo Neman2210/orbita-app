@@ -1,4 +1,5 @@
 import { createDatabase, type OrbitaDatabase } from './db';
+import { eraseDeletedNotes, keepTextForUndo } from './erase';
 import { deriveId, newId } from './ids';
 import { createOutbox, type Outbox } from './outbox';
 import { quarantine } from './quarantine';
@@ -21,6 +22,8 @@ export interface DataStore {
   applyRemote(table: string, records: readonly unknown[]): Promise<ApplyResult<BaseRecord>>;
   /** Пробует применить отложенные записи ещё раз. Вызывается при каждом запуске приложения. */
   retryQuarantine: () => Promise<void>;
+  /** Стирает текст заметок, удалённых навсегда больше часа назад. Зови при запуске и время от времени. */
+  eraseDeletedNotes: () => Promise<void>;
 }
 
 const deviceIdKey = 'device.id';
@@ -62,7 +65,7 @@ export function createDataStore(
     syncedTables.map((table) => [
       table,
       table === 'notes'
-        ? createRepository(context, 'notes', { keepLosingVersion: keepNoteCopy })
+        ? createRepository(context, 'notes', { keepLosingVersion: keepNoteCopy, adoptRemote: keepTextForUndo })
         : createRepository(context, table),
     ]),
   ) as unknown as Repositories;
@@ -90,6 +93,7 @@ export function createDataStore(
       // Понятая запись сама уходит из карантина, остальные остаются на месте.
       for (const { table, raw } of waiting) if (isKnown(table)) await repos[table].applyRemote([raw]);
     },
+    eraseDeletedNotes: async () => eraseDeletedNotes(db, context.now(), await deviceId()),
     outbox: createOutbox(db, context.now),
     async atomically(run) {
       await context.deviceId();

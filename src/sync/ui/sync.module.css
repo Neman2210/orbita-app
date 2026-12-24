@@ -1,0 +1,117 @@
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+}
+
+.text {
+  max-width: 62ch;
+  color: var(--text-2);
+}
+
+.status {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: baseline;
+  gap: var(--s-1) var(--s-3);
+}
+
+.status h3 {
+  font-size: var(--t-base);
+  font-weight: 600;
+}
+
+.status p {
+  grid-column: 2;
+  max-width: 62ch;
+  font-size: var(--t-sm);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.dot {
+  width: 9px;
+  height: 9px;
+  border-radius: var(--r-pill);
+  color: var(--text-3);
+  background: currentColor;
+}
+
+.good {
+  color: var(--success);
+  box-shadow: 0 0 12px currentColor;
+}
+
+.busy {
+  color: var(--accent);
+  box-shadow: 0 0 12px currentColor;
+}
+
+.waiting {
+  color: var(--warning);
+}
+
+.bad {
+  color: var(--danger);
+}
+
+.form {
+  display: grid;
+  gap: var(--s-3);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
+.error {
+  font-size: var(--t-sm);
+  color: var(--danger);
+}
+
+.steps:not([hidden]) {
+  display: grid;
+  gap: var(--s-2);
+  max-width: 62ch;
+  margin-top: var(--s-3);
+  padding-left: var(--s-5);
+  font-size: var(--t-sm);
+  color: var(--text-2);
+  list-style: decimal;
+}
+
+@media (max-width: 767px) {
+  .section button {
+    min-height: 44px;
+  }
+}
+
+.dialog {
+  display: grid;
+  gap: var(--s-3);
+}
+
+.preview {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--t-sm);
+}
+
+.preview th,
+.preview td {
+  padding: var(--s-2) var(--s-2) var(--s-2) 0;
+  border-top: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.preview th {
+  width: 38%;
+  font-weight: 600;
+}
+
+.preview td {
+  color: var(--text-2);
+}
