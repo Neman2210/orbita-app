@@ -37,17 +37,6 @@ export function drawBlurred(target: HTMLCanvasElement, picture: HTMLImageElement
   paint(context, picture, wallpaper);
 }
 
-/** Резкие обои, только кусок под окном: целый экран занял бы у каждого виджета десятки мегабайт. */
-export function drawSharp(target: HTMLCanvasElement, picture: HTMLImageElement, wallpaper: Wallpaper, view: Rect): void {
-  target.width = Math.round(view.width * devicePixelRatio);
-  target.height = Math.round(view.height * devicePixelRatio);
-  const context = target.getContext('2d');
-  if (!context) return;
-  context.scale(devicePixelRatio, devicePixelRatio);
-  context.translate(-view.x, -view.y);
-  paint(context, picture, wallpaper);
-}
-
 /** Уменьшенные обои: по ним видно, насколько светлое место под окном. */
 export interface LightMap {
   columns: number;

@@ -6,7 +6,7 @@ import { campusWeek } from '../../src/test/externalFixture.ts';
 import { seedExternalEvents } from '../helpers.ts';
 import { expect, launch, test } from './helpers.ts';
 import { dayScene, nightScene, samplePicture } from './samplePicture.ts';
-import { addWidget, currentBounds, findWidget, openSettings, placed, setSecondScreen, type Bounds } from './widgetWindows.ts';
+import { addWidget, colorsIn, currentBounds, findWidget, openSettings, placed, setSecondScreen, type Bounds } from './widgetWindows.ts';
 
 test.describe.configure({ timeout: 240_000 });
 
@@ -330,7 +330,6 @@ test('фон и тема меняются в приложении и сразу 
   await everywhere('clear');
   // Тёмные обои: карточки заметно прозрачнее, чем у «Стекла».
   await expect.poll(() => backing(habits)).toBeLessThan(65);
-  await expect(top3.locator('canvas')).toBeVisible();
   await inApp.getByText('Стекло').click();
   await everywhere('glass');
 
@@ -348,6 +347,68 @@ test('фон и тема меняются в приложении и сразу 
   await placed(view, 'Топ-3').getByRole('button', { name: 'Фон «Топ-3». Сменить' }).click();
   await view.getByRole('menuitemcheckbox', { name: 'Как у всех' }).click();
   await expect.poll(() => look(top3)).toBe('clear');
+  await app.close();
+});
+
+test('«Прозрачный» просвечивает по-настоящему: копии обоев нет ни на виджете, ни на странице, а под виджетом она пустая', async ({ userData }) => {
+  const wallpaper = join(userData, 'wallpaper');
+  // Чистый зелёный: попади копия обоев в окно, её было бы видно сразу.
+  writeFileSync(wallpaper, samplePicture(960, 540, () => [0, 90, 0]));
+  const app = await launch(userData, [], { ORBITA_WALLPAPER: wallpaper });
+  const view = await app.firstWindow();
+  await openSettings(view);
+  const top3 = await addWidget(app, view, 'Топ-3', 'today-top3');
+  await view.evaluate(() => window.orbita?.desktop.widgets.add('today', 'XL', false));
+  const today = await findWidget(app, 'today');
+  await view.getByRole('radiogroup', { name: 'Фон всех виджетов' }).getByText('Прозрачный').click();
+  const backing = (page: Page) => page.locator('main').evaluate((main) => parseInt(main.style.getPropertyValue('--backing')) / 100);
+  for (const page of [top3, today]) await expect(page.locator('main')).toHaveAttribute('data-look', 'clear');
+  await expect.poll(() => backing(top3)).toBeLessThan(0.5);
+  await top3.waitForTimeout(1_000);
+
+  /** Пустое поле карточки: подложка, поверх неё заливка на 58-72%. */
+  const expectCard = async (page: Page, left: number, top: number) => {
+    const share = await backing(page);
+    const [low, high] = [0.55, 0.75].map((fill) => 1 - (1 - share) * (1 - fill)) as [number, number];
+    const colors = await colorsIn(page, { x: left + 60, y: top + 5, width: 30, height: 3 });
+    for (const [, green, , alpha] of colors) {
+      expect(alpha / 255).toBeGreaterThan(low);
+      expect(alpha / 255).toBeLessThan(high);
+      expect(green).toBeLessThan(90);
+    }
+  };
+  await expectCard(top3, 0, 0);
+  expect((await colorsIn(top3, { x: 0, y: 0, width: 2, height: 2 })).every(([, , , alpha]) => alpha === 0)).toBe(true);
+  const card = await today.locator('main [data-widget]').first().boundingBox();
+  if (!card) throw new Error('Нет карточек');
+  await expectCard(today, card.x, card.y);
+  // Между карточками пусто, остаётся только слабое свечение яркой карточки.
+  expect(Math.max(...(await colorsIn(today, { x: 0, y: 0, width: 200, height: 4 })).map(([, , , alpha]) => alpha))).toBeLessThan(10);
+
+  /** Сколько непрозрачных точек на странице под виджетом. Углы карточки скруглены, поэтому без краёв. */
+  const under = async (dx = 0) => {
+    const [page, widget] = [await currentBounds(app, 'today'), await currentBounds(app, 'today-top3')];
+    const area = { x: widget.x - page.x + dx + 8, y: widget.y - page.y + 8, width: widget.width - 16, height: widget.height - 16 };
+    return (await colorsIn(today, area)).filter(([, , , alpha]) => alpha > 0).length;
+  };
+  await expect.poll(() => under()).toBe(0);
+  const { width } = await currentBounds(app, 'today-top3');
+  expect(await under(-width)).toBeGreaterThan(0);
+  // Виджет тащат: пустое место едет за ним, а прежнее снова видно.
+  await view.getByRole('button', { name: 'Править на рабочем столе' }).click();
+  await top3.evaluate(() => window.orbita?.desktop.widgetWindow.drag({ mode: 'move', dx: -300, dy: 0 }, false));
+  await expect.poll(() => today.locator('mask rect').nth(1).getAttribute('x')).toBe(String((await currentBounds(app, 'today-top3')).x - (await currentBounds(app, 'today')).x));
+  await top3.evaluate(() => window.orbita?.desktop.widgetWindow.drag({ mode: 'move', dx: 0, dy: 0 }, true));
+  await view.getByRole('button', { name: 'Готово' }).click();
+
+  // Плотность можно поднять, а опустить ниже нужной для чтения нельзя.
+  const slider = view.getByRole('slider', { name: 'Плотность подложки' });
+  await slider.fill('80');
+  for (const page of [top3, today]) await expect.poll(() => backing(page)).toBe(0.8);
+  await slider.fill('20');
+  await expect.poll(() => backing(top3)).toBeLessThan(0.5);
+  await placed(view, 'Топ-3').getByRole('button', { name: 'Убрать «Топ-3»' }).click();
+  await expect(today.locator('mask')).toHaveCount(0);
   await app.close();
 });
 

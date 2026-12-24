@@ -46,11 +46,15 @@ export interface Layer {
   ready: () => Promise<void>;
   /** Помощник ни разу не назвал рабочий стол и пока не смог: виджетам негде появиться. */
   blocked: () => boolean;
+  /** За значками рисует другая программа: на экране не картинка Windows. */
+  live: () => boolean;
 }
 
 export interface LayerOptions {
   /** `blocked` изменился. */
   onBlocked?: () => void;
+  /** Живые обои запустили или закрыли. */
+  onLive?: () => void;
   /** Чем запускать помощника. Подменяют только тесты. */
   program?: string | undefined;
 }
@@ -66,7 +70,7 @@ export interface LayerOptions {
  * Он хуже: Electron ставит виджет за соседним окном, а окно более защищённой программы Windows соседом не даёт.
  */
 export function createLayer(getWindows: () => BrowserWindow[], isNeeded: () => boolean, options: LayerOptions = {}): Layer {
-  const { onBlocked, program = powershell } = options;
+  const { onBlocked, onLive, program = powershell } = options;
   let helper: ChildProcessByStdio<Writable, Readable, null> | null = null;
   let desktop: string | null = null;
   let pause = firstPause;
@@ -80,6 +84,7 @@ export function createLayer(getWindows: () => BrowserWindow[], isNeeded: () => b
   /** Рабочий стол назван хотя бы раз: значит помощник на этом ПК запускается. */
   let known = false;
   let blocked = false;
+  let live = false;
   /** Срок, за который первый помощник должен отозваться. */
   let silence: NodeJS.Timeout | undefined;
 
@@ -152,6 +157,10 @@ export function createLayer(getWindows: () => BrowserWindow[], isNeeded: () => b
         }
         // 1400: окно закрыли, пока номер был в пути. Это не отказ.
         if (kind === 'failed' && value !== '1400') console.error(`Windows не дала переставить виджет, ошибка ${value}`);
+        if (kind === 'live' && helper === child && live !== (value === '1')) {
+          live = !live;
+          onLive?.();
+        }
         if (kind !== 'desktop' || !/^\d+$/.test(value)) continue;
         desktop = value === '0' ? null : `window:${value}:0`;
         known ||= desktop !== null;
@@ -228,5 +237,5 @@ export function createLayer(getWindows: () => BrowserWindow[], isNeeded: () => b
       arranging.push({ left: lists, done: () => (clearTimeout(limit), resolve()) });
     });
 
-  return { sink, placed, stop, ready, blocked: () => blocked };
+  return { sink, placed, stop, ready, blocked: () => blocked, live: () => live };
 }

@@ -9,13 +9,16 @@ import {
   getPlatform,
   todayPage,
   widgetBackgrounds,
+  widgetClear,
   widgetOpacity,
   type ActionResult,
   type DesktopWidget,
   type DesktopWidgetsApi,
   type DesktopWidgetsState,
   type DesktopWidgetSize,
+  type WallpaperKind,
   type WidgetBackground,
+  type WidgetLook,
   type WidgetShift,
 } from '@/platform';
 import styles from './settings.module.css';
@@ -65,9 +68,9 @@ export default function DesktopWidgetsSection() {
   }, [ready, hash]);
 
   if (!api || !state) return null;
-  const { widgets: placed, screens, editing, blocked, look, canRestore } = state;
+  const { widgets: placed, screens, editing, blocked, look, wallpaper, canRestore } = state;
   const today = placed.find(({ widget }) => widget === todayPage);
-  const row = (item: DesktopWidget) => <PlacedWidget key={item.id} item={item} look={look} screens={screens} api={api} />;
+  const row = (item: DesktopWidget) => <PlacedWidget key={item.id} item={item} look={look} wallpaper={wallpaper} screens={screens} api={api} />;
   const add = (id: string, size: DesktopWidgetSize) =>
     void api.add(id, size, false).then(
       (result) => {
@@ -133,7 +136,7 @@ export default function DesktopWidgetsSection() {
             onChange={(background) => run(api.setLook({ background }))}
             options={widgetBackgrounds.map((value) => ({ value, label: backgroundTitles[value] }))}
           />
-          <Density background={look.background} value={look.opacity} onChange={(opacity) => run(api.setLook({ opacity }))} />
+          <Density look={look} wallpaper={wallpaper} onChange={(change) => run(api.setLook(change))} />
         </>
       )}
       {placed.length > 0 && (
@@ -146,46 +149,73 @@ export default function DesktopWidgetsSection() {
   );
 }
 
-/** Плотность есть только у «Стекла». Ползунок отвечает сразу, а сохраняется, когда остановился: иначе запоздалые ответы дёргали бы его. */
-function Density({ background, value, onChange }: { background: WidgetBackground; value: number; onChange: (value: number) => void }) {
+/** Что сказать под ползунком. */
+function hintOf(mode: 'glass' | 'clear', wallpaper: WallpaperKind, shown: number): string | null {
+  if (mode === 'glass') return wallpaper === 'live' ? 'Сейчас живые обои: «Стекло» показывает их без размытия.' : null;
+  if (wallpaper === 'still') return 'Чем меньше, тем лучше видно обои. На светлых карточки сами становятся плотнее, чтобы текст читался.';
+  if (shown < widgetClear.safe) return `Ниже ${widgetClear.safe}% текст на светлых обоях может не читаться.`;
+  return 'Чем меньше, тем лучше видно обои. Сейчас текст читается на любых.';
+}
+
+/** У «Стекла» и «Прозрачного» плотность своя. Ползунок отвечает сразу, а сохраняется, когда остановился: иначе запоздалые ответы дёргали бы его. */
+function Density({
+  look,
+  wallpaper,
+  said = false,
+  onChange,
+}: {
+  look: WidgetLook;
+  wallpaper: WallpaperKind;
+  /** То же самое уже сказано у общего ползунка. */
+  said?: boolean;
+  onChange: (change: Partial<WidgetLook>) => void;
+}) {
   const { choice } = useBackground();
-  const [shown, setShown] = useState({ from: value, value });
-  if (shown.from !== value) setShown({ from: value, value });
+  const mode = look.background === 'app' ? choice.mode : look.background;
+  const value = mode === 'clear' ? (look.clear ?? (wallpaper === 'still' ? widgetClear.min : widgetClear.safe)) : look.opacity;
+  const from = `${mode} ${value}`;
+  const [shown, setShown] = useState({ from, value });
+  if (shown.from !== from) setShown({ from, value });
   const saving = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const mode = background === 'app' ? choice.mode : background;
   if (mode === 'solid') return null;
-  if (mode === 'clear') return <p>Карточки прозрачнее на тёмных обоях и плотнее на светлых, чтобы текст читался.</p>;
+  const { min, max } = mode === 'clear' ? widgetClear : widgetOpacity;
+  const hint = said ? null : hintOf(mode, wallpaper, shown.value);
   return (
-    <Slider
-      label="Плотность подложки"
-      value={shown.value}
-      min={widgetOpacity.min}
-      max={widgetOpacity.max}
-      format={(percent) => `${percent}%`}
-      onChange={(next) => {
-        setShown((current) => ({ ...current, value: next }));
-        clearTimeout(saving.current);
-        saving.current = setTimeout(() => onChange(next), 150);
-      }}
-    />
+    <>
+      <Slider
+        label="Плотность подложки"
+        value={shown.value}
+        min={min}
+        max={max}
+        format={(percent) => `${percent}%`}
+        onChange={(next) => {
+          setShown((current) => ({ ...current, value: next }));
+          clearTimeout(saving.current);
+          saving.current = setTimeout(() => onChange(mode === 'clear' ? { clear: next } : { opacity: next }), 150);
+        }}
+      />
+      {hint && <p>{hint}</p>}
+    </>
   );
 }
 
 function PlacedWidget({
   item,
   look,
+  wallpaper,
   screens,
   api,
 }: {
   item: DesktopWidget;
-  look: DesktopWidgetsState['look'];
+  look: WidgetLook;
+  wallpaper: WallpaperKind;
   screens: DesktopWidgetsState['screens'];
   api: DesktopWidgetsApi;
 }) {
   const definition = widgets.find(({ id }) => id === item.widget);
   const isPage = item.widget === todayPage;
   const title = isPage ? 'Сегодня' : (definition?.title ?? 'Незнакомый виджет');
-  const isOwn = item.background !== null || item.opacity !== null;
+  const isOwn = item.background !== null || item.opacity !== null || item.clear !== null;
   const background = item.background ?? look.background;
 
   const onArrows = (mode: WidgetShift['mode']) => (event: KeyboardEvent) => {
@@ -237,7 +267,7 @@ function PlacedWidget({
         <Menu
           label={`Фон: ${title}`}
           items={[
-            { label: 'Как у всех', checked: !isOwn, onSelect: () => run(api.update(item.id, { background: null, opacity: null })) },
+            { label: 'Как у всех', checked: !isOwn, onSelect: () => run(api.update(item.id, { background: null, opacity: null, clear: null })) },
             ...widgetBackgrounds.map((value) => ({
               label: backgroundTitles[value],
               checked: isOwn && value === background,
@@ -252,7 +282,12 @@ function PlacedWidget({
         />
       </div>
       {isOwn && (
-        <Density background={background} value={item.opacity ?? look.opacity} onChange={(opacity) => run(api.update(item.id, { opacity }))} />
+        <Density
+          look={{ background, opacity: item.opacity ?? look.opacity, clear: item.clear ?? look.clear }}
+          wallpaper={wallpaper}
+          said={background === look.background && item.clear === null}
+          onChange={(change) => run(api.update(item.id, change))}
+        />
       )}
       {screens.length > 1 && (
         <SegmentedControl

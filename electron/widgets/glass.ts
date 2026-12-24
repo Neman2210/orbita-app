@@ -11,6 +11,9 @@ let release: (() => void) | undefined;
 /** Файл, который можно отдать странице. Есть, только пока на рабочем столе стоят виджеты. */
 export const glassFile = (): string | null => wallpaper?.file ?? null;
 
+/** На мониторах разные обои: что именно под окном, неизвестно. */
+export const isMixed = (): boolean => wallpaper?.mixed ?? false;
+
 /** Область, на которую Windows кладёт картинку, относительно угла окна. */
 export function glassFor(bounds: Rectangle): BackgroundState | null {
   if (!wallpaper || nativeTheme.prefersReducedTransparency) return null;
