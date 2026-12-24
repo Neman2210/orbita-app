@@ -11,11 +11,13 @@ private struct Cases: Decodable {
     struct Addresses: Decodable { let `public`: [String]; let closed: [String]; let substituted: [String] }
     struct Denied: Decodable { let url: String; let code: String }
     struct Targets: Decodable { let allowed: [String]; let denied: [Denied] }
+    struct HostName: Decodable { let url: String; let host: String }
 
     let readablePaths: Paths
     let campusUrls: Urls
     let signInUrls: SignIn
     let addresses: Addresses
+    let hostNames: [HostName]
     let httpTargets: Targets
 
     static func load() throws -> Cases {
@@ -99,6 +101,16 @@ final class RulesTests: XCTestCase {
         XCTAssertEqual(try HttpRules.target("../c?d=1", base: page).absoluteString, "https://example.com/c?d=1")
         XCTAssertThrowsError(try HttpRules.target("//campus.example.edu/ru", base: page))
         XCTAssertThrowsError(try HttpRules.target("", base: nil))
+    }
+
+    /// Это имя идёт в DNS, SNI, Host и в сверку сертификата.
+    func testInternationalHostNames() throws {
+        for item in try Cases.load().hostNames {
+            let target = try HttpRules.target(item.url)
+            XCTAssertEqual(HttpRules.host(of: target), item.host, item.url)
+            let input = try XCTUnwrap(HttpInput(url: item.url, method: "GET", headers: [:], body: nil, timeoutMs: 1_000))
+            XCTAssertTrue(String(decoding: input.message(to: target), as: UTF8.self).contains("host: \(item.host)"), item.url)
+        }
     }
 
     func testRequestIsAnonymousAndWhole() throws {

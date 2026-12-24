@@ -80,8 +80,10 @@ enum HttpRules {
     }
 
     /// Имя без скобок IPv6 и без точки в конце: с ней это то же самое имя.
+    /// `percentEncoded: false`: для кириллического домена так приходит `xn--…`, как в браузере, а `host()`
+    /// вернул бы проценты, которых не поймут ни DNS, ни сертификат.
     static func host(of url: URL) -> String? {
-        guard var host = url.host()?.lowercased() else { return nil }
+        guard var host = url.host(percentEncoded: false)?.lowercased() else { return nil }
         if host.hasPrefix("["), host.hasSuffix("]") { host = String(host.dropFirst().dropLast()) }
         if host.hasSuffix(".") { host.removeLast() }
         return host

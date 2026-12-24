@@ -25,6 +25,10 @@ it.each([
   expect(examples.filter((example) => check(example) !== expected)).toEqual([]);
 });
 
+it('имя сайта не латиницей превращается в то же punycode', () => {
+  for (const { url, host } of cases.hostNames) expect(new URL(url).hostname.replace(/\.$/, ''), url).toBe(host);
+});
+
 it('адреса для запросов: те же запреты с теми же словами', async () => {
   // Имя «не находится», поэтому разрешённый адрес доходит до DNS и дальше не идёт.
   const request = createHttpClient({ resolve: () => Promise.resolve([]) });

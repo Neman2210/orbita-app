@@ -101,6 +101,11 @@
     ],
     "substituted": ["198.18.0.1", "198.19.255.255"]
   },
+  "hostNames": [
+    { "url": "https://пример.рф/", "host": "xn--e1afmkfd.xn--p1ai" },
+    { "url": "https://ПРИМЕР.РФ./a", "host": "xn--e1afmkfd.xn--p1ai" },
+    { "url": "https://xn--e1afmkfd.xn--p1ai/", "host": "xn--e1afmkfd.xn--p1ai" }
+  ],
   "httpTargets": {
     "allowed": ["https://example.com/", "https://example.com:443/a?b=c", "https://EXAMPLE.com", "https://example.edu/"],
     "denied": [
