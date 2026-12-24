@@ -1,4 +1,5 @@
 import { watch } from '@/data';
+import type { AppServices } from '@/app/feature';
 import type { PhoneWidgetsApi } from '@/platform';
 import { settleMarks } from './marks';
 import { readContent, snapshotDays, type Snapshot } from './snapshot';
@@ -12,14 +13,14 @@ const askLimit = 1_000;
  * Держит снимок для виджетов iPhone свежим: при запуске, при любом изменении прочитанных записей (в том числе
  * после синхронизации, выхода и восстановления копии) и при уходе в фон. Не изменилось: записи нет.
  *
- * Перед каждой записью, а значит и при запуске, и при возвращении, забирает галочки из виджетов. Порядок такой:
- * отметки в базу, снимок уже с ними, и только вместе со снимком отметки убираются. До этого виджет накладывает их сам,
- * поэтому галочка не отскакивает, а закрытое посреди приложение просто повторит то же самое.
+ * При запуске и при каждом возвращении забирает галочки из виджетов. Порядок такой: прочитать отметки, дождаться
+ * правок с других устройств, отметки в базу, снимок уже с ними, и только вместе со снимком отметки убираются. До этого
+ * виджет накладывает их сам, поэтому галочка не отскакивает, а закрытое посреди приложение просто повторит то же самое.
  *
  * Текст заметок уходит в снимок, только пока на телефоне стоит виджет, который их показывает: запись видят и
  * другие приложения, подписанные тем же Apple ID. Стоит ли он, спрашиваем при запуске и при каждом возвращении.
  */
-export function startPublishing(api: PhoneWidgetsApi, pause = defaultPause): () => void {
+export function startPublishing(api: PhoneWidgetsApi, whenFresh: AppServices['whenFresh'], pause = defaultPause): () => void {
   let watched = '';
   let withNotes = false;
   /** Номер последнего вопроса о стоящих виджетах. */
@@ -34,6 +35,10 @@ export function startPublishing(api: PhoneWidgetsApi, pause = defaultPause): () 
   let running = false;
   /** Что-то изменилось, пока шла запись. */
   let again = false;
+  /** Отметки, которые база уже учла: уйдут со следующим снимком. */
+  let handled: string[] = [];
+  /** Ожидание правок для отметок, прочитанных в последний раз. */
+  let waiting = new AbortController();
   /** Повтор после ошибки чтения: живой запрос после неё сам может и не ожить. */
   let retry: ReturnType<typeof setTimeout> | undefined;
   let failures = 0;
@@ -51,8 +56,8 @@ export function startPublishing(api: PhoneWidgetsApi, pause = defaultPause): () 
     try {
       while (again) {
         again = false;
-        const settled = await settleMarks(await readMarks(), report);
-        // Читаем заново: прочитанное раньше ещё не знает об этих отметках.
+        // Сначала список, потом содержимое: снимок знает обо всех отметках, которые вместе с ним уберут.
+        const settled = handled;
         const content = await readContent(new Date(), withNotes);
         const key = JSON.stringify(content);
         if (key === sent && settled.length === 0) continue;
@@ -65,6 +70,7 @@ export function startPublishing(api: PhoneWidgetsApi, pause = defaultPause): () 
           break;
         }
         sent = key;
+        handled = handled.filter((text) => !settled.includes(text));
       }
       failures = 0;
     } catch (error) {
@@ -75,12 +81,29 @@ export function startPublishing(api: PhoneWidgetsApi, pause = defaultPause): () 
     }
   }
 
-  /** Отметки не прочитались: снимок уходит без них, виджет наложит их сам. */
-  const readMarks = () =>
-    api.marks().catch((error: unknown) => {
+  /**
+   * Правка с ПК могла быть раньше нажатия, а дойти позже. Примени отметку к старой копии, и копия победила бы целиком:
+   * переименованное вернулось бы, удалённое ожило. Поэтому применяются только отметки, прочитанные до приёма.
+   */
+  async function collect(): Promise<void> {
+    waiting.abort();
+    const { signal } = (waiting = new AbortController());
+    const settle = async (texts: readonly string[], isFresh: boolean) => {
+      const settled = await settleMarks(texts, isFresh, report);
+      if (settled.length > 0) {
+        handled = [...new Set([...handled, ...settled])];
+        void send();
+      }
+      return texts.filter((text) => !settled.includes(text));
+    };
+    try {
+      const left = await settle(await api.marks(), false);
+      if (left.length > 0 && !signal.aborted && (await whenFresh(signal)) !== 'stopped') await settle(left, true);
+    } catch (error) {
+      // Отметки на месте: виджет показывает их сам, следующая попытка при возвращении.
       report(error);
-      return [];
-    });
+    }
+  }
 
   const schedule = () => {
     // В фоне iPhone останавливает таймеры: отложенная запись могла бы не случиться.
@@ -159,13 +182,16 @@ export function startPublishing(api: PhoneWidgetsApi, pause = defaultPause): () 
   const onVisibility = () => {
     if (document.visibilityState === 'hidden') return void send();
     void follow();
+    void collect();
     schedule();
   };
 
   void follow();
+  void collect();
   document.addEventListener('visibilitychange', onVisibility);
   return () => {
     stopped = true;
+    waiting.abort();
     stopWatching();
     cancelRetry();
     clearTimeout(timer);

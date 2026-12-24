@@ -15,7 +15,7 @@ const nine = Date.parse('2026-12-24T09:00:00+05:00');
 const minute = 60_000;
 const press = (done: boolean, at: number, on = day, task = id) => `${task}/${on}/${done ? 1 : 0}/${at}`;
 const report = vi.fn();
-const settle = (...texts: string[]) => settleMarks(texts, report);
+const settle = (...texts: string[]) => settleMarks(texts, true, report);
 const seed = (fields: Partial<InputOf<'tasks'>> = {}, at = nine) => repos.tasks.upsert(id, { title: 'Дело', date: day, ...fields }, at);
 const task = async () => (await repos.tasks.get(id)) as Task;
 
@@ -120,10 +120,30 @@ it('повтор: отмечается только свой день, снят�
   expect(await shown()).toEqual([`${day} skipped`]);
 });
 
-it('время из будущего становится временем открытия', async () => {
+it('часы перевели назад: отметка из будущего применяется один раз и не возвращается', async () => {
   await seed();
-  await settle(press(true, opened + 365 * 24 * 60 * minute));
-  expect(await task()).toMatchObject({ done: true, doneAt: opened, updatedAt: opened });
+  const text = press(true, opened + minute);
+  await settle(text);
+  expect(await task()).toMatchObject({ done: true, updatedAt: opened + minute });
+  // Сняли в приложении, а строка осталась после обрыва и пришла снова, в том числе когда её время настало.
+  await repos.tasks.update(id, { done: false, doneAt: null });
+  const cleared = await task();
+  await settle(text);
+  vi.setSystemTime(opened + 10 * minute);
+  await settle(text);
+  expect(await task()).toEqual(cleared);
+  // Дальше суток это уже не часы.
+  const far = press(true, opened + 48 * 60 * minute);
+  expect(await settle(far)).toEqual([far]);
+  expect(await task()).toEqual(cleared);
+});
+
+it('пока правок с других устройств ждём, уходит только то, что уже ничего не изменит', async () => {
+  await seed({}, nine + 2 * minute);
+  const [lost, waits, unknown] = [press(true, nine), press(true, nine + 5 * minute), press(true, nine, day, '00000000-0000-4000-8000-0000000000ff')];
+  expect(await settleMarks([lost, unknown, 'мусор'], false, report)).toEqual(['мусор', lost]);
+  expect(await settleMarks([lost, waits], false, report)).toEqual([]);
+  expect((await task()).done).toBe(false);
 });
 
 it('другая учётная запись: чужих отметок не остаётся ни в базе, ни в очереди', async () => {

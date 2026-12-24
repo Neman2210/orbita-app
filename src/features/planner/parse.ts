@@ -425,7 +425,8 @@ function read(text: string, { today, minutes, day: usual = null }: ParseContext)
   }
   if (!date && isNextWeek) date = addDays(monday, 7);
   if (!times) {
-    const isUndated = !date && line.take(String.raw`без\s+даты(?=[\s.!]*$)`, () => true);
+    // Только там, где день подставляется сам: в «Разгрузи голову» текст мысли не трогаем.
+    const isUndated = usual !== null && !date && line.take(String.raw`без\s+даты(?=[\s.!]*$)`, () => true);
     if (isUndated) return { title: line.title(), hint: null, date: null, ...untimed, recurrence: null };
     // Подсказка значит, что день назван непонятно: сами его не выбираем.
     date ??= hint ? null : usual === 'today' ? today : usual;

@@ -1,4 +1,5 @@
 import { liveQuery } from 'dexie';
+import type { Freshness } from '@/app/feature';
 import type { DataStore } from '@/data/store';
 import type { Connection, User } from './connection';
 import { AccountChangedError, syncOnce } from './engine';
@@ -68,6 +69,9 @@ export function createRuntime({ store, loadProject, saveProject, connect }: Runt
   let failures = 0;
   /** До этого времени само не запускается: пауза после ошибки. */
   let notBefore = 0;
+  /** Номера проходов: последний начатый и последний удачный. */
+  let begun = 0;
+  let passed = 0;
 
   function schedule(delay: number): void {
     const at = Math.max(Date.now() + delay, notBefore);
@@ -102,8 +106,10 @@ export function createRuntime({ store, loadProject, saveProject, connect }: Runt
         push: (items) => attached(() => current.transport.push(items)),
         pull: (after) => attached(() => current.transport.pull(after)),
       };
+      const pass = ++begun;
       try {
         await syncOnce(store, transport, accountId);
+        passed = pass;
         failures = 0;
         notBefore = 0;
       } catch (error) {
@@ -249,6 +255,37 @@ export function createRuntime({ store, loadProject, saveProject, connect }: Runt
       const left = Promise.allSettled([leaving, running]).then(() => current?.signOut());
       leaving = left;
       return left;
+    },
+
+    /**
+     * Ждёт удачного прохода, начатого после вызова. Один проход запускает сразу, не дожидаясь паузы после ошибки,
+     * дальше пробует обычное расписание. Пока проход не удался, ответа нет.
+     */
+    async whenFresh(signal: AbortSignal): Promise<Freshness> {
+      const before = begun;
+      const changed = () =>
+        new Promise<void>((resolve) => {
+          const stop = () => {
+            listeners.delete(stop);
+            signal.removeEventListener('abort', stop);
+            resolve();
+          };
+          listeners.add(stop);
+          signal.addEventListener('abort', stop);
+        });
+      let isAsked = false;
+      for (;;) {
+        if (signal.aborted) return 'stopped';
+        if (passed > before) return 'fresh';
+        if (!connection && state.session !== 'starting') return 'none';
+        const next = changed();
+        if (state.session === 'in' && !isAsked) {
+          isAsked = true;
+          // Идущий проход мог прочитать сервер раньше вопроса.
+          void Promise.resolve(running).then(run);
+        }
+        await next;
+      }
     },
 
     /** Кнопка «Синхронизировать»: без пауз и ожидания. */

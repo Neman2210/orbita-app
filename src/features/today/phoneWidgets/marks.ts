@@ -1,5 +1,5 @@
 import { addDays, type IsoDate } from '@/lib/date';
-import { settleDone } from '../../planner/actions';
+import { isOverruled, settleDone } from '../../planner/actions';
 
 /**
  * Галочки из виджетов iPhone. Каждое нажатие это своя запись, поэтому виджет и приложение не затирают друг друга:
@@ -26,17 +26,21 @@ export function parseMark(text: string): WidgetMark | null {
   return { id, day, done: done === '1', at: Number(at) };
 }
 
+/** Часы могли подвести на минуты. Отметка дальше суток впереди сделала бы дело неизменным для других устройств. */
+const furthest = 24 * 60 * 60_000;
+
 /**
- * Переносит отметки в базу. Возвращает строки, которые больше не нужны: применённые, проигравшие более новой правке,
+ * Переносит отметки в базу. `isFresh: false`: правок с других устройств ещё ждём, поэтому только отбрасывает то, что
+ * уже ничего не изменит. Возвращает строки, которые больше не нужны: применённые, проигравшие более новой правке,
  * отметки неизвестных дел и мусор. Не вышло записать: строка остаётся до следующего раза.
  */
-export async function settleMarks(texts: readonly string[], report: (error: unknown) => void): Promise<string[]> {
+export async function settleMarks(texts: readonly string[], isFresh: boolean, report: (error: unknown) => void): Promise<string[]> {
   const settled: string[] = [];
   /** Решает последнее нажатие, прежние уходят вместе с ним. */
   const last = new Map<string, { mark: WidgetMark; texts: string[] }>();
   for (const text of texts) {
     const mark = parseMark(text);
-    if (!mark) {
+    if (!mark || mark.at > Date.now() + furthest) {
       settled.push(text);
       continue;
     }
@@ -46,8 +50,8 @@ export async function settleMarks(texts: readonly string[], report: (error: unkn
   }
   for (const { mark, texts: own } of last.values()) {
     try {
-      // Часы могли перевести назад: время из будущего сделало бы отметку непобедимой.
-      await settleDone(mark.id, mark.day, mark.done, Math.min(mark.at, Date.now()));
+      if (isFresh) await settleDone(mark.id, mark.day, mark.done, mark.at);
+      else if (!(await isOverruled(mark.id, mark.day, mark.at))) continue;
       settled.push(...own);
     } catch (error) {
       report(error);
