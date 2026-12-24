@@ -72,6 +72,12 @@ it('помощнику уходит номер главного окна, дво
   await wait();
   expect(await Promise.all(both)).toEqual([{ ok: true }, { ok: true }]);
 
+  // Помощник уже ответил, но это ещё второй щелчок того же нажатия: клавиши закрыли бы панель.
+  await wait(900);
+  expect(await open()).toEqual({ ok: true });
+  expect(helpers[0]?.received).toBe('1234\n');
+  await wait(100);
+
   // Второй раз запускать его не надо, а без дела он выходит.
   const again = open();
   helpers[0]?.stdout.write('ok\r\n');
@@ -124,6 +130,7 @@ it('скрытый режим только записывает просьбу, 
   expect(await open()).toEqual({ ok: true });
   expect(warn).toHaveBeenCalledOnce();
   Object.defineProperty(process, 'platform', { value: 'linux' });
+  await wait(1_000);
   expect(await open()).toMatchObject({ reason: 'unsupported' });
   expect(spawn).not.toHaveBeenCalled();
 });

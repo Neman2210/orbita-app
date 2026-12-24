@@ -154,6 +154,9 @@ function createPresser(): (window: BrowserWindow) => Promise<ActionResult> {
     });
 }
 
+/** Нажатия ближе друг к другу считаем одним. */
+const sameClick = 1_000;
+
 /** Окно берётся только у main: страница не выбирает, куда уйдёт нажатие. */
 export function registerSpeech(getWindow: () => BrowserWindow | null): void {
   const press = createPresser();
@@ -170,6 +173,14 @@ export function registerSpeech(getWindow: () => BrowserWindow | null): void {
     return window?.isFocused() ? press(window) : foreign;
   };
 
-  // Второе Win+H закрыло бы панель, поэтому двойное нажатие кнопки это одно открытие.
-  handle('speech:open-typing', [], () => (pending ??= open().finally(() => (pending = null))));
+  // Второе Win+H закрыло бы панель, поэтому двойное нажатие кнопки это одно открытие. Прогретый помощник отвечает
+  // за миллисекунду, быстрее второго нажатия.
+  const forget = () => (pending = null);
+  const once = async () => {
+    const result = await open().catch(() => failed);
+    if (result.ok) setTimeout(forget, sameClick);
+    else forget();
+    return result;
+  };
+  handle('speech:open-typing', [], () => (pending ??= once()));
 }
