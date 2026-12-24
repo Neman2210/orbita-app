@@ -24,6 +24,9 @@ struct HttpResponseParser {
     private var phase = Phase.head
     /// Пришедшее и ещё не разобранное.
     private var pending: [UInt8] = []
+    /// С какого места в pending искать дальше: раньше нужного там точно нет. Без этого ответ, приходящий
+    /// по байту, просматривался бы каждый раз с начала.
+    private var scanned = 0
     private(set) var head: HttpHead?
     private(set) var body = Data()
 
@@ -82,7 +85,12 @@ struct HttpResponseParser {
         case .chunk(let left):
             return try take(left, rest: { .chunk($0) }, end: .chunkEnd)
         case .chunkEnd:
-            guard let line = nextLine() else { return false }
+            guard let line = nextLine() else {
+                // После порции идёт только CR LF. Длиннее без перевода строки это уже не он, а копить
+                // такое нельзя: в body эти байты не входят и под общий предел не попадают.
+                if pending.count > 2 { throw Problem.failed }
+                return false
+            }
             guard line.isEmpty else { throw Problem.failed }
             phase = .chunkSize
             return true
@@ -131,17 +139,24 @@ struct HttpResponseParser {
     }
 
     /// Сколько байт занимает заголовок вместе с пустой строкой.
-    private func headEnd() -> Int? {
+    private mutating func headEnd() -> Int? {
         guard pending.count >= 4 else { return nil }
-        for index in 0...(pending.count - 4)
+        for index in stride(from: scanned, to: pending.count - 3, by: 1)
         where pending[index] == 13 && pending[index + 1] == 10 && pending[index + 2] == 13 && pending[index + 3] == 10 {
+            scanned = 0
             return index + 4
         }
+        // Конец заголовка может начинаться в трёх последних байтах.
+        scanned = pending.count - 3
         return nil
     }
 
     private mutating func nextLine() -> [UInt8]? {
-        guard let end = pending.firstIndex(of: 10) else { return nil }
+        guard let end = pending[scanned...].firstIndex(of: 10) else {
+            scanned = pending.count
+            return nil
+        }
+        scanned = 0
         var line = Array(pending[..<end])
         pending.removeFirst(end + 1)
         if line.last == 13 { line.removeLast() }

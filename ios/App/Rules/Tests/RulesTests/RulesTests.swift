@@ -133,7 +133,7 @@ final class RulesTests: XCTestCase {
     }
 
     func testResponses() throws {
-        for pieces in [1, 3, 1_000] {
+        for pieces in [1, 2, 3, 1_000] {
             let sized = try parse("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 5\r\n\r\nhello", pieces: pieces)
             XCTAssertTrue(sized.isDone)
             XCTAssertEqual(sized.head?.headers["content-type"], "text/html")
@@ -156,6 +156,24 @@ final class RulesTests: XCTestCase {
         XCTAssertTrue(try parse("HTTP/1.1 304 Not Modified\r\nContent-Length: 5\r\n\r\n").isDone)
     }
 
+    /// Конец порции, разорванный между двумя приходами, не ошибка.
+    func testChunkEndSplitBetweenPieces() throws {
+        var parser = HttpResponseParser(maxBytes: 100)
+        for piece in ["HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1\r\na", "\r", "\n", "0\r\n\r", "\n"] {
+            try parser.feed(Data(piece.utf8))
+        }
+        XCTAssertTrue(parser.isDone)
+        XCTAssertEqual(String(decoding: parser.body, as: UTF8.self), "a")
+    }
+
+    /// Поток без перевода строки после порции отклоняется сразу, а не копится мимо предела размера.
+    func testEndlessChunkEndIsRefusedAtOnce() throws {
+        var parser = HttpResponseParser(maxBytes: 100)
+        try parser.feed(Data("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1\r\na".utf8))
+        try parser.feed(Data("xx".utf8))
+        XCTAssertThrowsError(try parser.feed(Data("x".utf8))) { XCTAssertEqual($0 as? Problem, .failed) }
+    }
+
     func testBrokenResponses() {
         let tooLarge = [
             "HTTP/1.1 200 OK\r\nContent-Length: 101\r\n\r\n",
@@ -172,8 +190,12 @@ final class RulesTests: XCTestCase {
             "HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip, chunked\r\n\r\n",
             "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n-5\r\n",
             "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1\r\nabc\r\n",
+            "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1\r\na" + String(repeating: "x", count: 1_000),
+            "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1\r\na\r\r\r",
         ] {
-            XCTAssertThrowsError(try parse(text), text) { XCTAssertEqual($0 as? Problem, .failed) }
+            for pieces in [1, 2, 3, 7, 10_000] {
+                XCTAssertThrowsError(try parse(text, pieces: pieces), "\(pieces): \(text)") { XCTAssertEqual($0 as? Problem, .failed) }
+            }
         }
     }
 }
