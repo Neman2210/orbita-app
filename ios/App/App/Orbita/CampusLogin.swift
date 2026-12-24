@@ -52,7 +52,7 @@ private final class CampusLoginController: UIViewController, WKNavigationDelegat
     private static let retryPauses: [UInt64] = [2, 5, 10]
 
     private let session: CampusSession
-    private let onFinish: (LoginAnswer) -> Void
+    private let onFinish: @MainActor (LoginAnswer) -> Void
     private let webView: WKWebView
     private let spinner = UIActivityIndicatorView(style: .medium)
     private var addressObservation: NSKeyValueObservation?
@@ -68,7 +68,7 @@ private final class CampusLoginController: UIViewController, WKNavigationDelegat
     private var visit = 0
     private var lastURL: URL?
 
-    init(session: CampusSession, onFinish: @escaping (LoginAnswer) -> Void) {
+    init(session: CampusSession, onFinish: @escaping @MainActor (LoginAnswer) -> Void) {
         self.session = session
         self.onFinish = onFinish
         let configuration = WKWebViewConfiguration()
