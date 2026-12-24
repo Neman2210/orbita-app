@@ -21,6 +21,11 @@ const problems = {
   'login-unknown': ['failed', 'Кампус не ответил, вошёл ли ты. Попробуй войти ещё раз позже.'],
   logout: ['failed', 'Не удалось удалить сессию кампуса. Попробуй ещё раз.'],
   'not-installed': ['not-found', 'Приложение не установлено на этом iPhone.'],
+  'mic-denied': ['denied', 'Нет доступа к микрофону. Включи его: Настройки → Приложения → Орбита → Микрофон.'],
+  'mic-busy': ['failed', 'Микрофон сейчас занят. Попробуй после звонка или записи.'],
+  'speech-denied': ['denied', 'Нет доступа к распознаванию речи. Включи его: Настройки → Приложения → Орбита → Распознавание речи.'],
+  'speech-off': ['failed', 'Распознавание речи недоступно. Проверь, что включена диктовка: Настройки → Основные → Клавиатура.'],
+  'speech-unsupported': ['unsupported', 'Этот iPhone не распознаёт русскую речь.'],
 } as const satisfies Record<string, readonly [FailReason, string]>;
 
 export type ProblemCode = keyof typeof problems;
@@ -39,6 +44,11 @@ export const loginMessages: Messages = { ...campusMessages, cancelled: 'Вход
 export const openMessages: Messages = {
   failed: 'iPhone не смог это открыть.',
   'bad-url': 'Такую ссылку открывать нельзя.',
+};
+
+export const speechMessages: Messages = {
+  offline: 'Нет сети, а без неё этот iPhone речь не распознаёт.',
+  failed: 'Не удалось распознать речь. Попробуй ещё раз.',
 };
 
 export function failureOf({ code, site }: { code: ProblemCode; site?: string }, messages: Messages = {}): Failure {

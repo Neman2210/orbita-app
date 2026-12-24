@@ -15,7 +15,7 @@
   bottom: max(12px, var(--safe-bottom));
   left: max(12px, var(--safe-left));
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(6, 1fr);
   gap: 2px;
   max-width: 480px;
   margin: 0 auto;
@@ -55,6 +55,11 @@
   box-shadow: 0 0 22px -6px var(--accent-glow);
 }
 
+/* Не раздел, а действие: отличается цветом. */
+.chat {
+  color: var(--accent);
+}
+
 .more {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -86,4 +91,17 @@
   border-radius: 12px;
   color: var(--accent);
   background: var(--accent-soft);
+}
+
+/* Самый узкий iPhone: шесть подписей с запасом по краям. */
+@media (max-width: 359px) {
+  .nav {
+    right: max(6px, var(--safe-right));
+    left: max(6px, var(--safe-left));
+    gap: 0;
+    padding: 5px;
+  }
+  .item {
+    font-size: 0.625rem;
+  }
 }

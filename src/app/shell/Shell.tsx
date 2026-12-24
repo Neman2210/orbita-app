@@ -5,6 +5,7 @@ import { ErrorBoundary } from '@/app/ErrorBoundary';
 import { features } from '@/app/registry';
 import { BackgroundButton } from '@/app/background/BackgroundButton';
 import { WindowBackground } from '@/app/background/WindowBackground';
+import { AssistantButton } from '@/features/assistant';
 import { PillNav, Toaster } from '@/design';
 import { useIsPhone } from '@/lib/useMediaQuery';
 import { getPlatform } from '@/platform';
@@ -63,6 +64,7 @@ export function Shell() {
           </Link>
           <PillNav label="Разделы" items={mainItems} className={styles.nav} />
           <div className={styles.tools}>
+            <AssistantButton className={styles.tool} />
             <BackgroundButton className={styles.tool} />
             <NavLink to="/settings" className={styles.tool} aria-label="Настройки" title="Настройки">
               <Settings2 size={19} aria-hidden />

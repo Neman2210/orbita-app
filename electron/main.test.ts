@@ -42,6 +42,7 @@ vi.mock('./ipc/campus.ts', () => ({ registerCampus: vi.fn() }));
 vi.mock('./ipc/http.ts', () => ({ registerHttp: vi.fn() }));
 vi.mock('./ipc/launcher.ts', () => ({ registerLauncher: vi.fn() }));
 vi.mock('./ipc/secrets.ts', () => ({ registerSecrets: vi.fn() }));
+vi.mock('./ipc/speech.ts', () => ({ registerSpeech: vi.fn() }));
 
 const argv = process.argv;
 beforeEach(() => {

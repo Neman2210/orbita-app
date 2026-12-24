@@ -1,3 +1,4 @@
+import { assistantSettings } from '@/features/assistant';
 import { campusFeature } from '@/features/campus';
 import { contestsFeature } from '@/features/contests';
 import { goalsFeature } from '@/features/goals';
@@ -39,6 +40,7 @@ export const gridWidgets = widgets.filter(({ windowOnly }) => !windowOnly);
 
 export const settingsSections: readonly SettingsSectionDefinition[] = [
   ...features.flatMap((feature) => feature.settingsSections ?? []),
+  ...assistantSettings,
   ...syncModule.settingsSections,
 ].sort(byOrder);
 

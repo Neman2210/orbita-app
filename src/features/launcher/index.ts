@@ -33,3 +33,6 @@ export const launcherFeature: FeatureModule = {
         ]
       : [],
 };
+
+/** Для мини-чата: новый ярлык встаёт последним. Лениво, чтобы модель не попала в стартовый JS. */
+export const loadAddItem = async () => (await import('./model')).addItem;

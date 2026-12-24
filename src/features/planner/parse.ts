@@ -13,6 +13,25 @@ export interface ParsedLine {
   problem: string | null;
   /** Сохранить можно, но дату лучше уточнить: догадка была бы наугад, поэтому слова остались в названии. */
   hint: string | null;
+  said: Said;
+  /** Какие слова сделали строку неверной: «30 февраля», «в 25:00». */
+  wrong: Wrong | null;
+}
+
+/** Что в строке названо прямо, а что подставлено. Быстрое поле показывает догадку, помощник о ней спрашивает. */
+export interface Said {
+  /** `week`: «на следующей неделе» без дня. */
+  day: 'none' | 'date' | 'relative' | 'weekday' | 'week' | 'repeat';
+  /** «в этот четверг», «в следующий вторник». */
+  which: 'this' | 'next' | null;
+  /** Час от 1 до 11 без «утра» и «вечера»: «в 9», «с 2 до 4», «в 3:30». */
+  bareHour: boolean;
+}
+
+export interface Wrong {
+  about: 'date' | 'time';
+  /** Строчными буквами, «ё» как «е». */
+  text: string;
 }
 
 /** Куда встаёт дело, у которого день не назван: дата или `today`. `null`: никуда, оно остаётся в мыслях. */
@@ -50,7 +69,13 @@ const gone = '\uE000';
 /** Место, которое не читаем, но в названии оставляем. */
 const kept = '\uE001';
 
-class Problem extends Error {}
+class Problem extends Error {
+  readonly wrong: Wrong | null;
+  constructor(message: string, about?: Wrong['about'], text = '') {
+    super(message);
+    this.wrong = about ? { about, text } : null;
+  }
+}
 /** День назван неясно. Сообщение становится подсказкой. */
 class Unsure extends Error {}
 const severalDays = 'Несколько дней: для повтора напиши «каждый»';
@@ -119,7 +144,7 @@ function resolveDate(whole: string, dayNumber: number, monthNumber: number, year
       }
     }
   }
-  throw new Problem(`Такой даты нет: ${whole.trim()}`);
+  throw new Problem(`Такой даты нет: ${whole.trim()}`, 'date', whole.trim());
 }
 
 /** Дата с числом: «31 декабря», «31.12.2026», «2026-12-31», «15 числа». */
@@ -143,7 +168,7 @@ function takeDate(line: Line, today: IsoDate, at: string): IsoDate | null {
       return resolveDate(whole, Number(d), Number(m), y, today);
     }) ??
     line.take(String.raw`${at}(\d{1,2})(?:-?го(?:\s+числа)?|-?е\s+число|\s+числ[ао])`, ([d], whole) => {
-      if (Number(d) < 1 || Number(d) > 31) throw new Problem(`Такой даты нет: ${whole}`);
+      if (Number(d) < 1 || Number(d) > 31) throw new Problem(`Такой даты нет: ${whole}`, 'date', whole);
       for (let next = today; ; next = addDays(next, 1)) if (parseIsoDate(next).getDate() === Number(d)) return next;
     })
   );
@@ -153,20 +178,25 @@ function clock(whole: string, hours: number, minutes: number, part?: string): nu
   let hour = hours;
   if (part !== undefined) {
     const fits = { утра: hours >= 1 && hours <= 12, дня: hours >= 12 || (hours >= 1 && hours <= 6), вечера: hours >= 4, ночи: hours <= 5 || hours === 12 }[part];
-    if (!fits) throw new Problem(`Такого времени нет: ${whole.trim()}`);
+    if (!fits) throw new Problem(`Такого времени нет: ${whole.trim()}`, 'time', whole.trim());
     if (part === 'дня' && hours < 12) hour += 12;
     if (part === 'вечера' && hours <= 12) hour += 12;
     if (part === 'ночи' && hours === 12) hour = 24;
   }
   const total = hour * 60 + minutes;
-  if (minutes > 59 || total > minutesInDay) throw new Problem(`Такого времени нет: ${whole.trim()}`);
+  if (minutes > 59 || total > minutesInDay) throw new Problem(`Такого времени нет: ${whole.trim()}`, 'time', whole.trim());
   return total;
 }
 
 interface Times {
   start: number;
   end: number | null;
+  /** См. `Said.bareHour`. */
+  isBare: boolean;
 }
+
+const isBare = (hour = '', minutes?: string, part?: string) =>
+  part === undefined && /^([1-9]|1[01])$/.test(hour) && (minutes === undefined || Number(hour) <= 6);
 
 /** «16:00–17:30», «с 16 до 18», «7:30 вечера», «в 16», «в полночь». */
 function takeTime(line: Line): Times | null {
@@ -182,23 +212,24 @@ function takeTime(line: Line): Times | null {
       if (end === 0) end = minutesInDay;
       if (end === start) throw new Problem('Начало и конец совпадают');
       if (end < start) throw new Problem(acrossMidnight);
-      return { start, end };
+      return { start, end, isBare: isBare(h1, m1, part) && end <= 720 };
     },
   );
   if (range) return range;
 
   const at = String.raw`(?:(?:в|к|на|с|до)\s+)?`;
-  const start =
+  const timeAt = (whole: string, h?: string, m?: string) => ({ start: clock(whole, Number(h), Number(m ?? 0)), isBare: isBare(h, m) });
+  const found =
     // «на 3 дня» это длительность, поэтому «дня» и «ночи» без предлога «в» не время.
     line.take(String.raw`(в\s+|к\s+)?(\d{1,2})(?::(\d{2}))?(\s*(?:часов|часа|час|ч))?\s*(${parts})`, ([at2, h, m, unit, part], whole) => {
       if ((part === 'дня' || part === 'ночи') && !at2 && !m && !unit) return false;
-      return clock(whole, Number(h), Number(m ?? 0), part);
+      return { start: clock(whole, Number(h), Number(m ?? 0), part), isBare: false };
     }) ??
-    line.take(String.raw`${at}(\d{1,2}):(\d{2})(?!:\d)`, ([h, m], whole) => clock(whole, Number(h), Number(m))) ??
-    line.take(String.raw`[вк]\s+(\d{1,2})\.(\d{2})(?!\.\d)`, ([h, m], whole) => clock(whole, Number(h), Number(m))) ??
-    line.take(String.raw`[вк]\s+(\d{1,2})\s*(?:часов|часа|час|ч)`, ([h], whole) => clock(whole, Number(h), 0)) ??
-    line.take(String.raw`(?:в\s+)?(полдень|полночь)`, ([word]) => (word === 'полдень' ? 720 : minutesInDay));
-  return start === null ? null : { start, end: null };
+    line.take(String.raw`${at}(\d{1,2}):(\d{2})(?!:\d)`, ([h, m], whole) => timeAt(whole, h, m)) ??
+    line.take(String.raw`[вк]\s+(\d{1,2})\.(\d{2})(?!\.\d)`, ([h, m], whole) => timeAt(whole, h, m)) ??
+    line.take(String.raw`[вк]\s+(\d{1,2})\s*(?:часов|часа|час|ч)`, ([h], whole) => timeAt(whole, h)) ??
+    line.take(String.raw`(?:в\s+)?(полдень|полночь)`, ([word]) => ({ start: word === 'полдень' ? 720 : minutesInDay, isBare: false }));
+  return found && { ...found, end: null };
 }
 
 /**
@@ -206,11 +237,11 @@ function takeTime(line: Line): Times | null {
  * «собрание в 5 классе» не время.
  */
 function takeHour(line: Line): Times | null {
-  const hour = ([h]: (string | undefined)[]) => (Number(h) <= 24 ? Number(h) * 60 : (false as const));
-  const start =
+  const hour = ([h]: (string | undefined)[]) => (Number(h) <= 24 ? { start: Number(h) * 60, isBare: isBare(h) } : (false as const));
+  const found =
     line.take(String.raw`[вк]\s+(\d{1,2})(?=\s*(?:$|[${gone},;]))`, hour) ??
     line.take(String.raw`(?<=(?:^|${gone})\s*)[вк]\s+(\d{1,2})(?!\s*(?:класс|каб|ауд|групп|корп|магаз|этаж|подъезд|мест|дом|кв))`, hour);
-  return start === null ? null : { start, end: null };
+  return found && { ...found, end: null };
 }
 
 const decimal = String.raw`(\d{1,2})[.,](\d{1,2})`;
@@ -287,6 +318,7 @@ const takeWeekday = (line: Line) =>
   line.take(String.raw`(?:(?:в|во|на|до|к|ко|с)\s+)?(?:(следующ|ближайш|эт)[а-я]*\s+)?(${day})\.?`, ([which, word = '']) => ({
     weekday: weekdayIn(word),
     isNext: which === 'следующ',
+    isThis: which === 'эт',
   }));
 
 function takeRelative(line: Line, today: IsoDate): IsoDate | null {
@@ -337,12 +369,14 @@ const takeDelay = (line: Line): number | null =>
     word === 'полчаса' ? 30 : word.startsWith('полтора') ? 90 : numberIn(n) * (word.includes('час') ? 60 : 1),
   );
 
+const nothingSaid: Said = { day: 'none', which: null, bareHour: false };
+
 /** Час по умолчанию: так дело сразу видно в сетке. */
 const usualLength = 60;
 
-function read(text: string, { today, minutes, day: usual = null }: ParseContext): Omit<ParsedLine, 'problem'> {
+function read(text: string, { today, minutes, day: usual = null }: ParseContext): Omit<ParsedLine, 'problem' | 'wrong'> {
   const line = new Line(text);
-  const timed = (date: IsoDate, { start, end }: Times) => {
+  const timed = (date: IsoDate, { start, end }: Pick<Times, 'start' | 'end'>) => {
     // Полночь в конце дня это 00:00 следующего.
     const isMidnight = start === minutesInDay;
     const from = isMidnight ? 0 : start;
@@ -359,7 +393,7 @@ function read(text: string, { today, minutes, day: usual = null }: ParseContext)
     const start = (minutes + delay) % minutesInDay;
     const length = takeDuration(line);
     const date = addDays(today, Math.floor((minutes + delay) / minutesInDay));
-    return { title: line.title(), recurrence: null, hint: null, ...timed(date, { start, end: length && start + length }) };
+    return { title: line.title(), recurrence: null, hint: null, said: { ...nothingSaid, day: 'relative' }, ...timed(date, { start, end: length && start + length }) };
   }
 
   // Порядок важен: сначала однозначное, «в 16» в самом конце.
@@ -398,6 +432,11 @@ function read(text: string, { today, minutes, day: usual = null }: ParseContext)
   const hint = repeat || exact || relative || named ? null : line.doubt;
   const isPassed = times !== null && times.start < minutes;
   const untimed = { startTime: null, endTime: null };
+  const said: Said = {
+    day: repeat ? 'repeat' : exact ? 'date' : relative ? 'relative' : named ? 'weekday' : isNextWeek ? 'week' : 'none',
+    which: named?.isNext || (named && isNextWeek) ? 'next' : named?.isThis ? 'this' : null,
+    bareHour: times?.isBare ?? false,
+  };
 
   if (repeat) {
     const { rule: recurrence, dayOfMonth } = repeat;
@@ -408,7 +447,7 @@ function read(text: string, { today, minutes, day: usual = null }: ParseContext)
     // Отсчёт недель идёт от первого повтора, поэтому первый ищем без пропусков.
     const date = nextOccurrence({ date: base, recurrence: { ...recurrence, interval: 1 } }, base) ?? base;
     if (until !== null && until < date) throw new Problem('Повторы заканчиваются раньше, чем начинаются');
-    return { title, hint, recurrence: { ...recurrence, until }, ...(times ? timed(date, times) : { date, ...untimed }) };
+    return { title, hint, said, recurrence: { ...recurrence, until }, ...(times ? timed(date, times) : { date, ...untimed }) };
   }
 
   if (exact && named && weekdayOf(exact) !== named.weekday) {
@@ -427,13 +466,13 @@ function read(text: string, { today, minutes, day: usual = null }: ParseContext)
   if (!times) {
     // Только там, где день подставляется сам: в «Разгрузи голову» текст мысли не трогаем.
     const isUndated = usual !== null && !date && line.take(String.raw`без\s+даты(?=[\s.!]*$)`, () => true);
-    if (isUndated) return { title: line.title(), hint: null, date: null, ...untimed, recurrence: null };
+    if (isUndated) return { title: line.title(), hint: null, said, date: null, ...untimed, recurrence: null };
     // Подсказка значит, что день назван непонятно: сами его не выбираем.
     date ??= hint ? null : usual === 'today' ? today : usual;
-    return { title, hint, date, ...untimed, recurrence: null };
+    return { title, hint, said, date, ...untimed, recurrence: null };
   }
   // Только время: сегодня, а если оно прошло, завтра.
-  return { title, hint, recurrence: null, ...timed(date ?? (isPassed ? addDays(today, 1) : today), times) };
+  return { title, hint, said, recurrence: null, ...timed(date ?? (isPassed ? addDays(today, 1) : today), times) };
 }
 
 /**
@@ -441,12 +480,12 @@ function read(text: string, { today, minutes, day: usual = null }: ParseContext)
  * Всё непонятое остаётся в названии, поэтому в показанном результате видно, что не распозналось.
  */
 export function parseLine(text: string, context: ParseContext): ParsedLine {
-  const empty = { date: null, startTime: null, endTime: null, recurrence: null };
+  const empty = { date: null, startTime: null, endTime: null, recurrence: null, said: nothingSaid, wrong: null };
   try {
     const parsed = read(text, context);
-    return { ...parsed, problem: parsed.title ? null : 'Напиши, что сделать' };
+    return { ...parsed, wrong: null, problem: parsed.title ? null : 'Напиши, что сделать' };
   } catch (error) {
-    if (error instanceof Problem) return { title: text.trim(), ...empty, problem: error.message, hint: null };
+    if (error instanceof Problem) return { title: text.trim(), ...empty, problem: error.message, wrong: error.wrong, hint: null };
     if (error instanceof Unsure) return { title: text.trim(), ...empty, problem: null, hint: error.message };
     throw error;
   }

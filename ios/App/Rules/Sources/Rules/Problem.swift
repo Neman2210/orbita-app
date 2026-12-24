@@ -19,4 +19,9 @@ enum Problem: String, Error {
     case loginUnknown = "login-unknown"
     case logout
     case notInstalled = "not-installed"
+    case micDenied = "mic-denied"
+    case micBusy = "mic-busy"
+    case speechDenied = "speech-denied"
+    case speechOff = "speech-off"
+    case speechUnsupported = "speech-unsupported"
 }

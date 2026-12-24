@@ -42,6 +42,7 @@ const bridge: OrbitaBridge = {
     request: (id, request) => call('http:request', id, request),
     cancel: (id) => call('http:cancel', id),
   },
+  speech: { openTyping: () => call('speech:open-typing') },
   desktop: {
     // Чужие каналы main отклоняет сам: окно виджета и главное окно получают один и тот же мост.
     widgets: {

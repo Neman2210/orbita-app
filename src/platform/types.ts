@@ -316,6 +316,22 @@ export interface PhoneWidgetsApi {
   showsNotes(): Promise<boolean>;
 }
 
+/** События одного прослушивания. После `onEnd` или `onFail` других уже не будет. */
+export interface SpeechEvents {
+  /** Весь распознанный текст с начала, каждый раз заново, а не добавка. */
+  onText(text: string): void;
+  /** Закончено: владельцем, по тишине или системой. */
+  onEnd(text: string): void;
+  onFail(failure: Failure): void;
+}
+
+/** Встроенное распознавание речи системы, только русский. */
+export type SpeechApi =
+  /** iPhone: слушает само приложение. Возвращает «закончить»; отпустить микрофон обязано при любом исходе. */
+  | { readonly kind: 'listen'; listen(events: SpeechEvents): () => void }
+  /** Windows: открывает голосовой ввод системы (Win+H), текст печатается в поле, где стоит курсор. */
+  | { readonly kind: 'system'; openTyping(): Promise<ActionResult> };
+
 export interface Platform {
   readonly kind: PlatformKind;
   readonly secrets: SecretsApi;
@@ -323,6 +339,8 @@ export interface Platform {
   readonly http: HttpApi;
   readonly desktop: DesktopApi | null;
   readonly phoneWidgets?: PhoneWidgetsApi;
+  /** Нет там, где голоса нет: кнопку микрофона тогда не показываем. */
+  readonly speech?: SpeechApi;
   openTarget(target: OpenTarget): Promise<ActionResult>;
   getAppVersion(): Promise<string>;
   /** Открывает раздел в главном окне: так работает нажатие в отдельном виджете. `path` от корня: `/notes/<id>`. */

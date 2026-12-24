@@ -26,6 +26,8 @@
 		0B17A0000012000000000001 /* HttpResponseParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B17A0000011000000000001 /* HttpResponseParser.swift */; };
 		0B17A0000014000000000001 /* HttpRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B17A0000013000000000001 /* HttpRules.swift */; };
 		0B17A0000016000000000001 /* IPAddress.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B17A0000015000000000001 /* IPAddress.swift */; };
+		0B17A0000083000000000001 /* SpeechListener.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B17A0000082000000000001 /* SpeechListener.swift */; };
+		0B17A0000085000000000001 /* SpeechRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B17A0000084000000000001 /* SpeechRules.swift */; };
 		0B17A0000018000000000001 /* Problem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B17A0000017000000000001 /* Problem.swift */; };
 		0B17A0000032000000000001 /* SnapshotStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B17A0000031000000000001 /* SnapshotStore.swift */; };
 		0B17A0000033000000000001 /* SnapshotStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B17A0000031000000000001 /* SnapshotStore.swift */; };
@@ -106,6 +108,8 @@
 		0B17A0000011000000000001 /* HttpResponseParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HttpResponseParser.swift; sourceTree = "<group>"; };
 		0B17A0000013000000000001 /* HttpRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HttpRules.swift; sourceTree = "<group>"; };
 		0B17A0000015000000000001 /* IPAddress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IPAddress.swift; sourceTree = "<group>"; };
+		0B17A0000082000000000001 /* SpeechListener.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechListener.swift; sourceTree = "<group>"; };
+		0B17A0000084000000000001 /* SpeechRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechRules.swift; sourceTree = "<group>"; };
 		0B17A0000017000000000001 /* Problem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Problem.swift; sourceTree = "<group>"; };
 		0B17A0000031000000000001 /* SnapshotStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnapshotStore.swift; sourceTree = "<group>"; };
 		0B17A0000076000000000001 /* MarkStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkStore.swift; sourceTree = "<group>"; };
@@ -204,6 +208,7 @@
 				0B17A0000009000000000001 /* Keychain.swift */,
 				0B17A000000B000000000001 /* Once.swift */,
 				0B17A000000D000000000001 /* OrbitaPlugin.swift */,
+				0B17A0000082000000000001 /* SpeechListener.swift */,
 			);
 			path = Orbita;
 			sourceTree = "<group>";
@@ -216,6 +221,7 @@
 				0B17A0000013000000000001 /* HttpRules.swift */,
 				0B17A0000015000000000001 /* IPAddress.swift */,
 				0B17A0000017000000000001 /* Problem.swift */,
+				0B17A0000084000000000001 /* SpeechRules.swift */,
 				0B17A0000065000000000001 /* Widgets */,
 			);
 			name = Rules;
@@ -405,6 +411,8 @@
 				0B17A0000014000000000001 /* HttpRules.swift in Sources */,
 				0B17A0000016000000000001 /* IPAddress.swift in Sources */,
 				0B17A0000018000000000001 /* Problem.swift in Sources */,
+				0B17A0000083000000000001 /* SpeechListener.swift in Sources */,
+				0B17A0000085000000000001 /* SpeechRules.swift in Sources */,
 				0B17A0000032000000000001 /* SnapshotStore.swift in Sources */,
 				0B17A0000077000000000001 /* MarkStore.swift in Sources */,
 				0B17A000003A000000000001 /* WidgetLink.swift in Sources */,

@@ -35,6 +35,7 @@ async function withSites(page: Page, sites: Sites = demoSites(today)): Promise<v
       },
       secrets: { isPersistent: () => Promise.resolve(false), get: () => Promise.resolve(null), set: ok, delete: ok },
       campus: { openLogin: () => Promise.resolve(failed), get: () => Promise.resolve(failed), logout: () => Promise.resolve(failed) },
+      speech: { openTyping: () => Promise.reject(new Error('В тесте нет')) },
       http: {
         request: async (id, { url }) => {
           window.demo.requests.push(url);

@@ -10,6 +10,7 @@ import { handle, isWidgetWindow } from './ipc/guard.ts';
 import { registerHttp } from './ipc/http.ts';
 import { registerLauncher } from './ipc/launcher.ts';
 import { registerSecrets } from './ipc/secrets.ts';
+import { registerSpeech } from './ipc/speech.ts';
 import { appScheme, setDevServer } from './origin.ts';
 import { resolveAsset } from './resolveAsset.ts';
 import { contentSecurityPolicy } from './shared/csp.ts';
@@ -81,6 +82,7 @@ if (!app.requestSingleInstanceLock()) {
     registerSecrets();
     registerCampus();
     registerHttp();
+    registerSpeech(getMainWindow);
     registerBackground(getMainWindow);
     // Сначала настройка: крестик должен работать правильно с первой секунды.
     const hasTray = await initTray(showMainWindow);
