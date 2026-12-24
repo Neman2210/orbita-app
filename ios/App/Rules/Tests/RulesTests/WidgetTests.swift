@@ -45,15 +45,18 @@ private struct Cases: Decodable {
         let rows: [String]?
     }
 
+    /// `next`, `schedule`, `deadlines` и `updated` есть только у случаев без пар и дел: там пусто везде.
     struct State: Decodable {
         let name: String
         let at: String
-        let next: String
-        let schedule: String
-        let deadlines: String
+        let next: String?
+        let schedule: String?
+        let deadlines: String?
+        let updated: String?
+        let isDoubtful: Bool?
         let plan: String
-        let updated: String
-        let isDoubtful: Bool
+        let planRows: [String]
+        let planUpdated: String
     }
 
     struct Timeline: Decodable { let from: String; let next: [String] }
@@ -183,6 +186,7 @@ final class WidgetTests: XCTestCase {
         let full = try reader()
         XCTAssertEqual(value(full.next(at: morning))?.lesson?.place, "А-101")
         XCTAssertEqual(value(full.next(at: morning))?.following.map { $0.place }, ["онлайн"])
+        XCTAssertEqual(value(full.next(at: morning))?.following.map { $0.spot }, ["онлайн"])
         let rows = try XCTUnwrap(value(full.plan(at: morning))).rows
         XCTAssertEqual(rows.first { $0.title == "Основы звёздной навигации" }?.place, "А-101")
         XCTAssertEqual(rows.first { $0.title == "Купить чай" }?.place, "")
@@ -195,10 +199,23 @@ final class WidgetTests: XCTestCase {
         }
         let lesson = value(WidgetReader(snapshot: snapshot, device: almaty).next(at: morning))?.lesson
         XCTAssertEqual(lesson?.place, "")
+        XCTAssertEqual(lesson?.spot, "")
         XCTAssertEqual(lesson?.detail, "Лекция")
+        // Онлайн с аудиторией: в самой короткой подписи остаётся номер.
+        var mixed = full.snapshot
+        mixed.events = mixed.events.map { event in
+            var both = event
+            both.room = "Аудитория 305"
+            both.isOnline = true
+            return both
+        }
+        let online = value(WidgetReader(snapshot: mixed, device: almaty).next(at: morning))?.lesson
+        XCTAssertEqual(online?.place, "онлайн, Аудитория 305")
+        XCTAssertEqual(online?.spot, "Аудитория 305")
     }
 
-    /// «Пусто», «данные старые» и «ещё не загружалось» это три разных ответа.
+    /// «Пусто», «данные старые» и «ещё не загружалось» это три разных ответа. Подпись «Плана дня» говорит о
+    /// самых старых данных кампуса, есть в нём что показать или нет.
     func testStates() throws {
         let states = try Cases.load().states
         let snapshots = try Cases.stateSnapshots()
@@ -206,8 +223,17 @@ final class WidgetTests: XCTestCase {
         for (state, json) in zip(states, snapshots) {
             let source = WidgetReader(snapshot: try XCTUnwrap(WidgetSnapshot(json: json), state.name), device: almaty)
             let now = try date(state.at)
+            let plan = try XCTUnwrap(value(source.plan(at: now)), state.name)
+            XCTAssertEqual(plan.free, state.plan, state.name)
+            XCTAssertEqual(plan.rows.map { $0.title }, state.planRows, state.name)
+            XCTAssertEqual(plan.updated, state.planUpdated, state.name)
+            // Только дела от кампуса не зависят: там время записи.
+            let own = try XCTUnwrap(value(source.plan(at: now, choice: .tasks)), state.name)
+            XCTAssertEqual(own.updated, "обновлено 08:00", state.name)
+            XCTAssertEqual(own.free, own.rows.isEmpty ? "День свободен" : "На сегодня всё", state.name)
+            guard let free = state.next else { continue }
             let next = try XCTUnwrap(value(source.next(at: now)), state.name)
-            XCTAssertEqual(next.free, state.next, state.name)
+            XCTAssertEqual(next.free, free, state.name)
             XCTAssertEqual(next.isDoubtful, state.isDoubtful, state.name)
             XCTAssertEqual(next.updated, state.updated, state.name)
             XCTAssertEqual(value(source.schedule(at: now))?.free, state.schedule, state.name)
@@ -216,9 +242,6 @@ final class WidgetTests: XCTestCase {
             XCTAssertEqual(list.free, state.deadlines, state.name)
             XCTAssertEqual(list.isDoubtful, state.isDoubtful, state.name)
             XCTAssertEqual(list.updated, state.updated, state.name)
-            XCTAssertEqual(value(source.plan(at: now))?.free, state.plan, state.name)
-            // Только дела и только конкурсы от кампуса не зависят.
-            XCTAssertEqual(value(source.plan(at: now, choice: .tasks))?.free, "День свободен", state.name)
             XCTAssertEqual(value(source.deadlines(at: now, choice: .contests))?.free, "Ближайших сроков нет", state.name)
         }
     }
@@ -251,7 +274,8 @@ final class WidgetTests: XCTestCase {
         let start = try date("2026-12-24T08:30:00+05:00")
         let timeline = source.timeline(from: start) { value(source.schedule(at: $0))?.free }
         XCTAssertEqual(timeline.steps.first?.content, "Пар нет")
-        let old = try XCTUnwrap(timeline.steps.first { $0.content == "Данные старые, войди в кампус" })
+        // Сессия жива: войти не просим, называем день данных.
+        let old = try XCTUnwrap(timeline.steps.first { $0.content == "Данные от 18 декабря" })
         XCTAssertEqual(old.date, try date("2026-12-25T10:00:00+05:00"))
     }
 

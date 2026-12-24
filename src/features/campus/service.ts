@@ -138,6 +138,8 @@ async function save(result: LoadResult, isLate: boolean, rest: readonly CampusSo
     }
     // Запрос со старой сессией закончился уже после входа: просить войти ещё раз незачем.
     if (problem === 'expired' && isLate) return;
+    // Нет сети или очередь не значат, что сессия ожила: это видно только по ответу сайта.
+    const sessionExpired = problem === 'expired' || status.problem === 'expired' || status.sessionExpired === true;
     // Общее пояснение исчезнет с первым же удачным ответом, а эта часть так и останется незагруженной.
     if (problem !== null && problem !== 'expired' && problem !== 'unavailable') {
       for (const part of partsOf[result.source]) parts[part] = missed(problem, (await readPart(part)) !== null, parts[part]);
@@ -145,7 +147,7 @@ async function save(result: LoadResult, isLate: boolean, rest: readonly CampusSo
         if ((await readPart(part)) === null) parts[part] = missed(problem, false, parts[part]);
       }
     }
-    return writeStatus({ ...status, checkedAt, problem, parts });
+    return writeStatus({ ...status, checkedAt, problem, parts, sessionExpired });
   }
 
   const changed = new Set<CampusPart>();
@@ -243,7 +245,7 @@ export async function signIn(): Promise<void> {
   epoch += 1;
   const loader = await getLoader();
   loader.resetAfterLogin();
-  await exclusive(async () => writeStatus({ ...((await readStatus()) ?? newStatus), problem: null }));
+  await exclusive(async () => writeStatus({ ...((await readStatus()) ?? newStatus), problem: null, sessionExpired: false }));
   await load(allSources, true);
 }
 

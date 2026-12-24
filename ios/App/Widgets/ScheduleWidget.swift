@@ -72,6 +72,7 @@ private struct ScheduleView: View {
             title: lesson.title,
             note: small ? joined(idle, start, lesson.detail) : joined(idle, lesson.time, lesson.detail),
             shortNote: small ? joined(idle, start, lesson.place) : joined(idle, lesson.time, lesson.place),
+            shortestNote: small ? joined(idle, start, lesson.spot) : joined(idle, lesson.time, lesson.spot),
             mark: lesson.phase == .now ? ink.accent : ink.tileLine,
             isDim: lesson.phase == .past,
             isCompact: !isLarge

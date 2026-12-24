@@ -105,6 +105,7 @@ private struct PlanView: View {
             title: row.title,
             note: joined(row.time, family == .systemSmall ? "" : row.detail),
             shortNote: joined(row.time, family == .systemSmall ? "" : row.place),
+            shortestNote: joined(row.time, family == .systemSmall ? "" : row.spot),
             mark: ink.mark(row.color),
             isStruck: row.isDone,
             isDim: row.isUnclear,

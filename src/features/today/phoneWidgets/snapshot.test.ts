@@ -30,6 +30,17 @@ const events: ExternalEvent[] = cases.input.events
 const build = (change: Partial<Parameters<typeof buildContent>[0]> = {}) =>
   buildContent({ now, tasks, marks, events, campus: cases.input.campus, ...change });
 const plain = (value: unknown) => JSON.parse(JSON.stringify(value)) as unknown;
+/** Часы Алматы: в примерах телефон дома. */
+const clock = (at: Date) => at.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Almaty' });
+
+function buildState({ campus, events: own, tasks: errands }: (typeof cases.states)[number]) {
+  return build({
+    campus,
+    events: own.map((event) => externalEventSchema.parse({ ...event, id: `${event.source}:${event.externalId}`, updatedAt: 1 })),
+    tasks: errands.map((task) => ({ ...blankTask, ...task }) as Task),
+    marks: [],
+  });
+}
 
 it('снимок из общих примеров ровно такой, какой читает Swift', () => {
   const snapshot: Snapshot = { ...build(), createdAt: now.getTime() };
@@ -107,9 +118,20 @@ it('самый занятый день помещается целиком', () 
 });
 
 it('пусто, данные старые и не загружались различимы и без событий впереди', () => {
-  for (const { name, campus, snapshot } of cases.states) {
-    const content = build({ tasks: [], marks: [], events: [], campus });
-    expect(plain({ ...content, createdAt: now.getTime() }), name).toEqual(snapshot);
+  for (const state of cases.states) expect(plain({ ...buildState(state), createdAt: now.getTime() }), state.name).toEqual(state.snapshot);
+});
+
+it('подпись «Плана дня» в примерах говорит о самых старых данных кампуса, а не о времени записи', () => {
+  for (const state of cases.states) {
+    const { expired, lessonsAt, deadlinesAt } = buildState(state);
+    const missing = lessonsAt === undefined ? (deadlinesAt === undefined ? 'кампус не загружен' : 'нет расписания') : 'нет сроков';
+    if (lessonsAt === undefined || deadlinesAt === undefined) {
+      expect(state.planUpdated, state.name).toBe(expired ? 'нужен вход' : missing);
+      continue;
+    }
+    const at = new Date(Math.min(lessonsAt, deadlinesAt));
+    const day = toIsoDate(at) === toIsoDate(now) ? clock(at) : dayTitle(toIsoDate(at), toIsoDate(now)).replace(/^.*, /, '');
+    expect(state.planUpdated, state.name).toBe(`${expired ? 'нужен вход ·' : 'обновлено'} ${day}`);
   }
 });
 

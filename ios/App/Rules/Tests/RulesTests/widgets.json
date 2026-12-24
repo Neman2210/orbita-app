@@ -71,29 +71,95 @@
   ],
   "states": [
     {
-      "name": "пусто", "at": "2026-12-24T09:00:00+05:00", "next": "Пар нет по 30 декабря", "schedule": "Пар нет", "deadlines": "Ближайших сроков нет", "plan": "День свободен", "updated": "обновлено 08:00", "isDoubtful": false,
+      "name": "пусто", "at": "2026-12-24T09:00:00+05:00", "next": "Пар нет по 30 декабря", "schedule": "Пар нет", "deadlines": "Ближайших сроков нет", "plan": "День свободен", "updated": "обновлено 08:00", "isDoubtful": false, "planRows": [], "planUpdated": "обновлено 08:00",
       "campus": {"isExpired": false, "lessonsAt": 1798081200000, "deadlinesAt": 1798081200000},
+      "events": [],
+      "tasks": [],
       "snapshot": {"version": 1, "createdAt": 1798081200000, "timeZone": "Asia/Almaty", "from": "2026-12-24", "to": "2026-12-30", "campus": true, "lessonsAt": 1798081200000, "deadlinesAt": 1798081200000, "events": [], "tasks": []}
     },
     {
-      "name": "сессия кончилась", "at": "2026-12-24T09:00:00+05:00", "next": "Данные старые, войди в кампус", "schedule": "Данные старые, войди в кампус", "deadlines": "Данные старые, войди в кампус", "plan": "Данные старые, войди в кампус", "updated": "нужен вход · 10 декабря", "isDoubtful": true,
+      "name": "сессия кончилась", "at": "2026-12-24T09:00:00+05:00", "next": "Данные старые, войди в кампус", "schedule": "Данные старые, войди в кампус", "deadlines": "Данные старые, войди в кампус", "plan": "Данные старые, войди в кампус", "updated": "нужен вход · 10 декабря", "isDoubtful": true, "planRows": [], "planUpdated": "нужен вход · 10 декабря",
       "campus": {"isExpired": true, "lessonsAt": 1796871600000, "deadlinesAt": 1796871600000},
+      "events": [],
+      "tasks": [],
       "snapshot": {"version": 1, "createdAt": 1798081200000, "timeZone": "Asia/Almaty", "from": "2026-12-24", "to": "2026-12-30", "campus": true, "expired": true, "lessonsAt": 1796871600000, "deadlinesAt": 1796871600000, "events": [], "tasks": []}
     },
     {
-      "name": "сессия кончилась, данные сегодняшние", "at": "2026-12-24T09:00:00+05:00", "next": "Данные старые, войди в кампус", "schedule": "Данные старые, войди в кампус", "deadlines": "Данные старые, войди в кампус", "plan": "Данные старые, войди в кампус", "updated": "нужен вход · 08:00", "isDoubtful": true,
+      "name": "сессия кончилась, данные сегодняшние", "at": "2026-12-24T09:00:00+05:00", "next": "Данные старые, войди в кампус", "schedule": "Данные старые, войди в кампус", "deadlines": "Данные старые, войди в кампус", "plan": "Данные старые, войди в кампус", "updated": "нужен вход · 08:00", "isDoubtful": true, "planRows": [], "planUpdated": "нужен вход · 08:00",
       "campus": {"isExpired": true, "lessonsAt": 1798081200000, "deadlinesAt": 1798081200000},
+      "events": [],
+      "tasks": [],
       "snapshot": {"version": 1, "createdAt": 1798081200000, "timeZone": "Asia/Almaty", "from": "2026-12-24", "to": "2026-12-30", "campus": true, "expired": true, "lessonsAt": 1798081200000, "deadlinesAt": 1798081200000, "events": [], "tasks": []}
     },
     {
-      "name": "давно не обновлялось", "at": "2026-12-24T09:00:00+05:00", "next": "Данные старые, войди в кампус", "schedule": "Данные старые, войди в кампус", "deadlines": "Данные старые, войди в кампус", "plan": "Данные старые, войди в кампус", "updated": "обновлено 10 декабря", "isDoubtful": true,
+      "name": "давно не обновлялось", "at": "2026-12-24T09:00:00+05:00", "next": "Данные от 10 декабря", "schedule": "Данные от 10 декабря", "deadlines": "Данные от 10 декабря", "plan": "Данные от 10 декабря", "updated": "обновлено 10 декабря", "isDoubtful": true, "planRows": [], "planUpdated": "обновлено 10 декабря",
       "campus": {"isExpired": false, "lessonsAt": 1796871600000, "deadlinesAt": 1796871600000},
+      "events": [],
+      "tasks": [],
       "snapshot": {"version": 1, "createdAt": 1798081200000, "timeZone": "Asia/Almaty", "from": "2026-12-24", "to": "2026-12-30", "campus": true, "lessonsAt": 1796871600000, "deadlinesAt": 1796871600000, "events": [], "tasks": []}
     },
     {
-      "name": "ещё не загружалось", "at": "2026-12-24T09:00:00+05:00", "next": "Расписание ещё не загружалось", "schedule": "Расписание ещё не загружалось", "deadlines": "Сроки ещё не загружались", "plan": "Расписание ещё не загружалось", "updated": "", "isDoubtful": true,
+      "name": "ещё не загружалось", "at": "2026-12-24T09:00:00+05:00", "next": "Расписание ещё не загружалось", "schedule": "Расписание ещё не загружалось", "deadlines": "Сроки ещё не загружались", "plan": "Расписание ещё не загружалось", "updated": "", "isDoubtful": true, "planRows": [], "planUpdated": "кампус не загружен",
       "campus": {"isExpired": false, "lessonsAt": null, "deadlinesAt": null},
+      "events": [],
+      "tasks": [],
       "snapshot": {"version": 1, "createdAt": 1798081200000, "timeZone": "Asia/Almaty", "from": "2026-12-24", "to": "2026-12-30", "campus": true, "events": [], "tasks": []}
+    },
+    {
+      "name": "пара из кеша, сессия кончилась", "at": "2026-12-24T09:00:00+05:00", "plan": "На сегодня всё", "planRows": ["Основы навигации"], "planUpdated": "нужен вход · 14 декабря",
+      "campus": {"isExpired": true, "lessonsAt": 1797217200000, "deadlinesAt": 1797217200000},
+      "events": [{"externalId": "a", "source": "campus", "kind": "lecture", "title": "Основы навигации", "date": "2026-12-24", "startTime": "10:00", "endTime": "10:50", "room": "А-101"}],
+      "tasks": [],
+      "snapshot": {"version": 1, "createdAt": 1798081200000, "timeZone": "Asia/Almaty", "from": "2026-12-24", "to": "2026-12-30", "campus": true, "expired": true, "lessonsAt": 1797217200000, "deadlinesAt": 1797217200000, "events": [{"day": "2026-12-24", "start": "10:00", "end": "10:50", "kind": "lecture", "source": "campus", "title": "Основы навигации", "room": "А-101"}], "tasks": []}
+    },
+    {
+      "name": "пара из кеша, расписание старше сроков", "at": "2026-12-24T09:00:00+05:00", "plan": "На сегодня всё", "planRows": ["Основы навигации"], "planUpdated": "обновлено 14 декабря",
+      "campus": {"isExpired": false, "lessonsAt": 1797217200000, "deadlinesAt": 1798081200000},
+      "events": [{"externalId": "a", "source": "campus", "kind": "lecture", "title": "Основы навигации", "date": "2026-12-24", "startTime": "10:00", "endTime": "10:50", "room": "А-101"}],
+      "tasks": [],
+      "snapshot": {"version": 1, "createdAt": 1798081200000, "timeZone": "Asia/Almaty", "from": "2026-12-24", "to": "2026-12-30", "campus": true, "lessonsAt": 1797217200000, "deadlinesAt": 1798081200000, "events": [{"day": "2026-12-24", "start": "10:00", "end": "10:50", "kind": "lecture", "source": "campus", "title": "Основы навигации", "room": "А-101"}], "tasks": []}
+    },
+    {
+      "name": "пара из кеша, сроки старше расписания", "at": "2026-12-24T09:00:00+05:00", "plan": "На сегодня всё", "planRows": ["Основы навигации"], "planUpdated": "обновлено 07:00",
+      "campus": {"isExpired": false, "lessonsAt": 1798081200000, "deadlinesAt": 1798077600000},
+      "events": [{"externalId": "a", "source": "campus", "kind": "lecture", "title": "Основы навигации", "date": "2026-12-24", "startTime": "10:00", "endTime": "10:50", "room": "А-101"}],
+      "tasks": [],
+      "snapshot": {"version": 1, "createdAt": 1798081200000, "timeZone": "Asia/Almaty", "from": "2026-12-24", "to": "2026-12-30", "campus": true, "lessonsAt": 1798081200000, "deadlinesAt": 1798077600000, "events": [{"day": "2026-12-24", "start": "10:00", "end": "10:50", "kind": "lecture", "source": "campus", "title": "Основы навигации", "room": "А-101"}], "tasks": []}
+    },
+    {
+      "name": "дело есть, расписание не загружалось", "at": "2026-12-24T09:00:00+05:00", "plan": "На сегодня всё", "planRows": ["Купить чай"], "planUpdated": "нет расписания",
+      "campus": {"isExpired": false, "lessonsAt": null, "deadlinesAt": 1798081200000},
+      "events": [],
+      "tasks": [{"id": "00000000-0000-4000-8000-000000000009", "title": "Купить чай", "date": "2026-12-24"}],
+      "snapshot": {"version": 1, "createdAt": 1798081200000, "timeZone": "Asia/Almaty", "from": "2026-12-24", "to": "2026-12-30", "campus": true, "deadlinesAt": 1798081200000, "events": [], "tasks": [{"day": "2026-12-24", "title": "Купить чай", "carries": true}]}
+    },
+    {
+      "name": "дело есть, расписание старое", "at": "2026-12-24T09:00:00+05:00", "plan": "На сегодня всё", "planRows": ["Купить чай"], "planUpdated": "обновлено 14 декабря",
+      "campus": {"isExpired": false, "lessonsAt": 1797217200000, "deadlinesAt": 1798081200000},
+      "events": [],
+      "tasks": [{"id": "00000000-0000-4000-8000-000000000009", "title": "Купить чай", "date": "2026-12-24"}],
+      "snapshot": {"version": 1, "createdAt": 1798081200000, "timeZone": "Asia/Almaty", "from": "2026-12-24", "to": "2026-12-30", "campus": true, "lessonsAt": 1797217200000, "deadlinesAt": 1798081200000, "events": [], "tasks": [{"day": "2026-12-24", "title": "Купить чай", "carries": true}]}
+    },
+    {
+      "name": "сроки не загружались", "at": "2026-12-24T09:00:00+05:00", "plan": "Сроки ещё не загружались", "planRows": [], "planUpdated": "нет сроков",
+      "campus": {"isExpired": false, "lessonsAt": 1798081200000, "deadlinesAt": null},
+      "events": [],
+      "tasks": [],
+      "snapshot": {"version": 1, "createdAt": 1798081200000, "timeZone": "Asia/Almaty", "from": "2026-12-24", "to": "2026-12-30", "campus": true, "lessonsAt": 1798081200000, "events": [], "tasks": []}
+    },
+    {
+      "name": "сроки старые, расписание свежее", "at": "2026-12-24T09:00:00+05:00", "plan": "Данные от 14 декабря", "planRows": [], "planUpdated": "обновлено 14 декабря",
+      "campus": {"isExpired": false, "lessonsAt": 1798081200000, "deadlinesAt": 1797217200000},
+      "events": [],
+      "tasks": [],
+      "snapshot": {"version": 1, "createdAt": 1798081200000, "timeZone": "Asia/Almaty", "from": "2026-12-24", "to": "2026-12-30", "campus": true, "lessonsAt": 1798081200000, "deadlinesAt": 1797217200000, "events": [], "tasks": []}
+    },
+    {
+      "name": "сессия кончилась, сроки не загружались", "at": "2026-12-24T09:00:00+05:00", "plan": "Сроки ещё не загружались", "planRows": [], "planUpdated": "нужен вход",
+      "campus": {"isExpired": true, "lessonsAt": 1798081200000, "deadlinesAt": null},
+      "events": [],
+      "tasks": [],
+      "snapshot": {"version": 1, "createdAt": 1798081200000, "timeZone": "Asia/Almaty", "from": "2026-12-24", "to": "2026-12-30", "campus": true, "expired": true, "lessonsAt": 1798081200000, "events": [], "tasks": []}
     }
   ],
   "exams": [

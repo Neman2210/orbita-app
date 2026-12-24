@@ -33,6 +33,11 @@ const statusSchema = z.object({
   checkedAt: z.number().nullable(),
   /** Когда последний раз пришли данные. */
   loadedAt: z.number().nullable(),
+  /**
+   * Сессия кончилась и сайт с тех пор не ответил. `problem` следующая неудача перепишет, например на «нет сети».
+   * Читают только виджеты iPhone.
+   */
+  sessionExpired: z.boolean().optional(),
   parts: z.record(z.string(), partStateSchema),
 });
 type StoredStatus = z.output<typeof statusSchema>;
@@ -79,7 +84,7 @@ export async function readFreshness(): Promise<CampusFreshness | null> {
   const at = async (part: 'schedule' | 'assignments') =>
     status.parts[part]?.result === 'not-shared' ? null : ((await readPart(part))?.fetchedAt ?? null);
   const [lessonsAt, deadlinesAt] = await Promise.all([at('schedule'), at('assignments')]);
-  return { isExpired: status.problem === 'expired', lessonsAt, deadlinesAt };
+  return { isExpired: status.problem === 'expired' || status.sessionExpired === true, lessonsAt, deadlinesAt };
 }
 
 export interface Stored<P extends CampusPart> {

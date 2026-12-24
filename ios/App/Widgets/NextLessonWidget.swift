@@ -85,7 +85,7 @@ private struct NextLessonView: View {
                     .privacySensitive()
                 // При отсчёте время начала стоит здесь, иначе оно уже сказано крупно.
                 let start = next.countdown == nil ? "" : lesson.start
-                FitLine(full: joined(start, lesson.detail), short: joined(start, lesson.place))
+                FitLine(full: joined(start, lesson.detail), short: joined(start, lesson.place), shortest: joined(start, lesson.spot))
                     .font(.orbita(Fit.note))
                     .foregroundStyle(ink.secondary)
                     .privacySensitive()
@@ -107,6 +107,7 @@ private struct NextLessonView: View {
                     title: lesson.title,
                     note: joined(lesson.start, lesson.detail),
                     shortNote: joined(lesson.start, lesson.place),
+                    shortestNote: joined(lesson.start, lesson.spot),
                     mark: ink.mark(nil),
                     isCompact: true,
                     titleLines: 2
@@ -163,7 +164,8 @@ private struct NextLessonView: View {
                 Text(lesson.title).font(.orbita(14, .semibold)).privacySensitive()
                 FitLine(
                     full: joined(next.countdown == nil ? "" : lesson.start, lesson.detail),
-                    short: joined(next.countdown == nil ? "" : lesson.start, lesson.place)
+                    short: joined(next.countdown == nil ? "" : lesson.start, lesson.place),
+                    shortest: joined(next.countdown == nil ? "" : lesson.start, lesson.spot)
                 )
                 .font(.orbita(12))
                 .privacySensitive()

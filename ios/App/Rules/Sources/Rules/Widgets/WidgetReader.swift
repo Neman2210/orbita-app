@@ -50,6 +50,8 @@ struct LessonRow: Equatable {
     var detail: String
     /// «онлайн, А-101», без вида занятия: на случай, когда `detail` не помещается по ширине.
     var place: String
+    /// Только «А-101», без аудитории «онлайн»: на случай, когда тесно и `place`.
+    var spot: String
     /// «09:00–10:30».
     var time: String
     /// «09:00» или «–».
@@ -100,8 +102,10 @@ struct PlanRow: Equatable {
     var time: String
     /// «Лекция, А-101». У дел пусто: описание в снимок не попадает.
     var detail: String
-    /// «А-101», без вида: на случай, когда `detail` не помещается по ширине.
+    /// «онлайн, А-101», без вида: на случай, когда `detail` не помещается по ширине.
     var place: String
+    /// Только аудитория, без неё «онлайн».
+    var spot: String
     /// Имя цвета пометки. `nil`: цвет темы.
     var color: String?
     var isDone: Bool
@@ -190,14 +194,39 @@ struct WidgetReader {
     }
 
     /// Почему «ничего нет» может быть неправдой. `nil`: данным можно верить.
+    /// Войти просим, только когда сессия кончилась: при живой данные обновятся сами.
     private func distrust(_ loaded: Date?, never: String, now: Date) -> String? {
         guard let loaded else { return never }
-        let isOld = snapshot.isExpired || now.timeIntervalSince(loaded) >= WidgetReader.staleAfter
-        return isOld ? "Данные старые, войди в кампус" : nil
+        if snapshot.isExpired { return "Данные старые, войди в кампус" }
+        let isOld = now.timeIntervalSince(loaded) >= WidgetReader.staleAfter
+        return isOld ? "Данные от \(Russian.moment(loaded, now: now, in: device))" : nil
     }
 
     private func lessonDoubt(now: Date) -> String? {
         distrust(snapshot.lessonsAt, never: "Расписание ещё не загружалось", now: now)
+    }
+
+    private func deadlineDoubt(now: Date) -> String? {
+        distrust(snapshot.deadlinesAt, never: "Сроки ещё не загружались", now: now)
+    }
+
+    /// Для «Плана дня» с парами и сроками: чего-то не было совсем, или старше всего что-то из двух.
+    private func planDoubt(now: Date) -> String? {
+        guard let lessons = snapshot.lessonsAt else { return lessonDoubt(now: now) }
+        guard let deadlines = snapshot.deadlinesAt else { return deadlineDoubt(now: now) }
+        return distrust(min(lessons, deadlines), never: "", now: now)
+    }
+
+    /// Подпись «Плана дня» с парами и сроками: по самым старым из них. Чего нет совсем, то названо.
+    private func planStamp(now: Date) -> String {
+        let missing: String
+        switch (snapshot.lessonsAt, snapshot.deadlinesAt) {
+        case let (.some(lessons), .some(deadlines)): return fetched(min(lessons, deadlines), now: now)
+        case (.none, .none): missing = "кампус не загружен"
+        case (.none, .some): missing = "нет расписания"
+        case (.some, .none): missing = "нет сроков"
+        }
+        return snapshot.isExpired ? "нужен вход" : missing
     }
 
     /// «09:00–10:30», «09:00». `nil`: времени нет.
@@ -242,6 +271,7 @@ struct WidgetReader {
             title: event.title,
             detail: detail(event),
             place: place(event),
+            spot: spot(event),
             time: range(event.start, event.end) ?? "время не указано",
             start: event.start.map(ClockTime.text) ?? "–",
             phase: phase,
@@ -262,6 +292,11 @@ struct WidgetReader {
 
     private func place(_ event: WidgetSnapshot.Event) -> String {
         [event.isOnline ? "онлайн" : nil, event.room].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    /// Номер аудитории нужнее слова «онлайн».
+    private func spot(_ event: WidgetSnapshot.Event) -> String {
+        event.room ?? (event.isOnline ? "онлайн" : "")
     }
 
     /// Идущее или ближайшее занятие. При наложении важнее то, что началось последним.
@@ -363,6 +398,7 @@ struct WidgetReader {
                 time: time,
                 detail: detail(event),
                 place: place(event),
+                spot: spot(event),
                 color: event.isUnclear ? "gray" : WidgetReader.color(event.kind),
                 isDone: event.isDone,
                 isUnclear: event.isUnclear,
@@ -392,6 +428,7 @@ struct WidgetReader {
             time: errand.day < today ? Russian.pastDay(errand.day, today: today) : time,
             detail: "",
             place: "",
+            spot: "",
             color: errand.color,
             isDone: errand.isDone,
             isUnclear: false,
@@ -428,15 +465,17 @@ struct WidgetReader {
             rows += own.filter { $0.isDone }.map { row($0, today: today) }
         }
         var free = choice == .top3 ? "Топ-3 не выбран" : items.isEmpty ? "День свободен" : "На сегодня всё"
-        // Без расписания день только выглядит свободным.
-        if choice == .all, items.isEmpty, snapshot.isCampusConnected, let doubt = lessonDoubt(now: now) { free = doubt }
+        // Свои дела свежие на момент записи, а пары и сроки только на момент ответа кампуса.
+        let usesCampus = choice == .all && snapshot.isCampusConnected
+        // Без свежих расписания и сроков день только выглядит свободным.
+        if usesCampus, waiting.isEmpty, let doubt = planDoubt(now: now) { free = doubt }
         return .value(DayPlan(
             left: waiting.filter { !$0.row.isUnclear }.count,
             done: items.filter { $0.isOver }.count,
             rows: rows,
             top: Array(top.prefix(3)),
             free: free,
-            updated: written(now: now, hasCampusTime: choice == .all)
+            updated: usesCampus ? planStamp(now: now) : written(now: now, hasCampusTime: choice == .all)
         ))
     }
 
@@ -474,7 +513,7 @@ struct WidgetReader {
         }
         let usesCampus = choice != .contests && snapshot.isCampusConnected
         let doubt = usesCampus && rows.isEmpty
-            ? distrust(snapshot.deadlinesAt, never: "Сроки ещё не загружались", now: now)
+            ? deadlineDoubt(now: now)
             : nil
         var stamp = written(now: now, hasCampusTime: choice != .contests)
         if usesCampus { stamp = snapshot.deadlinesAt == nil ? "кампус не загружен" : fetched(snapshot.deadlinesAt, now: now) }

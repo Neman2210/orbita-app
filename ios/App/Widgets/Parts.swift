@@ -170,16 +170,18 @@ struct FitRows<Row, Line: View>: View {
     }
 }
 
-/// Одна строка подписи: полная, а если не помещается по ширине, короткая. Так аудитория не теряется из-за
-/// вида занятия. Короткая, которой тоже тесно, ужимается.
+/// Одна строка подписи: полная, а если не помещается по ширине, короче. Сначала уходит вид занятия, потом
+/// «онлайн»: номер аудитории остаётся. Самая короткая, которой тоже тесно, ужимается.
 struct FitLine: View {
     let full: String
     let short: String
+    let shortest: String
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
             Text(full)
             Text(short)
+            Text(shortest)
         }
         .lineLimit(1)
         .minimumScaleFactor(Fit.scale)
@@ -192,6 +194,8 @@ struct ListLine: View {
     let note: String
     /// Подпись на случай, когда `note` не помещается по ширине.
     var shortNote: String? = nil
+    /// И когда тесно даже `shortNote`.
+    var shortestNote: String? = nil
     var mark: Color
     var isStruck = false
     var isDim = false
@@ -219,7 +223,7 @@ struct ListLine: View {
                     .lineLimit(titleLines)
                     .privacySensitive()
                 if !note.isEmpty {
-                    FitLine(full: note, short: shortNote ?? note)
+                    FitLine(full: note, short: shortNote ?? note, shortest: shortestNote ?? shortNote ?? note)
                         .font(.orbita(isCompact ? Fit.compactNote : Fit.note))
                         .foregroundStyle(ink.secondary)
                         .privacySensitive()
