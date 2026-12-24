@@ -137,6 +137,18 @@ export async function cycleBackground(): Promise<string | null> {
   return next === 'solid' ? null : snapshot.problem;
 }
 
+/** Выбор фона, сделанный в окне «Орбиты», для окон на рабочем столе: меняется вместе с ним. */
+export function useAppBackgroundMode(): BackgroundMode {
+  return useSyncExternalStore(
+    (listener) => {
+      // Событие приходит только в другие окна, а выбирают фон в главном.
+      window.addEventListener('storage', listener);
+      return () => window.removeEventListener('storage', listener);
+    },
+    () => readChoice().mode,
+  );
+}
+
 export function useBackground() {
   const current = useSyncExternalStore(
     (listener) => {

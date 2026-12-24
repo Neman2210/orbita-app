@@ -12,6 +12,11 @@
   grid-auto-rows: 82px;
 }
 
+/* Большой монитор целиком: обычный набор виджетов помещается без прокрутки. */
+.huge {
+  grid-auto-rows: clamp(100px, 7.6vh, 170px);
+}
+
 .slot {
   min-width: 0;
   min-height: 0;

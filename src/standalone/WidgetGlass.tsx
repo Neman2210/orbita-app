@@ -1,11 +1,8 @@
 import { useEffect, useRef } from 'react';
-import { placeImage } from '@/app/background/placeImage';
 import type { BackgroundState } from '@/platform';
+import { useViewport } from './useLook';
+import { drawBlurred, drawSharp, openPicture } from './wallpaper';
 import styles from './StandaloneWidget.module.css';
-
-/** Размытая картинка рисуется мелко и растягивается: на вид то же, а памяти в десятки раз меньше. */
-const scale = 1 / 6;
-const blur = 5;
 
 /** Стекло: размытые обои ровно под окном. Углы вокруг карточки остаются прозрачными. */
 export function WidgetGlass({ image, fit, color, display }: BackgroundState) {
@@ -15,34 +12,17 @@ export function WidgetGlass({ image, fit, color, display }: BackgroundState) {
   useEffect(() => {
     const target = canvas.current;
     if (!image || !target) return;
-    let ignore = false;
-    const picture = new Image();
-    picture.src = image;
-    picture.decode().then(
-      () => {
-        const context = target.getContext('2d');
-        if (ignore || !context) return;
-        target.width = Math.round(width * scale);
-        target.height = Math.round(height * scale);
-        context.scale(scale, scale);
-        const places = placeImage(fit, picture, { width, height }, devicePixelRatio);
-        const draw = () => {
-          for (const { x, y, width: w, height: h } of places) context.drawImage(picture, x, y, w, h);
-        };
-        draw();
-        // Поверх резкой: у самого края размытие прозрачно.
-        context.filter = `blur(${blur}px) saturate(1.25)`;
-        draw();
-      },
-      // Картинка не открылась: под подложкой видны сами обои, без размытия.
-      () => undefined,
-    );
-    return () => {
-      ignore = true;
+    const stop = new AbortController();
+    void openPicture(image, stop.signal).then((picture) => {
+      if (!picture) return;
+      drawBlurred(target, picture, { fit, color, width, height });
       picture.src = '';
+    });
+    return () => {
+      stop.abort();
       target.width = target.height = 0;
     };
-  }, [image, fit, width, height]);
+  }, [image, fit, color, width, height]);
 
   return (
     <div className={styles.glass} aria-hidden>
@@ -56,6 +36,42 @@ export function WidgetGlass({ image, fit, color, display }: BackgroundState) {
       >
         {image && <canvas ref={canvas} />}
       </div>
+    </div>
+  );
+}
+
+/** Сколько держать открытую картинку: пока окно тащат, она нужна на каждом шаге. */
+const keepFor = 3_000;
+
+/** «Прозрачный»: резкие обои, только кусок под окном. Рисуются, а не просвечивают: под виджетом может лежать страница «Сегодня». */
+export function WidgetClear({ image, fit, color, display }: BackgroundState) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const opened = useRef<{ url: string; picture: HTMLImageElement } | null>(null);
+  const view = useViewport();
+  const { x, y, width, height } = display;
+
+  useEffect(() => {
+    const target = canvas.current;
+    if (!image || !target) return;
+    const stop = new AbortController();
+    const draw = async () => {
+      const known = opened.current?.url === image ? opened.current.picture : await openPicture(image, stop.signal);
+      if (!known || stop.signal.aborted) return;
+      opened.current = { url: image, picture: known };
+      drawSharp(target, known, { fit, color, width, height }, { x: -x, y: -y, ...view });
+    };
+    void draw();
+    const release = setTimeout(() => (opened.current = null), keepFor);
+    return () => {
+      // Прерывание закрыло бы и картинку, которую держим для следующего шага.
+      if (!opened.current) stop.abort();
+      clearTimeout(release);
+    };
+  }, [image, fit, color, width, height, x, y, view]);
+
+  return (
+    <div className={styles.glass} aria-hidden style={{ background: color }}>
+      {image && <canvas ref={canvas} />}
     </div>
   );
 }

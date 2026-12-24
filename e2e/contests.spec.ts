@@ -51,9 +51,13 @@ async function withSites(page: Page, sites: Sites = demoSites(today)): Promise<v
       },
       desktop: {
         widgets: {
-          get: () => Promise.resolve({ widgets: [], screens: [], editing: false, blocked: false }),
-          add: ok,
-          update: ok,
+          get: () =>
+            Promise.resolve({ widgets: [], look: { background: 'app', opacity: 82 }, canRestore: false, screens: [], editing: false, blocked: false }),
+          add: () => Promise.resolve({ ok: true }),
+          update: () => Promise.resolve({ ok: true }),
+          setLook: ok,
+          arrange: () => Promise.resolve({ ok: true }),
+          restore: ok,
           shift: ok,
           remove: ok,
           setEditing: ok,
@@ -62,10 +66,13 @@ async function withSites(page: Page, sites: Sites = demoSites(today)): Promise<v
         widgetWindow: {
           get: () => Promise.reject(new Error('В тесте нет')),
           drag: ok,
-          resize: ok,
+          resize: () => Promise.resolve({ ok: true }),
           remove: ok,
           finishEditing: ok,
+          arrange: () => Promise.resolve({ ok: true }),
+          restore: ok,
           focus: ok,
+          type: ok,
           onState: () => () => undefined,
         },
         pickProgram: () => Promise.resolve(null),

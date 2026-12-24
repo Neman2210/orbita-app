@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { _electron } from '@playwright/test';
 
 /**
- * Память и процессор виджетов в покое, около минуты: `node scripts/measure-widgets.mjs <картинка вместо обоев>`.
+ * Память и процессор виджетов в покое, около двух минут: `node scripts/measure-widgets.mjs <картинка вместо обоев>`.
  * Нужна свежая сборка. Окна невидимые, профиль временный, обои владельца не читаются.
  * Процессор считается в процентах одного ядра, память это личные байты процессов.
  */
@@ -24,7 +24,7 @@ const app = await _electron.launch({
   args: ['--host-resolver-rules=MAP *.example.edu ~NOTFOUND', '.'],
   env: { ...process.env, ORBITA_USER_DATA: profile, ORBITA_HIDDEN: '1', ORBITA_WALLPAPER: picture },
 });
-const limit = setTimeout(() => app.process().kill(), 120_000);
+const limit = setTimeout(() => app.process().kill(), 240_000);
 
 /** Отрезки по 5 секунд: средний показывает покой, наибольший разброс. */
 async function measure(title, samples) {
@@ -58,6 +58,18 @@ async function measure(title, samples) {
   );
 }
 
+/** Сколько ждать курсора после нажатия на поле: первый раз окно создаётся, потом только показывается. */
+async function typing() {
+  const today = app.windows().find((one) => one.url().includes('/widget/today?'));
+  const from = performance.now();
+  const opened = app.waitForEvent('window');
+  await today.evaluate(() =>
+    globalThis.orbita.desktop.widgetWindow.type({ widget: 'today-inbox', size: 'M', x: 40, y: 40, width: 460, height: 380 }),
+  );
+  await (await opened).locator('input:focus').waitFor();
+  console.log(`Поле ввода готово через ${Math.round(performance.now() - from)} мс`);
+}
+
 try {
   const page = await app.firstWindow();
   await page.locator('main h1').waitFor();
@@ -65,10 +77,16 @@ try {
   await page.waitForTimeout(12_000);
   await measure('Только главное окно', 4);
   for (const [widget, size] of kinds) {
-    await page.evaluate(([id, one]) => globalThis.orbita.desktop.widgets.add(id, one), [widget, size]);
+    await page.evaluate(([id, one]) => globalThis.orbita.desktop.widgets.add(id, one, false), [widget, size]);
   }
   await page.waitForTimeout(12_000);
   await measure('И семь виджетов', 6);
+  await page.evaluate(() => globalThis.orbita.desktop.widgets.add('today', 'XL', false));
+  await page.waitForTimeout(12_000);
+  await measure('И страница «Сегодня»', 6);
+  await typing();
+  await page.waitForTimeout(8_000);
+  await measure('И спрятанное окно для ввода', 4);
 } finally {
   clearTimeout(limit);
   await app.close().catch(() => undefined);

@@ -1,0 +1,22 @@
+/* Прокрутка без полосы: на обоях она выглядела бы мусором. */
+.page {
+  height: 100dvh;
+  padding: var(--gap);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+/* Окно ещё лежит поверх остальных: до своего места в порядке окон ничего не видно. */
+.page[data-placed='false'] {
+  visibility: hidden;
+}
+
+/* Подложка и стекло только под карточками. Сквозь меню и окна страницы обои не просвечивают. */
+.transparent {
+  --backing-fill:
+    linear-gradient(color-mix(in srgb, var(--bg) var(--backing), transparent) 0 100%),
+    var(--glass-image, none) var(--glass-place, 0 0) var(--glass-repeat, no-repeat) fixed;
+  --glass: color-mix(in srgb, var(--solid) var(--glass-share), transparent);
+  --glass-raised: color-mix(in srgb, var(--solid) var(--raised-share), transparent);
+}
