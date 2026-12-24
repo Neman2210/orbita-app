@@ -300,6 +300,64 @@ it('шапка и подписи «обновлено» помещаются в 
   expect(regular.width('время Алматы, обновлено 22 декабря', Fit.stamp)).toBeGreaterThan(narrow);
 });
 
+it('«Мой день»: строки не выше отведённого, время и место в короткой строке не обрезаны', () => {
+  const rules = readFileSync('ios/App/Rules/Sources/Rules/Widgets/BoardLayout.swift', 'utf8');
+  const size = (name: string) => Number(new RegExp(`static let ${name}: Double = ([\\d.]+)`).exec(rules)?.[1]);
+  expect(line(Fit.title, semibold)).toBeLessThanOrEqual(size('title'));
+  expect(line(Fit.note)).toBeLessThanOrEqual(size('note'));
+  for (const name of ['caption', 'label'] as const) expect(line(Fit.caption, semibold)).toBeLessThanOrEqual(size(name));
+  // Плитка: значок 20 pt, зазор 4, подпись 11 pt и поля по 4.
+  expect(systemLine(20) + 4 + line(Fit.caption, semibold) + 8).toBeLessThanOrEqual(size('tile'));
+  // Отсчёт 22 pt стоит справа от двух строк.
+  expect(systemLine(22)).toBeLessThanOrEqual(size('title') + size('note'));
+
+  for (const { name, large } of screens) {
+    const width = large - 2 * Fit.margin;
+    // Полоска 3 и зазор 6, между названием и подписью ещё 6.
+    const row = width - 9;
+    const shrunk = (text: string, font: Font, kegel: number) => font.width(text, kegel) * Fit.scale;
+    for (const title of titles) {
+      for (const brief of ['10:00 · А-101', `10:00 · ${room}`, 'идёт · онлайн', 'завтра, до 18:00', 'до 18:00']) {
+        expect(shrunk(title, semibold, Fit.title) + 6 + regular.width(brief, Fit.note), `${title}, ${brief}, ${name}`).toBeLessThanOrEqual(row);
+      }
+      // Название сжимается последним: самая длинная подпись оставляет ему больше половины строки.
+      expect(regular.width('пт, 8 января 2027, до полуночи', Fit.note), name).toBeLessThanOrEqual(row * 0.6);
+      // Рядом с отсчётом: 92 pt и зазор 10.
+      expect(shrunk(title, semibold, Fit.title), `${title}, ${name}`).toBeLessThanOrEqual(row - 102);
+    }
+    // Название места длиннее 16 знаков обрезает само правило, иначе оно вытеснило бы название пары.
+    expect(regular.width(`10:00 · ${'Ш'.repeat(15)}…`, Fit.note)).toBeLessThanOrEqual(row * 0.75);
+
+    const icon = 19;
+    for (const [title, stamp] of [
+      ['Расписание · пн, 28 декабря · ещё 12', 'обновлено вчера, 14:05'],
+      ['Расписание · завтра · ещё 3', 'нужен вход · вчера, 14:05'],
+      ['Расписание · сегодня · ещё 3', 'Алматы · обн. вчера, 06:00'],
+      ['План дня · осталось 12', 'Алматы · обн. 22 декабря'],
+      ['Дедлайны · ещё 24', 'нужен вход · 22 декабря'],
+      ['До конца экзамена', 'обновлено 22 декабря'],
+    ] as const) {
+      const needed = shrunk(title, semibold, Fit.caption) + shrunk(stamp, regular, Fit.stamp) + icon + 6;
+      expect(needed, `${title}, ${stamp}, ${name}`).toBeLessThanOrEqual(width);
+    }
+    const button = semibold.width('Написать', Fit.caption) + 20 + 4 + 14;
+    expect(semibold.width('Заметки · ещё 1234', Fit.caption) + icon + 8 + button, name).toBeLessThanOrEqual(width);
+
+    const phrases = [
+      ...readFileSync('ios/App/Rules/Sources/Rules/Widgets/Board.swift', 'utf8').matchAll(/phrase = [^\n]*?"([^"\\\n]+)"/g),
+      ...readFileSync('ios/App/Rules/Sources/Rules/Widgets/WidgetReader.swift', 'utf8').matchAll(/"([А-ЯЁ][^"\\\n]{8,})"/g),
+    ].map(([, text = '']) => text);
+    expect(phrases).toContain('Появятся, когда откроешь «Орбиту»');
+    expect(phrases).toContain('Данные старые, войди в кампус');
+    for (const text of [...phrases, 'Пар нет по 30 декабря', '121 заметка в «Орбите»']) {
+      expect(semibold.width(text, Fit.title), `${text}, ${name}`).toBeLessThanOrEqual(width);
+    }
+  }
+  const view = readFileSync(`${widgets}/BoardWidget.swift`, 'utf8');
+  for (const name of ['title', 'note', 'caption', 'label', 'button', 'captionGap', 'rowGap']) expect(view, name).toMatch(new RegExp(`BoardSize\\.${name}\\b`));
+  expect(view).toContain('.frame(width: 92,');
+});
+
 it('виды пользуются этими размерами, поля свои, отсчёт цифрами одной ширины', () => {
   const files = readdirSync(widgets).filter((file) => file.endsWith('.swift'));
   const all = files.map((file) => readFileSync(`${widgets}/${file}`, 'utf8')).join('\n');

@@ -58,12 +58,13 @@ struct CountdownText: View {
     let countdown: Countdown
     let size: CGFloat
     let weight: Font.Weight
+    var alignment = TextAlignment.leading
 
     var body: some View {
         Text(timerInterval: countdown.from...countdown.to, countsDown: true)
             .font(.system(size: size, weight: weight))
             .monospacedDigit()
-            .multilineTextAlignment(.leading)
+            .multilineTextAlignment(alignment)
             .lineLimit(1)
             .minimumScaleFactor(0.6)
     }

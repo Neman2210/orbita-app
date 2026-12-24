@@ -9,6 +9,7 @@ import {
   type TaskOccurrence,
 } from '@/data';
 import { readCampusFreshness, type CampusFreshness } from '@/features/campus';
+import { readNoteCards, type NoteCards } from '@/features/notes';
 import { addDays, campusNow, toIsoDate, type IsoDate } from '@/lib/date';
 import { top3Of, top3Slots } from '../../planner/actions';
 import { byStart, eventItem, isUnclear, taskItems, type TaskItem } from '../../planner/items';
@@ -16,7 +17,7 @@ import { byStart, eventItem, isUnclear, taskItems, type TaskItem } from '../../p
 /**
  * Снимок для виджетов iPhone. Читает его Swift: ios/App/Rules/Sources/Rules/Widgets/WidgetSnapshot.swift.
  * Меняешь смысл поля: увеличь версию и поправь общие примеры в widgets.json. Здесь только то, что виджет
- * показывает: заметок, описаний дел, оценок, ссылок и преподавателей нет.
+ * показывает: описаний дел, оценок, ссылок и преподавателей нет, а заметки есть, только если стоит «Мой день».
  */
 export const snapshotVersion = 1;
 
@@ -50,6 +51,16 @@ export interface SnapshotTask {
   carries?: true;
 }
 
+export interface SnapshotNote {
+  /** По нему нажатие открывает заметку. */
+  id: string;
+  title: string;
+  /** Начало текста. */
+  text?: string;
+  pinned?: true;
+  color?: SwatchName;
+}
+
 export interface SnapshotContent {
   version: typeof snapshotVersion;
   /** Пояс событий. Дела живут по часам телефона, где бы он ни был. */
@@ -66,6 +77,10 @@ export interface SnapshotContent {
   deadlinesAt?: number;
   events: SnapshotEvent[];
   tasks: SnapshotTask[];
+  /** Закреплённые, потом последние. Нет поля: виджета с заметками нет, и текста в снимке тоже. */
+  notes?: SnapshotNote[];
+  /** Сколько заметок всего: виджет пишет «ещё N». */
+  noteCount?: number;
 }
 
 export type Snapshot = SnapshotContent & { createdAt: number };
@@ -76,12 +91,16 @@ const farDaysAhead = 30;
 const maxTitle = 90;
 const maxPerDay = 40;
 const maxCarried = 20;
+/** С запасом на всю страницу iPhone: заметка без текста занимает там всего 16 pt. */
+const maxNotes = 30;
+/** Три строки подписи в виджете. */
+const maxNoteText = 140;
 /** Предел JSON в байтах. Обычная неделя занимает 5–10 КБ. */
 export const maxBytes = 32 * 1024;
 
-function cut(text: string): string {
+function cut(text: string, limit = maxTitle): string {
   const letters = Array.from(text.trim());
-  return letters.length > maxTitle ? `${letters.slice(0, maxTitle - 1).join('').trimEnd()}…` : letters.join('');
+  return letters.length > limit ? `${letters.slice(0, limit - 1).join('').trimEnd()}…` : letters.join('');
 }
 
 /** Убирает поля без значения: в JSON их нет совсем. */
@@ -117,6 +136,14 @@ const snapshotTask = ({ task, date, title, done }: TaskItem, top?: 1 | 2 | 3): S
   carries: flag(canCarry(task)),
 });
 
+const snapshotNote = ({ id, title, text, pinned, color }: NoteCards['cards'][number]): SnapshotNote => ({
+  id,
+  title: cut(title),
+  text: cut(text, maxNoteText) || undefined,
+  pinned: flag(pinned),
+  color: color ?? undefined,
+});
+
 interface Input {
   now: Date;
   tasks: readonly Task[];
@@ -124,6 +151,8 @@ interface Input {
   events: readonly ExternalEvent[];
   /** `null`: владелец не входил в кампус. */
   campus: CampusFreshness | null;
+  /** `null`: показывать их негде. */
+  notes?: NoteCards | null;
 }
 
 /** День телефона и день Алматы в поездке разные, поэтому снимок накрывает оба. */
@@ -135,7 +164,7 @@ export function snapshotDays(now: Date): { from: IsoDate; to: IsoDate } {
 /** Занятие 23:00–01:00 стоит на вчерашней дате, но после полуночи ещё идёт. */
 const isOvernight = ({ startTime, endTime }: ExternalEvent) => startTime !== null && endTime !== null && endTime < startTime;
 
-export function buildContent({ now, tasks, marks, events, campus }: Input): SnapshotContent {
+export function buildContent({ now, tasks, marks, events, campus, notes = null }: Input): SnapshotContent {
   const { from, to } = snapshotDays(now);
   const days: IsoDate[] = [];
   for (let day = from; day <= to; day = addDays(day, 1)) days.push(day);
@@ -181,14 +210,20 @@ export function buildContent({ now, tasks, marks, events, campus }: Input): Snap
     deadlinesAt: campus?.deadlinesAt ?? undefined,
     events: visible.map(snapshotEvent),
     tasks: [...carried, ...planned],
+    notes: notes?.cards.map(snapshotNote),
+    noteCount: notes?.total,
   };
 }
 
 const sizeOf = (content: SnapshotContent) => new TextEncoder().encode(JSON.stringify(content)).length;
 
-/** Не влезает: сначала уходят сроки за пределами недели, потом дальние дни. `to` честно сдвигается вместе с ними. */
+/**
+ * Не влезает: сначала уходят заметки с конца, потом сроки за пределами недели, потом дальние дни. `to` честно
+ * сдвигается вместе с ними, `noteCount` остаётся прежним.
+ */
 export function fitContent(content: SnapshotContent, limit = maxBytes): SnapshotContent {
   let next = content;
+  while (next.notes?.length && sizeOf(next) > limit) next = { ...next, notes: next.notes.slice(0, -1) };
   while (sizeOf(next) > limit) {
     const { from, to, events, tasks } = next;
     const isWeekOnly = events.every(({ day }) => day <= to);
@@ -204,10 +239,13 @@ export function fitContent(content: SnapshotContent, limit = maxBytes): Snapshot
   return next;
 }
 
-/** Читает всё одним запросом: внутри `watch` он повторится, когда изменится любая из прочитанных записей. */
-export async function readContent(now = new Date()): Promise<SnapshotContent> {
+/**
+ * Читает всё одним запросом: внутри `watch` он повторится, когда изменится любая из прочитанных записей.
+ * `withNotes`: стоит виджет, который показывает заметки. Без него они не читаются.
+ */
+export async function readContent(now = new Date(), withNotes = false): Promise<SnapshotContent> {
   const { from, to } = snapshotDays(now);
-  const [tasks, marks, events, campus] = await Promise.all([
+  const [tasks, marks, events, campus, notes] = await Promise.all([
     repos.tasks.list({
       range: { field: 'date', from: '', to },
       filter: (task) => task.recurrence !== null || (task.date ?? '') >= from || canCarry(task),
@@ -215,6 +253,7 @@ export async function readContent(now = new Date()): Promise<SnapshotContent> {
     repos.taskOccurrences.list({ range: { field: 'date', from, to } }),
     externalEvents.list({ from: addDays(from, -1), to: addDays(from, farDaysAhead) }),
     readCampusFreshness(),
+    withNotes ? readNoteCards(maxNotes) : null,
   ]);
-  return fitContent(buildContent({ now, tasks, marks, events, campus }));
+  return fitContent(buildContent({ now, tasks, marks, events, campus, notes }));
 }

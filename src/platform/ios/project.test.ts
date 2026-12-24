@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import config from '../../../capacitor.config';
+import { boardWidget } from './index';
 import { problemCodes } from './messages';
 
 /** Mac нет, поэтому то, что обычно ловит Xcode, проверяется здесь по самим файлам проекта. */
@@ -173,17 +174,31 @@ it('виджеты: права App Group не просим, следов про�
 
 it('виджеты: у каждой настройки свой набор значений, и правила его понимают', () => {
   const options = read(`${app}/Widgets/Options.swift`);
-  const rules = ['WidgetReader', 'WidgetLink'].map((name) => read(`${app}/Rules/Sources/Rules/Widgets/${name}.swift`)).join('\n');
+  const rules = ['WidgetReader', 'WidgetLink', 'Board'].map((name) => read(`${app}/Rules/Sources/Rules/Widgets/${name}.swift`)).join('\n');
   const casesOf = (text: string, name: string) =>
     new RegExp(`enum ${name}: String[^{]*\\{\\s*case ([\\w, ]+)`).exec(text)?.[1]?.split(', ');
   for (const [option, rule] of [
     ['ScheduleOption', 'ScheduleDay'], ['PlanOption', 'PlanChoice'], ['DeadlineOption', 'DeadlineChoice'], ['LaunchOption', 'Launch'],
+    ['BoardOption', 'BoardSlot'],
   ] as const) {
     expect(casesOf(options, option), option).toBeDefined();
     expect(casesOf(options, option), option).toEqual(casesOf(rules, rule));
   }
   const script = read('ios/build-ipa.sh');
   for (const [, name = ''] of options.matchAll(/struct (\w+): WidgetConfigurationIntent/g)) expect(script).toContain(name);
+});
+
+it('виджеты: «Мой день» страница узнаёт по тому же kind, все виды разные и включены в расширение', () => {
+  const sources = readdirSync(`${app}/Widgets`).filter((name) => name.endsWith('Widget.swift')).map((name) => read(`${app}/Widgets/${name}`));
+  const kinds = sources.map((text) => /kind: "(app\.orbita\.\w+)"/.exec(text)?.[1]);
+  expect(kinds).toContain(boardWidget);
+  expect(new Set(kinds).size).toBe(sources.length);
+  const bundle = read(`${app}/Widgets/OrbitaWidgets.swift`);
+  for (const text of sources) expect(bundle).toContain(`${/struct (\w+Widget): Widget/.exec(text)?.[1]}()`);
+  // Вся страница есть только с iOS 27: без проверки сборка для iOS 17 не прошла бы.
+  const board = read(`${app}/Widgets/BoardWidget.swift`);
+  expect(board).toContain('if #available(iOS 27.0, *) { return [.systemLarge, .systemExtraLargePortrait] }');
+  expect(sources.join('').match(/systemExtraLargePortrait/g)).toHaveLength(1);
 });
 
 it('настройки сборки: iOS 17, только iPhone, id виджета внутри id приложения', () => {

@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { externalEventSchema, repos, externalEvents, campusCache, type ExternalEvent, type Task, type TaskOccurrence } from '@/data';
 import { nextLesson } from '@/features/campus/engine';
 import { campusNow, toIsoDate } from '@/lib/date';
+import type { NoteCards } from '@/features/notes';
 import { sectionOf, widgetSections } from '@/platform/ios/links';
 import cases from '../../../../ios/App/Rules/Tests/RulesTests/widgets.json';
 import { dayTitle } from '../../planner/dates';
@@ -78,6 +79,9 @@ it('дни теми же словами, что в приложении', () => 
 it('ссылки виджетов: разделы из списка, остальное не проходит', () => {
   expect(cases.links.sections.map(sectionOf)).toEqual([...widgetSections]);
   for (const url of [...cases.links.launch, ...cases.links.foreign]) expect(sectionOf(url), url).toBeNull();
+  const { note, notNoteIds } = cases.links;
+  expect(sectionOf(note.url)).toBe(`/notes/${note.id}`);
+  for (const id of notNoteIds.filter((id) => id !== 'new')) expect(sectionOf(`orbita://open/notes/${id}`), id).toBeNull();
 });
 
 it('в поездке снимок накрывает и день телефона, и день Алматы', () => {
@@ -106,6 +110,31 @@ it('слишком большой: уходят дальние сроки, по�
   const trimmed = fitContent(build(), size(build()) - 1);
   expect(trimmed.to).toBe('2026-12-30');
   expect(trimmed.events.some(({ day }) => day > trimmed.to)).toBe(false);
+});
+
+it('заметки в снимке: только название и начало текста, всё остальное как без них', () => {
+  const { total, cards, snapshot } = cases.notes;
+  const content = build({ notes: { total, cards: cards as NoteCards['cards'] } });
+  expect(plain(content)).toEqual({ ...(plain(build()) as object), notes: snapshot, noteCount: total });
+  // Виджета с заметками нет: ни текста, ни числа.
+  expect(plain(build())).not.toHaveProperty('notes');
+  expect(plain(build())).not.toHaveProperty('noteCount');
+});
+
+it('не влезает: заметки уходят первыми и с конца, пары и дела остаются', () => {
+  const long = Array.from({ length: 6 }, (_, index) => ({ id: `id${index}`, title: 'Щ'.repeat(300), text: 'Щ'.repeat(300), pinned: false, color: null }));
+  const full = build({ notes: { total: 40, cards: long } });
+  expect(full.notes?.map(({ title, text }) => [title.length, text?.length])).toEqual(Array(6).fill([90, 140]));
+  const bare = build();
+  const size = (content: SnapshotContent) => new TextEncoder().encode(JSON.stringify(content)).length;
+  // Шесть самых длинных заметок занимают меньше десятой части предела.
+  expect(size(full) - size(bare)).toBeLessThan(maxBytes / 10);
+  const some = fitContent(full, size(full) - 1);
+  expect(some.notes?.map(({ id }) => id)).toEqual(['id0', 'id1', 'id2', 'id3', 'id4']);
+  expect({ ...some, notes: undefined }).toEqual({ ...full, notes: undefined });
+  const none = fitContent(full, size(bare) + 40);
+  expect(none).toMatchObject({ notes: [], noteCount: 40, to: bare.to });
+  expect([none.events, none.tasks]).toEqual([bare.events, bare.tasks]);
 });
 
 it('самый занятый день помещается целиком', () => {
@@ -158,6 +187,25 @@ it('вошёл, но ещё ничего не загружалось: време
   expect(content).not.toHaveProperty('lessonsAt');
   expect(content).not.toHaveProperty('deadlinesAt');
   await campusCache.clear();
+});
+
+it('заметки из базы: закреплённые первыми, без корзины и удалённых, читаются только для своего виджета', async () => {
+  const add = (fields: Parameters<typeof repos.notes.create>[0]) => repos.notes.create(fields);
+  const pinned = await add({ title: 'Главная', plainText: 'первая строка\n\nвторая', pinned: true });
+  const plainNote = await add({ plainText: 'Без названия\nдальше' });
+  const trashed = await add({ title: 'В корзине', trashedAt: 1 });
+  const deleted = await add({ title: 'Удалена' });
+  await repos.notes.softDelete(deleted.id);
+  expect(plain(await readContent())).not.toHaveProperty('notes');
+  expect(plain(await readContent(new Date(), true))).toMatchObject({
+    noteCount: 2,
+    notes: [
+      { id: pinned.id, title: 'Главная', text: 'первая строка вторая', pinned: true },
+      { id: plainNote.id, title: 'Без названия', text: 'дальше' },
+    ],
+  });
+  for (const { id } of [pinned, plainNote, trashed]) await repos.notes.softDelete(id);
+  expect(await readContent(new Date(), true)).toMatchObject({ noteCount: 0, notes: [] });
 });
 
 it('«Приём закрыт» с будущим сроком ждёт, как в «Плане дня»', () => {

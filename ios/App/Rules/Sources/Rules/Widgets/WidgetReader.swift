@@ -79,6 +79,13 @@ enum ScheduleDay: String {
     case auto, today, tomorrow
 }
 
+/// Пары одного дня, прошедших среди них нет.
+struct LessonDay: Equatable {
+    /// «Сегодня», «Завтра», «пн, 28 декабря».
+    var title: String
+    var rows: [LessonRow]
+}
+
 struct DaySchedule: Equatable {
     /// «Сегодня», «Завтра», «пн, 28 декабря».
     var title: String
@@ -112,6 +119,8 @@ struct PlanRow: Equatable {
     var isUnclear: Bool
     /// Главное дело дня.
     var isTop: Bool
+    /// Чем это было в снимке. `nil`: своё дело.
+    var kind: WidgetSnapshot.Kind?
 }
 
 struct DayPlan: Equatable {
@@ -371,6 +380,20 @@ struct WidgetReader {
         ))
     }
 
+    /// Сегодня, если пары ещё впереди, и все следующие учебные дни до конца снимка.
+    func lessonDays(at now: Date) -> [LessonDay] {
+        let today = Day(now, in: snapshot.zone)
+        let ahead = lessons.filter { today <= $0.day && $0.day <= snapshot.last }
+        return Set(ahead.map { $0.day }).sorted().compactMap { day -> LessonDay? in
+            let rows = ahead
+                .filter { $0.day == day }
+                .sorted { ($0.start ?? -1, $0.title) < ($1.start ?? -1, $1.title) }
+                .map { row($0, at: now) }
+                .filter { $0.phase != .past }
+            return rows.isEmpty ? nil : LessonDay(title: Russian.dayTitle(day, today: today), rows: rows)
+        }
+    }
+
     // MARK: - План дня
 
     private struct Placed {
@@ -402,7 +425,8 @@ struct WidgetReader {
                 color: event.isUnclear ? "gray" : WidgetReader.color(event.kind),
                 isDone: event.isDone,
                 isUnclear: event.isUnclear,
-                isTop: false
+                isTop: false,
+                kind: event.kind
             ),
             start: event.start,
             end: end,
@@ -432,7 +456,8 @@ struct WidgetReader {
             color: errand.color,
             isDone: errand.isDone,
             isUnclear: false,
-            isTop: errand.top != nil && errand.day == today
+            isTop: errand.top != nil && errand.day == today,
+            kind: nil
         )
     }
 

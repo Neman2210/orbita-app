@@ -61,7 +61,15 @@ private struct Cases: Decodable {
 
     struct Timeline: Decodable { let from: String; let next: [String] }
     struct DayName: Decodable { let day: String; let today: String; let title: String; let weekday: Int }
-    struct Links: Decodable { let sections: [String]; let launch: [String]; let foreign: [String] }
+    struct Links: Decodable {
+        struct Note: Decodable { let id: String; let url: String }
+
+        let sections: [String]
+        let launch: [String]
+        let foreign: [String]
+        let note: Note
+        let notNoteIds: [String]
+    }
 
     let next: [Next]
     let states: [State]
@@ -128,6 +136,8 @@ final class WidgetTests: XCTestCase {
         XCTAssertEqual(snapshot.errands[2].color, "violet")
         XCTAssertTrue(snapshot.isCampusConnected)
         XCTAssertEqual(snapshot.createdAt, try date("2026-12-24T08:00:00+05:00"))
+        // Снимок без заметок: это не «заметок нет», а «их не передавали».
+        XCTAssertNil(snapshot.notes)
     }
 
     func testBrokenSnapshots() throws {
@@ -138,6 +148,7 @@ final class WidgetTests: XCTestCase {
         let partly = try XCTUnwrap(WidgetSnapshot(json: Cases.part("partlyBroken")))
         XCTAssertEqual(partly.events.map { $0.title }, ["Годная"])
         XCTAssertEqual(partly.errands.map { $0.title }, ["Годное"])
+        XCTAssertEqual(partly.notes?.map { $0.title }, ["Годная заметка"])
     }
 
     func testNextLesson() throws {
@@ -401,6 +412,9 @@ final class WidgetTests: XCTestCase {
             XCTAssertNil(WidgetLink.section(url), text)
             XCTAssertNil(WidgetLink.launch(url), text)
         }
+        XCTAssertEqual(WidgetLink.note(links.note.id)?.absoluteString, links.note.url)
+        XCTAssertNil(WidgetLink.section(try XCTUnwrap(URL(string: links.note.url))))
+        for id in links.notNoteIds { XCTAssertNil(WidgetLink.note(id), id) }
         for launch in WidgetLink.Launch.allCases {
             XCTAssertTrue(["https", "tg"].contains(launch.destination.scheme ?? ""), launch.title)
         }

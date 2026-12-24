@@ -7,7 +7,7 @@ vi.mock('./native', () => ({
   native: Object.fromEntries(
     [
       'open', 'secretsAvailable', 'secretGet', 'secretSet', 'secretDelete',
-      'campusLogin', 'campusGet', 'campusLogout', 'httpRequest', 'httpCancel', 'widgetsPublish',
+      'campusLogin', 'campusGet', 'campusLogout', 'httpRequest', 'httpCancel', 'widgetsPublish', 'widgetsInstalled',
     ].map((name) => [name, vi.fn()]),
   ),
 }));
@@ -129,4 +129,16 @@ it('снимок виджетов уходит нативной части, от
   expect(mock.widgetsPublish).toHaveBeenCalledExactlyOnceWith({ snapshot: '{"version":1}' });
   mock.widgetsPublish.mockResolvedValueOnce({ ok: false, code: 'failed' });
   expect(await iosPlatform.phoneWidgets?.publish('{}')).toMatchObject({ ok: false, reason: 'failed' });
+});
+
+it('заметки нужны, только когда стоит «Мой день», а ошибка системы это не «нет»', async () => {
+  const kinds = (...list: string[]) => mock.widgetsInstalled.mockResolvedValueOnce({ ok: true, kinds: list });
+  kinds();
+  expect(await iosPlatform.phoneWidgets?.showsNotes()).toBe(false);
+  kinds('app.orbita.plan', 'app.orbita.launch');
+  expect(await iosPlatform.phoneWidgets?.showsNotes()).toBe(false);
+  kinds('app.orbita.plan', 'app.orbita.board');
+  expect(await iosPlatform.phoneWidgets?.showsNotes()).toBe(true);
+  mock.widgetsInstalled.mockResolvedValueOnce({ ok: false, code: 'failed' });
+  await expect(iosPlatform.phoneWidgets?.showsNotes()).rejects.toThrow('failed');
 });

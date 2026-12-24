@@ -1,7 +1,7 @@
 import Foundation
 
 /// Ссылки виджетов. Схему `orbita:` может вызвать любой сайт и любая программа, поэтому подходит только точное
-/// совпадение со списком. Те же адреса разделов знает страница: src/platform/ios/links.ts.
+/// совпадение со списком или с адресом заметки. Те же адреса знает страница: src/platform/ios/links.ts.
 enum WidgetLink {
     /// Раздел внутри «Орбиты».
     enum Section: String, CaseIterable {
@@ -10,6 +10,9 @@ enum WidgetLink {
         case assignments = "/campus/assignments"
         case contests = "/contests"
         case launcher = "/launcher"
+        case notes = "/notes"
+        /// На странице сразу открывается пустая запись, текста в ссылке не бывает.
+        case newNote = "/notes/new"
 
         var url: URL { URL(string: "orbita://open\(rawValue)")! }
     }
@@ -38,6 +41,16 @@ enum WidgetLink {
             case .browser: "Safari"
             }
         }
+    }
+
+    /// Одна заметка. `nil`: это не id из приложения, строчные шестнадцатеричные цифры `8-4-4-4-12`.
+    static func note(_ id: String) -> URL? {
+        let groups = id.split(separator: "-", omittingEmptySubsequences: false)
+        let digits = Set("0123456789abcdef".utf8)
+        guard groups.map({ $0.utf8.count }) == [8, 4, 4, 4, 12],
+              groups.allSatisfy({ group in group.utf8.allSatisfy { digits.contains($0) } })
+        else { return nil }
+        return URL(string: "orbita://open/notes/\(id)")
     }
 
     static func section(_ url: URL) -> Section? {

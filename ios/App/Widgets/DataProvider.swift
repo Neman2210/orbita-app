@@ -8,6 +8,14 @@ protocol DataOptions: WidgetConfigurationIntent {
 
     var palette: PaletteOption { get }
     func content(_ reader: WidgetReader, at now: Date) -> WidgetContent<Shown>
+    /// Содержимое под размер. Нужно, только когда от размера зависит, что выбрано.
+    func content(_ reader: WidgetReader, at now: Date, in family: WidgetFamily) -> WidgetContent<Shown>
+}
+
+extension DataOptions {
+    func content(_ reader: WidgetReader, at now: Date, in family: WidgetFamily) -> WidgetContent<Shown> {
+        content(reader, at: now)
+    }
 }
 
 struct DataEntry<Shown: Equatable>: TimelineEntry {
@@ -25,13 +33,13 @@ struct DataProvider<Options: DataOptions>: AppIntentTimelineProvider {
     private static var unlockWait: TimeInterval { 10 * 60 }
 
     func placeholder(in context: Context) -> Entry {
-        sample(Options())
+        sample(Options(), in: context.family)
     }
 
     func snapshot(for configuration: Options, in context: Context) async -> Entry {
         // В галерее до первого запуска приложения показывать нечего, кроме примера.
-        guard case .success(let reader) = Self.load() else { return sample(configuration) }
-        return entry(configuration, reader, at: .now)
+        guard case .success(let reader) = Self.load() else { return sample(configuration, in: context.family) }
+        return entry(configuration, reader, at: .now, in: context.family)
     }
 
     func timeline(for configuration: Options, in context: Context) async -> Timeline<Entry> {
@@ -42,7 +50,7 @@ struct DataProvider<Options: DataOptions>: AppIntentTimelineProvider {
             let wait = problem == .locked ? Self.unlockWait : Self.longestWait
             return Timeline(entries: [entry], policy: .after(now.addingTimeInterval(wait)))
         case .success(let reader):
-            let timeline = reader.timeline(from: now) { configuration.content(reader, at: $0) }
+            let timeline = reader.timeline(from: now) { configuration.content(reader, at: $0, in: context.family) }
             let palette = configuration.palette.palette
             let entries = timeline.steps.map { Entry(date: $0.date, content: $0.content, palette: palette) }
             let latest = now.addingTimeInterval(Self.longestWait)
@@ -51,13 +59,13 @@ struct DataProvider<Options: DataOptions>: AppIntentTimelineProvider {
         }
     }
 
-    private func entry(_ options: Options, _ reader: WidgetReader, at now: Date) -> Entry {
-        Entry(date: now, content: options.content(reader, at: now), palette: options.palette.palette)
+    private func entry(_ options: Options, _ reader: WidgetReader, at now: Date, in family: WidgetFamily) -> Entry {
+        Entry(date: now, content: options.content(reader, at: now, in: family), palette: options.palette.palette)
     }
 
-    private func sample(_ options: Options) -> Entry {
+    private func sample(_ options: Options, in family: WidgetFamily) -> Entry {
         let now = Date.now
-        return entry(options, WidgetReader(snapshot: .sample(at: now), device: .autoupdatingCurrent), at: now)
+        return entry(options, WidgetReader(snapshot: .sample(at: now), device: .autoupdatingCurrent), at: now, in: family)
     }
 
     /// Испорченный или чужой снимок это то же, что его отсутствие: приложение перепишет его при запуске.
@@ -89,6 +97,9 @@ extension WidgetSnapshot {
         func errand(_ title: String, _ start: Int?, top: Int?, isDone: Bool = false) -> Errand {
             Errand(day: today, start: start, end: nil, title: title, isDone: isDone, top: top, color: nil, carries: false)
         }
+        func note(_ title: String, _ text: String, isPinned: Bool = false) -> Note {
+            Note(id: "00000000-0000-4000-8000-000000000000", title: title, text: text, isPinned: isPinned, color: nil)
+        }
         return WidgetSnapshot(
             createdAt: now,
             zone: zone,
@@ -102,6 +113,8 @@ extension WidgetSnapshot {
                 event(first, 50, .lecture, "Основы навигации", room: "А-101"),
                 event(first + 60, 50, .practice, "История космоса", room: "Б-202"),
                 event(first + 120, 50, .lecture, "Введение в телескопы", room: "А-104"),
+                event(10 * 60, 50, .practice, "Карты звёздного неба", room: "Б-202", after: 1),
+                event(11 * 60, 50, .lecture, "Основы навигации", room: "А-101", after: 1),
                 event(18 * 60, 0, .deadline, "Эссе о спутниках", after: 1),
                 event(12 * 60, 0, .deadline, "Карта созвездий", after: 3),
             ],
@@ -109,7 +122,12 @@ extension WidgetSnapshot {
                 errand("Дописать эссе", nil, top: 1),
                 errand("Разобрать почту", nil, top: 2, isDone: true),
                 errand("Позвонить домой", nil, top: 3),
-            ]
+            ],
+            notes: [
+                note("Список на неделю", "Чай, хлеб, лампочки, новый блокнот", isPinned: true),
+                note("Идеи для эссе", "Начать с первого спутника"),
+            ],
+            noteCount: 2
         )
     }
 }

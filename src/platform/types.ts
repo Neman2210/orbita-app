@@ -285,6 +285,8 @@ export interface DesktopApi {
 export interface PhoneWidgetsApi {
   /** Заменяет прежний снимок целиком и просит систему перерисовать виджеты. Формат: JSON из `features/today/phoneWidgets`. */
   publish(snapshot: string): Promise<ActionResult>;
+  /** Стоит ли на телефоне виджет, который показывает заметки. Без него их текст в снимок не кладут. */
+  showsNotes(): Promise<boolean>;
 }
 
 export interface Platform {
