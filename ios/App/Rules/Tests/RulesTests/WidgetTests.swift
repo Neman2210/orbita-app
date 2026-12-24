@@ -183,6 +183,9 @@ final class WidgetTests: XCTestCase {
         let full = try reader()
         XCTAssertEqual(value(full.next(at: morning))?.lesson?.place, "А-101")
         XCTAssertEqual(value(full.next(at: morning))?.following.map { $0.place }, ["онлайн"])
+        let rows = try XCTUnwrap(value(full.plan(at: morning))).rows
+        XCTAssertEqual(rows.first { $0.title == "Основы звёздной навигации" }?.place, "А-101")
+        XCTAssertEqual(rows.first { $0.title == "Купить чай" }?.place, "")
         var snapshot = full.snapshot
         snapshot.events = snapshot.events.map { event in
             var bare = event

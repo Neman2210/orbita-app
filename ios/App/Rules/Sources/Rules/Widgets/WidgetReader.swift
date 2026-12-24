@@ -100,6 +100,8 @@ struct PlanRow: Equatable {
     var time: String
     /// «Лекция, А-101». У дел пусто: описание в снимок не попадает.
     var detail: String
+    /// «А-101», без вида: на случай, когда `detail` не помещается по ширине.
+    var place: String
     /// Имя цвета пометки. `nil`: цвет темы.
     var color: String?
     var isDone: Bool
@@ -360,6 +362,7 @@ struct WidgetReader {
                 title: event.title,
                 time: time,
                 detail: detail(event),
+                place: place(event),
                 color: event.isUnclear ? "gray" : WidgetReader.color(event.kind),
                 isDone: event.isDone,
                 isUnclear: event.isUnclear,
@@ -388,6 +391,7 @@ struct WidgetReader {
             title: errand.title,
             time: errand.day < today ? Russian.pastDay(errand.day, today: today) : time,
             detail: "",
+            place: "",
             color: errand.color,
             isDone: errand.isDone,
             isUnclear: false,

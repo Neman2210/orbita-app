@@ -209,6 +209,9 @@ it('время и аудитория помещаются, вид занятия
       "158 (iPhone 16) | большой, список | 305 | 168 | 10:00 · Практика, Аудитория 305",
     ]
   `);
+  // «План дня» в среднем: две колонки и время с концом. Без вида занятия строка ужимается, но не обрезается.
+  expect(regular.width(`10:00–11:50 · ${room}`, Fit.compactNote) * Fit.scale).toBeLessThanOrEqual((321 - 2 * Fit.margin - Fit.columnGap) / 2 - 9);
+  expect(readFileSync(`${widgets}/PlanWidget.swift`, 'utf8')).toContain('shortNote: joined(row.time,');
   // Самый длинный срок в маленьком ужимается, но не обрезается.
   expect(regular.width('ср, 30 декабря, до полуночи', Fit.note) * Fit.scale).toBeLessThanOrEqual(148 - 2 * Fit.margin);
 });

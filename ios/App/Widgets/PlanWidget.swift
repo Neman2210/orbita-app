@@ -104,6 +104,7 @@ private struct PlanView: View {
         ListLine(
             title: row.title,
             note: joined(row.time, family == .systemSmall ? "" : row.detail),
+            shortNote: joined(row.time, family == .systemSmall ? "" : row.place),
             mark: ink.mark(row.color),
             isStruck: row.isDone,
             isDim: row.isUnclear,
