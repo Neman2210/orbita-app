@@ -7,7 +7,7 @@ vi.mock('./native', () => ({
   native: Object.fromEntries(
     [
       'open', 'secretsAvailable', 'secretGet', 'secretSet', 'secretDelete',
-      'campusLogin', 'campusGet', 'campusLogout', 'httpRequest', 'httpCancel',
+      'campusLogin', 'campusGet', 'campusLogout', 'httpRequest', 'httpCancel', 'widgetsPublish',
     ].map((name) => [name, vi.fn()]),
   ),
 }));
@@ -121,4 +121,12 @@ it('кодировка: заголовок, затем документ, зат�
   expect(decodePage(base64(meta), 'text/html')).toContain('Привет');
   expect(decodePage(base64(new TextEncoder().encode('Привет')), 'text/html; charset=no-such')).toBe('Привет');
   expect(decodePage('', '')).toBe('');
+});
+
+it('снимок виджетов уходит нативной части, отказ приходит значением', async () => {
+  mock.widgetsPublish.mockResolvedValueOnce({ ok: true });
+  expect(await iosPlatform.phoneWidgets?.publish('{"version":1}')).toEqual({ ok: true });
+  expect(mock.widgetsPublish).toHaveBeenCalledExactlyOnceWith({ snapshot: '{"version":1}' });
+  mock.widgetsPublish.mockResolvedValueOnce({ ok: false, code: 'failed' });
+  expect(await iosPlatform.phoneWidgets?.publish('{}')).toMatchObject({ ok: false, reason: 'failed' });
 });

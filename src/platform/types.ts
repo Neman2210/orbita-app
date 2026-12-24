@@ -226,12 +226,19 @@ export interface DesktopApi {
   setCloseToTray(enabled: boolean): Promise<void>;
 }
 
+/** Есть только на iPhone. Виджеты живут отдельно от приложения и видят только этот снимок. */
+export interface PhoneWidgetsApi {
+  /** Заменяет прежний снимок целиком и просит систему перерисовать виджеты. Формат: JSON из `features/today/phoneWidgets`. */
+  publish(snapshot: string): Promise<ActionResult>;
+}
+
 export interface Platform {
   readonly kind: PlatformKind;
   readonly secrets: SecretsApi;
   readonly campus: CampusApi;
   readonly http: HttpApi;
   readonly desktop: DesktopApi | null;
+  readonly phoneWidgets?: PhoneWidgetsApi;
   openTarget(target: OpenTarget): Promise<ActionResult>;
   getAppVersion(): Promise<string>;
   /** Открывает раздел в главном окне: так работает нажатие в отдельном виджете. `path` от корня: `/notes/<id>`. */

@@ -1,5 +1,6 @@
 import { App } from '@capacitor/app';
 import type { ActionResult, HttpRequest, OpenTarget, Platform } from '../types';
+import { onWidgetLink } from './links';
 import { campusMessages, failureOf, loginMessages, openMessages } from './messages';
 import { native, type NativeResult } from './native';
 import { decodePage } from './text';
@@ -63,8 +64,14 @@ export const iosPlatform: Platform = {
   },
   http: { available: true, request },
   openTarget: open,
-  // Виджеты WidgetKit открывают приложение ссылкой, её разбор добавит задача ios-widgets.
+  phoneWidgets: {
+    async publish(snapshot) {
+      const result = await native.widgetsPublish({ snapshot });
+      return result.ok ? result : failureOf(result);
+    },
+  },
+  // Окно одно, открывать раздел «в главном окне» некому.
   openSection: () => Promise.resolve(),
-  onOpenSection: () => () => undefined,
+  onOpenSection: onWidgetLink,
   getAppVersion: async () => (await App.getInfo()).version,
 };
