@@ -68,7 +68,7 @@ final class MarkTests: XCTestCase {
     /// безвредно: такое бывает, пока приложение убирает их.
     func testSameAsApp() throws {
         let marks = WidgetMark.latest(try cases().list)
-        XCTAssertEqual(marks.count, 6)
+        XCTAssertEqual(marks.count, 7)
         let ahead = try snapshot(afterMarks: true)
         let shown = try snapshot().marked(marks, device: almaty)
         XCTAssertEqual(sorted(shown.errands), sorted(ahead.errands))
