@@ -1,0 +1,162 @@
+{
+  "input": {
+    "now": "2026-12-24T08:00:00+05:00",
+    "isCampusConnected": true,
+    "tasks": [
+      { "id": "00000000-0000-4000-8000-000000000001", "title": "Дописать эссе", "note": "Этого текста в снимке быть не должно", "date": "2026-12-24", "startTime": "18:00", "endTime": "19:30", "top3Slot": 1, "color": "violet" },
+      { "id": "00000000-0000-4000-8000-000000000002", "title": "Купить чай", "date": "2026-12-24" },
+      { "id": "00000000-0000-4000-8000-000000000003", "title": "Разобрать почту", "date": "2026-12-24", "startTime": "07:00", "done": true, "doneAt": 1798077600000, "top3Slot": 2 },
+      { "id": "00000000-0000-4000-8000-000000000004", "title": "Зарядка", "date": "2026-12-01", "startTime": "07:30", "recurrence": { "freq": "weekly", "interval": 1, "weekdays": [4, 5], "until": null } },
+      { "id": "00000000-0000-4000-8000-000000000005", "title": "Позвонить бабушке", "date": "2026-12-23" },
+      { "id": "00000000-0000-4000-8000-000000000006", "title": "Старое и сделанное", "date": "2026-12-20", "done": true, "doneAt": 1797750000000 },
+      { "id": "00000000-0000-4000-8000-000000000007", "title": "Без даты", "date": null },
+      { "id": "00000000-0000-4000-8000-000000000008", "title": "После праздников", "date": "2027-01-11" }
+    ],
+    "marks": [{ "taskId": "00000000-0000-4000-8000-000000000004", "date": "2026-12-25", "status": "done" }],
+    "events": [
+      { "externalId": "late", "source": "campus", "kind": "practice", "title": "Ночные наблюдения", "date": "2026-12-23", "startTime": "23:30", "endTime": "01:00", "room": "Крыша" },
+      { "externalId": "past", "source": "campus", "kind": "lecture", "title": "Вчерашняя лекция", "date": "2026-12-23", "startTime": "09:00", "endTime": "09:50" },
+      { "externalId": "a", "source": "campus", "kind": "lecture", "title": "Основы звёздной навигации", "date": "2026-12-24", "startTime": "09:00", "endTime": "09:50", "room": "А-101", "teachers": ["Лунина А. Б."], "url": "https://example.com/online" },
+      { "externalId": "b", "source": "campus", "kind": "practice", "title": "Введение в телескопы", "date": "2026-12-24", "startTime": "10:00", "endTime": "11:50", "online": true },
+      { "externalId": "c", "source": "campus", "kind": "lecture", "title": "Ғарыш тарихы", "date": "2026-12-28", "startTime": "09:00", "endTime": "09:50", "room": "Б-202" },
+      { "externalId": "exam", "source": "campus", "kind": "exam", "title": "Ғарыш тарихы", "date": "2027-01-08", "startTime": "10:00", "endTime": "12:00", "room": "Б-202" },
+      { "externalId": "far", "source": "campus", "kind": "lecture", "title": "Лекция после праздников", "date": "2027-01-11", "startTime": "09:00", "endTime": "09:50" },
+      { "externalId": "d1", "source": "campus", "kind": "deadline", "title": "Эссе о спутниках Юпитера", "date": "2026-12-24", "startTime": "23:59", "endTime": "24:00", "status": "OPEN" },
+      { "externalId": "d2", "source": "campus", "kind": "deadline", "title": "Карта созвездий", "date": "2026-12-26", "startTime": "18:00", "status": "OPEN" },
+      { "externalId": "d3", "source": "campus", "kind": "deadline", "title": "Уже сдано", "date": "2026-12-25", "startTime": "12:00", "status": "SUBMITTED" },
+      { "externalId": "d4", "source": "contests", "kind": "deadline", "title": "Хакатон на орбите", "date": "2027-01-05", "status": "saved" },
+      { "externalId": "d5", "source": "contests", "kind": "deadline", "title": "Скрытый конкурс", "date": "2026-12-25", "status": "hidden" }
+    ]
+  },
+  "snapshot": {
+    "version": 1,
+    "timeZone": "Asia/Almaty",
+    "from": "2026-12-24",
+    "to": "2026-12-30",
+    "campus": true,
+    "lessonsAt": 1798081200000,
+    "deadlinesAt": 1798081200000,
+    "events": [
+      {"day": "2026-12-23", "start": "23:30", "end": "01:00", "kind": "practice", "source": "campus", "title": "Ночные наблюдения", "room": "Крыша"},
+      {"day": "2026-12-24", "start": "09:00", "end": "09:50", "kind": "lecture", "source": "campus", "title": "Основы звёздной навигации", "room": "А-101"},
+      {"day": "2026-12-24", "start": "10:00", "end": "11:50", "kind": "practice", "source": "campus", "title": "Введение в телескопы", "online": true},
+      {"day": "2026-12-24", "start": "23:59", "end": "24:00", "kind": "deadline", "source": "campus", "title": "Эссе о спутниках Юпитера"},
+      {"day": "2026-12-25", "start": "12:00", "kind": "deadline", "source": "campus", "title": "Уже сдано", "done": true},
+      {"day": "2026-12-26", "start": "18:00", "kind": "deadline", "source": "campus", "title": "Карта созвездий"},
+      {"day": "2026-12-28", "start": "09:00", "end": "09:50", "kind": "lecture", "source": "campus", "title": "Ғарыш тарихы", "room": "Б-202"},
+      {"day": "2027-01-05", "kind": "deadline", "source": "contests", "title": "Хакатон на орбите"},
+      {"day": "2027-01-08", "start": "10:00", "end": "12:00", "kind": "exam", "source": "campus", "title": "Ғарыш тарихы", "room": "Б-202"}
+    ],
+    "tasks": [
+      {"day": "2026-12-23", "title": "Позвонить бабушке", "carries": true},
+      {"day": "2026-12-24", "start": "07:00", "title": "Разобрать почту", "done": true, "top": 2},
+      {"day": "2026-12-24", "start": "18:00", "end": "19:30", "title": "Дописать эссе", "top": 1, "color": "violet", "carries": true},
+      {"day": "2026-12-24", "title": "Купить чай", "carries": true},
+      {"day": "2026-12-24", "start": "07:30", "title": "Зарядка"},
+      {"day": "2026-12-25", "start": "07:30", "title": "Зарядка", "done": true}
+    ],
+    "createdAt": 1798081200000
+  },
+  "next": [
+    { "at": "2026-12-24T00:30:00+05:00", "title": "Ночные наблюдения", "phase": "now", "when": "вчера, 23:30", "until": "2026-12-24T01:00:00+05:00", "following": [] },
+    { "at": "2026-12-24T08:30:00+05:00", "title": "Основы звёздной навигации", "detail": "Лекция, А-101", "phase": "ahead", "when": "сегодня, 09:00", "until": "2026-12-24T09:00:00+05:00", "following": ["Введение в телескопы"], "updated": "обновлено 08:00" },
+    { "at": "2026-12-24T09:00:00+05:00", "title": "Основы звёздной навигации", "phase": "now", "when": "сегодня, 09:00", "until": "2026-12-24T09:50:00+05:00", "following": ["Введение в телескопы"] },
+    { "at": "2026-12-24T09:50:00+05:00", "title": "Введение в телескопы", "detail": "Практика, онлайн", "phase": "ahead", "when": "сегодня, 10:00", "until": "2026-12-24T10:00:00+05:00", "following": [] },
+    { "at": "2026-12-24T11:50:00+05:00", "title": "Ғарыш тарихы", "phase": "ahead", "when": "пн, 28 декабря, 09:00", "until": null, "following": [] },
+    { "at": "2026-12-28T00:00:00+05:00", "title": "Ғарыш тарихы", "phase": "ahead", "when": "сегодня, 09:00", "until": null, "following": [], "updated": "обновлено 24 декабря" },
+    { "at": "2026-12-28T05:00:00+05:00", "title": "Ғарыш тарихы", "phase": "ahead", "when": "сегодня, 09:00", "until": "2026-12-28T09:00:00+05:00", "following": [] },
+    { "at": "2026-12-28T10:00:00+05:00", "title": "Ғарыш тарихы", "detail": "Экзамен, Б-202", "phase": "ahead", "when": "пт, 8 января 2027, 10:00", "until": null, "following": [] },
+    { "at": "2026-12-31T00:00:00+05:00", "problem": "ended" },
+    { "at": "2026-12-24T07:30:00+03:00", "device": "Europe/Istanbul", "title": "Основы звёздной навигации", "phase": "now", "when": "сегодня, 09:00", "until": "2026-12-24T09:50:00+05:00", "following": ["Введение в телескопы"], "updated": "время Алматы, обновлено 06:00" }
+  ],
+  "exams": [
+    { "at": "2026-12-24T08:30:00+05:00", "title": "Ғарыш тарихы", "when": "пт, 8 января 2027, 10:00" }
+  ],
+  "schedule": [
+    { "at": "2026-12-24T09:55:00+05:00", "day": "auto", "title": "Сегодня", "date": "чт, 24 декабря", "rows": ["past 09:00–09:50 Основы звёздной навигации", "ahead 10:00–11:50 Введение в телескопы"] },
+    { "at": "2026-12-24T12:00:00+05:00", "day": "auto", "title": "пн, 28 декабря", "date": "", "rows": ["ahead 09:00–09:50 Ғарыш тарихы"] },
+    { "at": "2026-12-24T12:00:00+05:00", "day": "today", "title": "Сегодня", "date": "чт, 24 декабря", "rows": ["past 09:00–09:50 Основы звёздной навигации", "past 10:00–11:50 Введение в телескопы"] },
+    { "at": "2026-12-24T12:00:00+05:00", "day": "tomorrow", "title": "Завтра", "date": "пт, 25 декабря", "rows": [] },
+    { "at": "2026-12-26T12:00:00+05:00", "day": "auto", "title": "пн, 28 декабря", "date": "", "rows": ["ahead 09:00–09:50 Ғарыш тарихы"] },
+    { "at": "2026-12-29T12:00:00+05:00", "day": "auto", "title": "Сегодня", "date": "вт, 29 декабря", "rows": [] },
+    { "at": "2026-12-30T12:00:00+05:00", "day": "tomorrow", "problem": "ended" },
+    { "at": "2027-01-05T12:00:00+05:00", "day": "auto", "problem": "ended" }
+  ],
+  "plan": [
+    { "at": "2026-12-24T09:30:00+05:00", "choice": "all", "left": 6, "done": 1, "top": ["Дописать эссе", "Разобрать почту"],
+      "rows": ["07:30 | Зарядка", "09:00–09:50 | Основы звёздной навигации", "10:00–11:50 | Введение в телескопы", "18:00–19:30 | Дописать эссе", "до полуночи | Эссе о спутниках Юпитера", " | Купить чай", "вчера | Позвонить бабушке", "07:00 | Разобрать почту"] },
+    { "at": "2026-12-24T12:00:00+05:00", "choice": "all", "left": 4, "done": 3, "top": ["Дописать эссе", "Разобрать почту"],
+      "rows": ["07:30 | Зарядка", "18:00–19:30 | Дописать эссе", "до полуночи | Эссе о спутниках Юпитера", " | Купить чай", "вчера | Позвонить бабушке", "07:00 | Разобрать почту"] },
+    { "at": "2026-12-24T12:00:00+05:00", "choice": "tasks", "left": 3, "done": 1, "top": ["Дописать эссе", "Разобрать почту"],
+      "rows": ["07:30 | Зарядка", "18:00–19:30 | Дописать эссе", " | Купить чай", "вчера | Позвонить бабушке", "07:00 | Разобрать почту"] },
+    { "at": "2026-12-24T12:00:00+05:00", "choice": "top3", "left": 1, "done": 1, "top": ["Дописать эссе", "Разобрать почту"],
+      "rows": ["18:00–19:30 | Дописать эссе", "07:00 | Разобрать почту"] },
+    { "at": "2026-12-25T00:00:00+05:00", "choice": "all", "left": 0, "done": 2, "top": [],
+      "rows": ["вчера | Дописать эссе", "вчера | Купить чай", "23 декабря | Позвонить бабушке", "07:30 | Зарядка"] },
+    { "at": "2026-12-26T09:00:00+05:00", "choice": "all", "left": 1, "done": 0, "top": [],
+      "rows": ["до 18:00 | Карта созвездий", "24 декабря | Дописать эссе", "24 декабря | Купить чай", "23 декабря | Позвонить бабушке"] },
+    { "at": "2026-12-31T00:00:00+05:00", "choice": "tasks", "problem": "ended" }
+  ],
+  "deadlines": [
+    { "at": "2026-12-24T09:30:00+05:00", "choice": "all", "until": null,
+      "rows": ["сегодня, до полуночи | Эссе о спутниках Юпитера", "сб, 26 декабря, до 18:00 | Карта созвездий", "вт, 5 января 2027 | Хакатон на орбите"] },
+    { "at": "2026-12-24T20:00:00+05:00", "choice": "campus", "until": "2026-12-25T00:00:00+05:00",
+      "rows": ["сегодня, до полуночи | Эссе о спутниках Юпитера", "сб, 26 декабря, до 18:00 | Карта созвездий"] },
+    { "at": "2026-12-25T00:00:00+05:00", "choice": "campus", "until": null, "rows": ["завтра, до 18:00 | Карта созвездий"] },
+    { "at": "2026-12-26T18:00:00+05:00", "choice": "campus", "until": null, "rows": [] },
+    { "at": "2026-12-26T18:00:00+05:00", "choice": "contests", "until": null, "rows": ["вт, 5 января 2027 | Хакатон на орбите"] },
+    { "at": "2026-12-31T00:00:00+05:00", "choice": "all", "problem": "ended" }
+  ],
+  "timeline": {
+    "from": "2026-12-24T08:30:00+05:00",
+    "next": [
+      "2026-12-24T08:30:00+05:00",
+      "2026-12-24T09:00:00+05:00",
+      "2026-12-24T09:50:00+05:00",
+      "2026-12-24T10:00:00+05:00",
+      "2026-12-24T11:50:00+05:00",
+      "2026-12-25T00:00:00+05:00",
+      "2026-12-26T00:00:00+05:00",
+      "2026-12-27T00:00:00+05:00",
+      "2026-12-28T00:00:00+05:00",
+      "2026-12-28T05:00:00+05:00",
+      "2026-12-28T09:00:00+05:00",
+      "2026-12-28T09:50:00+05:00",
+      "2026-12-31T00:00:00+05:00"
+    ]
+  },
+  "days": [
+    { "day": "2026-12-24", "today": "2026-12-24", "title": "Сегодня", "weekday": 4 },
+    { "day": "2026-12-25", "today": "2026-12-24", "title": "Завтра", "weekday": 5 },
+    { "day": "2026-12-31", "today": "2027-01-01", "title": "Вчера", "weekday": 4 },
+    { "day": "2027-01-04", "today": "2026-12-30", "title": "пн, 4 января 2027", "weekday": 1 },
+    { "day": "2026-03-08", "today": "2026-12-24", "title": "вс, 8 марта", "weekday": 7 },
+    { "day": "2028-02-29", "today": "2028-01-01", "title": "вт, 29 февраля", "weekday": 2 }
+  ],
+  "notDays": ["", "2026-02-30", "2026-13-01", "2026-00-10", "2026-1-01", "24.12.2026", "2026-12-24T00:00", "٢٠٢٦-12-24"],
+  "links": {
+    "sections": ["orbita://open/today", "orbita://open/campus", "orbita://open/campus/assignments", "orbita://open/contests", "orbita://open/launcher"],
+    "launch": ["orbita://launch/claude", "orbita://launch/chatgpt", "orbita://launch/telegram", "orbita://launch/browser"],
+    "foreign": [
+      "orbita://open", "orbita://open/", "orbita://open/settings", "orbita://open/today?x=1", "orbita://open/today/", "orbita://open//evil.test",
+      "orbita://open/../settings", "orbita://user@open/today", "orbita://open/today#x", "orbita://launch/", "orbita://launch/https://evil.test",
+      "orbita://launch/claude?url=https://evil.test", "https://open/today", "javascript:alert(1)"
+    ]
+  },
+  "broken": [
+    "", "null", "[]", "{}", "{\"version\":1}", "не JSON",
+    "{\"version\":2,\"createdAt\":1,\"timeZone\":\"Asia/Almaty\",\"from\":\"2026-12-24\",\"to\":\"2026-12-30\",\"campus\":true,\"events\":[],\"tasks\":[]}",
+    "{\"version\":1,\"createdAt\":1,\"timeZone\":\"Луна\",\"from\":\"2026-12-24\",\"to\":\"2026-12-30\",\"campus\":true,\"events\":[],\"tasks\":[]}",
+    "{\"version\":1,\"createdAt\":1,\"timeZone\":\"Asia/Almaty\",\"from\":\"2026-12-30\",\"to\":\"2026-12-24\",\"campus\":true,\"events\":[],\"tasks\":[]}"
+  ],
+  "partlyBroken": {
+    "version": 1, "createdAt": 1, "timeZone": "Asia/Almaty", "from": "2026-12-24", "to": "2026-12-30", "campus": true,
+    "events": [
+      { "day": "2026-12-24", "start": "25:00", "kind": "lecture", "source": "campus", "title": "Негодное время" },
+      { "day": "2026-12-24", "start": "09:00", "kind": "unknown", "source": "campus", "title": "Негодный вид" },
+      { "day": "2026-12-24", "start": "09:00", "kind": "lecture", "source": "campus", "title": "Годная", "unknown": 1 },
+      7
+    ],
+    "tasks": [{ "day": "вчера", "title": "Негодный день" }, { "day": "2026-12-24", "title": "Годное" }, null]
+  }
+}

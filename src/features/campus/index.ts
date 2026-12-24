@@ -1,6 +1,9 @@
 import { GraduationCap } from 'lucide-react';
 import type { FeatureModule } from '@/app/feature';
 
+/** `null`: владелец не входил в кампус на этом устройстве. Нужно снимку виджетов iPhone. */
+export { readStatus as readCampusStatus } from './state';
+
 export const campusFeature: FeatureModule = {
   id: 'campus',
   title: 'Кампус',
