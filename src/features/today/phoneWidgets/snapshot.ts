@@ -91,8 +91,8 @@ const farDaysAhead = 30;
 const maxTitle = 90;
 const maxPerDay = 40;
 const maxCarried = 20;
-/** Больше на всю страницу iPhone не помещается. */
-const maxNotes = 6;
+/** С запасом на всю страницу iPhone: заметка без текста занимает там всего 16 pt. */
+const maxNotes = 30;
 /** Три строки подписи в виджете. */
 const maxNoteText = 140;
 /** Предел JSON в байтах. Обычная неделя занимает 5–10 КБ. */

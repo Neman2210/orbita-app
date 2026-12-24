@@ -123,6 +123,25 @@ it('виджет с заметками поставили и убрали: сн�
   await vi.waitFor(() => expect(last()).not.toHaveProperty('notes'));
 });
 
+it('поздний ответ системы принимается, но только на последний вопрос', async () => {
+  await repos.notes.create({ title: 'Заметка' });
+  const answers: ((shown: boolean) => void)[] = [];
+  showsNotes.mockImplementation(() => new Promise((done) => answers.push(done)));
+  stop = startPublishing({ publish, showsNotes }, pause);
+  await vi.waitFor(() => expect(publish).toHaveBeenCalledOnce(), { timeout: 3_000 });
+  expect(last()).not.toHaveProperty('notes');
+  answers[0]?.(true);
+  await vi.waitFor(() => expect(last().notes).toHaveLength(1));
+  // Вопрос без ответа, за ним новый: виджет уже снят, и старое «стоит» ничего не меняет.
+  setVisible('visible');
+  setVisible('visible');
+  answers[2]?.(false);
+  await vi.waitFor(() => expect(last()).not.toHaveProperty('notes'));
+  answers[1]?.(true);
+  await wait(pause * 3);
+  expect(last()).not.toHaveProperty('notes');
+});
+
 it('система не ответила, какие виджеты стоят: снимок уходит, прежний ответ в силе', async () => {
   await repos.notes.create({ title: 'Заметка' });
   showsNotes.mockResolvedValue(true);

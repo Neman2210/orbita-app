@@ -17,6 +17,8 @@ const askLimit = 1_000;
 export function startPublishing(api: PhoneWidgetsApi, pause = defaultPause): () => void {
   let watched = '';
   let withNotes = false;
+  /** Номер последнего вопроса о стоящих виджетах. */
+  let asked = 0;
   let stopped = false;
   let stopWatching = () => {};
   let latest: SnapshotContent | null = null;
@@ -90,23 +92,44 @@ export function startPublishing(api: PhoneWidgetsApi, pause = defaultPause): () 
     );
   }
 
-  /** Не ответила система: верим прошлому ответу, иначе заметки пропали бы с виджета из-за случайной ошибки. */
+  /**
+   * Не ответила система: верим прошлому ответу, иначе заметки пропали бы с виджета из-за случайной ошибки.
+   * Ждём недолго, но поздний ответ тоже принимаем. Считается только последний вопрос: старый ответ не вернёт текст
+   * заметок в Keychain после того, как виджет сняли.
+   */
   async function askNotes(): Promise<void> {
+    const request = ++asked;
+    let isLate = false;
     let limit: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<boolean>((done) => {
-      limit = setTimeout(() => done(withNotes), askLimit);
+    const answer = api.showsNotes().then(
+      (shown) => {
+        if (request !== asked) return;
+        withNotes = shown;
+        if (isLate) refresh();
+      },
+      () => undefined,
+    );
+    const late = new Promise<void>((done) => {
+      limit = setTimeout(() => {
+        isLate = true;
+        done();
+      }, askLimit);
     });
-    withNotes = await Promise.race([api.showsNotes(), late]).catch(() => withNotes);
+    await Promise.race([answer, late]);
     clearTimeout(limit);
   }
 
   /** Окно в семь дней сдвигается вместе с датой. `retry`: прошлое чтение не удалось. */
-  async function follow(): Promise<void> {
-    await askNotes();
+  function refresh(): void {
     const next = JSON.stringify([snapshotDays(new Date()), withNotes]);
     if (stopped || (next === watched && retry === undefined)) return;
     watched = next;
     read();
+  }
+
+  async function follow(): Promise<void> {
+    await askNotes();
+    refresh();
   }
 
   const onVisibility = () => {

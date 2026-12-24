@@ -121,6 +121,22 @@ final class BoardTests: XCTestCase {
         XCTAssertEqual(titles(onlyTop[3]), [["Зарядка", "Купить чай", "Позвонить бабушке"]])
     }
 
+    /// Все дела сделаны, а пары и сроки в соседних блоках: «Других дел нет» было бы неправдой.
+    func testAllDone() throws {
+        var done = try snapshot()
+        done.events = []
+        done.errands = done.errands.map { errand in
+            var copy = errand
+            copy.isDone = true
+            return copy
+        }
+        let shown = try board(done, at: "2026-12-24T09:30:00+05:00", [.top3, .plan])
+        XCTAssertEqual(shown[1].phrase, "Всё сделано")
+        // Сделанное без места не считается скрытым.
+        let layout = BoardLayout([shown[1].shape], height: 40)
+        XCTAssertEqual(shown[1].shape.hidden(layout.places[0]), 0)
+    }
+
     func testNextLesson() throws {
         let soon = try XCTUnwrap(board(snapshot(), at: "2026-12-24T08:30:00+05:00", [.next]).first)
         XCTAssertEqual(soon.title, "До пары")
@@ -194,18 +210,28 @@ final class BoardTests: XCTestCase {
     func testEnded() throws {
         let reader = WidgetReader(snapshot: try snapshot(), device: almaty)
         let late = try date("2027-01-05T12:00:00+05:00")
-        for slot in [BoardSlot.plan, .top3, .schedule, .next, .deadlines] {
-            XCTAssertEqual(reader.board(at: late, slots: [.notes, slot]), .problem(.ended), slot.rawValue)
+        let stale: [BoardSlot] = [.plan, .top3, .schedule, .next, .deadlines]
+        for slot in stale {
+            XCTAssertEqual(reader.board(at: late, slots: [slot]), .problem(.ended), slot.rawValue)
         }
-        // Заметкам и «Запуску» неделя не помеха.
-        XCTAssertNotEqual(reader.board(at: late, slots: [.notes, .launch]), .problem(.ended))
+        XCTAssertEqual(reader.board(at: late, slots: stale), .problem(.ended))
+        // Заметкам и «Запуску» неделя не помеха, а вместо старых плана и кампуса одна строка.
+        for kept in [BoardSlot.notes, .launch] {
+            let shown = try board(snapshot(), at: "2027-01-05T12:00:00+05:00", stale + [kept])
+            XCTAssertEqual(shown.map { $0.slot }, stale + [kept])
+            XCTAssertEqual(shown.dropLast().map { $0.phrase }, Array(repeating: "Открой «Орбиту»", count: stale.count))
+            XCTAssertTrue(shown.dropLast().allSatisfy { $0.groups.isEmpty && $0.stamp.isEmpty && $0.countdown == nil })
+            XCTAssertEqual(shown.last?.phrase, "")
+        }
     }
 
     func testTimeline() throws {
         let reader = WidgetReader(snapshot: try snapshot(), device: almaty)
         let timeline = reader.timeline(from: try date("2026-12-24T08:30:00+05:00")) { reader.board(at: $0, slots: self.blocks) }
         XCTAssertGreaterThan(timeline.steps.count, 5)
-        XCTAssertEqual(timeline.steps.last?.content, .problem(.ended))
+        // В наборе есть заметки и «Запуск», поэтому конец снимка не убирает виджет целиком.
+        guard case .value(let ended)? = timeline.steps.last?.content else { return XCTFail("Нет заметок и «Запуска»") }
+        XCTAssertEqual(ended.blocks.first?.phrase, "Открой «Орбиту»")
         for (step, next) in zip(timeline.steps, timeline.steps.dropFirst()) {
             XCTAssertEqual(reader.board(at: next.date.addingTimeInterval(-1), slots: blocks), step.content)
         }

@@ -124,8 +124,15 @@ extension WidgetReader {
             }
             switch content {
             case .value(let block): blocks.append(block)
-            // Снимок кончился: открыть приложение нужно всем блокам сразу.
-            case .problem(.ended): return .problem(.ended)
+            // Снимок кончился: «Запуску» и заметкам это не мешает. Без них просьба открыть занимает весь виджет.
+            case .problem(.ended):
+                guard chosen.contains(.notes) || chosen.contains(.launch) else { return .problem(.ended) }
+                let section: WidgetLink.Section = switch slot {
+                case .plan, .top3: .today
+                case .deadlines: .assignments
+                default: .campus
+                }
+                blocks.append(BoardBlock(slot: slot, title: slot.title, phrase: WidgetProblem.ended.title, url: section.url))
             case .problem(let problem):
                 blocks.append(BoardBlock(slot: slot, title: slot.title, phrase: problem.title, url: WidgetLink.Section.campus.url))
             }
@@ -187,7 +194,9 @@ extension WidgetReader {
         var phrase = ""
         if !rows.contains(where: { !$0.isDone }) {
             if hasMoved {
-                phrase = "Других дел нет"
+                // Несделанное может стоять в соседних блоках. Если его нет нигде, так и говорим.
+                let isAllDone = !whole.rows.isEmpty && whole.rows.allSatisfy { $0.isDone }
+                phrase = isAllDone ? "Всё сделано" : "Других дел нет"
             } else if isOwn {
                 phrase = rows.isEmpty ? "Дел на сегодня нет" : "На сегодня всё"
             } else {

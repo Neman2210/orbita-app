@@ -67,7 +67,7 @@ function heightOf(shape: Shape, place: Place): number {
 const hiddenOf = (shape: Shape, place: Place) =>
   shape.groups.reduce((sum, group, index) => {
     const seen = place.rows[index]?.length ?? 0;
-    return group.part === 'nextDay' && seen === 0 ? sum : sum + group.notes.length - seen;
+    return group.part === 'done' || (group.part === 'nextDay' && seen === 0) ? sum : sum + group.notes.length - seen;
   }, 0);
 
 function layout(shapes: readonly Shape[], available: number) {
@@ -198,6 +198,32 @@ it('любой набор на обоих размерах помещается,
     }
   }
   expect(checked).toBeGreaterThan(3_000);
+});
+
+it('заметок больше, чем в снимке: место всё равно не пустует', () => {
+  const found = /const maxNotes = (\d+)/.exec(readFileSync('src/features/today/phoneWidgets/snapshot.ts', 'utf8'));
+  const cap = Number(found?.[1]);
+  const total = 60;
+  const empty = block([]);
+  for (const lines of [0, 1, 3]) {
+    const notes = block(main(Math.min(cap, total), lines), Size.button);
+    for (const set of [[notes], [notes, launch], [empty, empty, empty, notes]]) {
+      for (const available of [330, 526]) {
+        const { places, height, gap } = layout(set, available);
+        const place = places[set.indexOf(notes)] as Place;
+        const missing = total - count(place);
+        const line = Size.title + Size.rowGap + (place.isRoomy && lines > 0 ? Size.note : 0);
+        const free = available - height + (gap - Size.gap) * (set.length - 1);
+        expect(missing).toBeGreaterThan(0);
+        expect(free, `${lines}, ${available}, ${set.length}`).toBeLessThan(line);
+      }
+    }
+  }
+});
+
+it('сделанное в «ещё N» не входит', () => {
+  const done = block([{ part: 'done', notes: list(20) }]);
+  expect(layout([done], 120).hidden).toEqual([0]);
 });
 
 it('место уходит от коротких к длинным, потом следующим дням и тексту заметок', () => {

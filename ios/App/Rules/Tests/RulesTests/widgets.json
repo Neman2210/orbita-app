@@ -284,7 +284,7 @@
           {"header": 14, "hasPhrase": false, "isTiles": false, "isRoomy": false, "groups": [{"part": "main", "hasLabel": false, "notes": [1, 1, 1]}]},
           {"header": 24, "hasPhrase": false, "isTiles": false, "isRoomy": false, "groups": [{"part": "main", "hasLabel": false, "notes": [2, 1]}]}
         ],
-        "rows": [[[0, 0, 0], []], [[0, 0], []], [[0, 0, 0]], [[0, 0]]], "open": [true, true, true, true], "roomy": [false, false, false, false], "hidden": [1, 0, 0, 0], "gap": 19.33, "tile": 52, "used": 330 },
+        "rows": [[[0, 0, 0], []], [[0, 0], []], [[0, 0, 0]], [[0, 0]]], "open": [true, true, true, true], "roomy": [false, false, false, false], "hidden": [0, 0, 0, 0], "gap": 19.33, "tile": 52, "used": 330 },
       { "name": "обычный день, вся страница", "height": 526,
         "shapes": [
           {"header": 14, "hasPhrase": false, "isTiles": false, "isRoomy": false, "groups": [{"part": "main", "hasLabel": false, "notes": [1, 1, 0]}, {"part": "done", "hasLabel": false, "notes": [1]}]},
@@ -293,7 +293,7 @@
           {"header": 24, "hasPhrase": false, "isTiles": false, "isRoomy": false, "groups": [{"part": "main", "hasLabel": false, "notes": [2, 1]}]},
           {"header": 14, "hasPhrase": false, "isTiles": true, "isRoomy": false, "groups": []}
         ],
-        "rows": [[[1, 1, 0], []], [[1, 1], []], [[1, 1, 1]], [[2, 1]], []], "open": [true, true, true, true, true], "roomy": [true, true, true, true, true], "hidden": [1, 0, 0, 0, 0], "gap": 15.5, "tile": 52, "used": 526 },
+        "rows": [[[1, 1, 0], []], [[1, 1], []], [[1, 1, 1]], [[2, 1]], []], "open": [true, true, true, true, true], "roomy": [true, true, true, true, true], "hidden": [0, 0, 0, 0, 0], "gap": 15.5, "tile": 52, "used": 526 },
       { "name": "всё пусто, большой", "height": 330,
         "shapes": [
           {"header": 14, "hasPhrase": true, "isTiles": false, "isRoomy": false, "groups": []},
@@ -334,7 +334,7 @@
           {"header": 14, "hasPhrase": false, "isTiles": false, "isRoomy": false, "groups": [{"part": "main", "hasLabel": false, "notes": [1, 1, 1, 1]}]},
           {"header": 24, "hasPhrase": false, "isTiles": false, "isRoomy": false, "groups": [{"part": "main", "hasLabel": false, "notes": [2, 1]}]}
         ],
-        "rows": [[[1]], [[0, 0, 0], []], [[0, 0, 0, 0]], [[0, 0]]], "open": [true, true, true, true], "roomy": [true, false, false, false], "hidden": [0, 1, 0, 0], "gap": 14.67, "tile": 52, "used": 330 },
+        "rows": [[[1]], [[0, 0, 0], []], [[0, 0, 0, 0]], [[0, 0]]], "open": [true, true, true, true], "roomy": [true, false, false, false], "hidden": [0, 0, 0, 0], "gap": 14.67, "tile": 52, "used": 330 },
       { "name": "только заметки, вся страница", "height": 526,
         "shapes": [
           {"header": 24, "hasPhrase": false, "isTiles": false, "isRoomy": false, "groups": [{"part": "main", "hasLabel": false, "notes": [3, 2, 0, 1]}]}

@@ -102,11 +102,12 @@ extension BoardShape {
         return header + BoardSize.captionGap + items.reduce(0, +) + BoardSize.rowGap * Double(max(0, items.count - 1))
     }
 
-    /// Сколько строк не поместилось: «ещё N».
+    /// Сколько строк не поместилось: «ещё N». Сделанное не в счёт.
     func hidden(_ place: BoardPlace) -> Int {
         zip(groups, place.rows).reduce(0) { sum, pair in
             let (group, rows) = pair
-            return group.part == .nextDay && rows.isEmpty ? sum : sum + group.notes.count - rows.count
+            if group.part == .done || (group.part == .nextDay && rows.isEmpty) { return sum }
+            return sum + group.notes.count - rows.count
         }
     }
 }
