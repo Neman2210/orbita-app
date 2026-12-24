@@ -69,7 +69,8 @@ const parsers: Record<string, (text: string) => unknown> = {
   drivendata: (text) => parseDrivenData(`data-start_date=data-status_active="1"panel-competition-title">${text}`),
 };
 
-const limit = 1_500_000;
+// «Ⅷ» после разбора в четыре раза длиннее, и на занятом ПК это до 1,6 с. Рост при этом линейный (50, 100, 200 тысяч: 125, 235, 484 мс).
+const limit = 4_000_000;
 
 /** Время процессора, мкс. На занятом компьютере один замер бывает втрое больше, а квадратичный шаблон медленный всегда. */
 function cost(run: () => void): number {
