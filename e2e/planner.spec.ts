@@ -702,6 +702,14 @@ test('виджет в отдельном окне: правка живая, фо
   await widget.getByRole('button', { name: /^Врач/ }).click();
   const main = await opened;
   await expect(main.getByRole('dialog').getByLabel('Название')).toHaveValue('Врач');
+  // «+» открывает там же короткую строку, и день уже сегодняшний.
+  const added = context.waitForEvent('page');
+  await widget.getByRole('button', { name: 'Новое дело' }).click();
+  const fresh = await added;
+  await fresh.getByRole('dialog').getByLabel('Что сделать').fill('Купить хлеб');
+  await expect(fresh.getByRole('dialog')).toContainText('Сегодня');
+  await fresh.keyboard.press('Enter');
+  await expect(fresh.getByRole('dialog')).toHaveCount(0);
 });
 
 test('плотный день: ничего не теряется, доступность по axe', async ({ page }) => {
