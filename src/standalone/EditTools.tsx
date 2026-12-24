@@ -1,5 +1,5 @@
 import { Check, GripVertical, LayoutDashboard, Undo2 } from 'lucide-react';
-import { useEffect, useState, type PointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useState, type PointerEvent } from 'react';
 import { useThemeSync } from '@/app/theme/useTheme';
 import { Button } from '@/design';
 import { getPlatform, type WidgetShift } from '@/platform';
@@ -22,7 +22,8 @@ export function EditPanel() {
     const timer = setTimeout(() => setMessage(null), messageFor);
     return () => clearTimeout(timer);
   }, [message]);
-  useEffect(() => {
+  // До первой отрисовки: кто увидел панель, у того Escape уже работает.
+  useLayoutEffect(() => {
     if (!api) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') void api.finishEditing().catch(() => setMessage(failed));

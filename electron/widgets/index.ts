@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { app, BrowserWindow, screen, type Rectangle, type WebContents } from 'electron';
 import { z } from 'zod';
 import {
@@ -405,9 +406,12 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
   async function rearrange(edit: (current: Item[], screens: Screen[]) => Item[] | null, message: string): Promise<ActionResult> {
     let fits = true;
     await save((current) => {
-      const next = edit(current.items, screensNow());
+      const screens = screensNow();
+      const next = edit(current.items, screens);
       fits = next !== null;
-      return next ? { ...current, items: next, before: null } : current;
+      // Стрелка упёрлась и ничего не сдвинула: «Вернуть как было» остаётся.
+      const same = next && (isDeepStrictEqual(next, current.items) || isDeepStrictEqual(next, toCells(current.items, screens)));
+      return next && !same ? { ...current, items: next, before: null } : current;
     });
     return fits ? done : noRoom(message);
   }
@@ -446,7 +450,7 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
       const next = tidied(current.items, screensNow());
       fits = next !== null;
       // Уже ровно: прежняя раскладка, если её ещё можно вернуть, остаётся.
-      if (!next || JSON.stringify(next) === JSON.stringify(toCells(current.items, screensNow()))) return current;
+      if (!next || isDeepStrictEqual(next, toCells(current.items, screensNow()))) return current;
       return { ...current, items: next, before: current.items.map(({ id, home, places }) => ({ id, home, places })) };
     });
     return fits ? done : noRoom(crowded);

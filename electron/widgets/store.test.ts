@@ -42,3 +42,10 @@ it('файл до появления сетки: места и своя плот
   expect(saved).toMatchObject({ version: 2, items: [{ opacity: 82 }] });
   expect(storeSchema.parse({ ...saved, look: { background: 'чужой' }, before: 'мусор' })).toMatchObject({ look: { background: 'app' }, before: null });
 });
+
+it('выбранный размер и место при другом разрешении переживают перезапуск', () => {
+  const grid = { cols: 8, rows: 5 };
+  const place = { col: 0, row: 0, cols: 2, rows: 2, grid, label: 'Ноутбук', want: { cols: 4, rows: 4 }, was: { col: 9, row: 0, cols: 4, rows: 4, grid: { cols: 15, rows: 9 } } };
+  const { items } = storeSchema.parse({ version: 2, items: [{ ...row(randomUUID()), places: { 1: place } }] });
+  expect(items[0]?.places['1']).toEqual(place);
+});

@@ -116,6 +116,15 @@ test('прежний файл переходит в сетку и остаётс
   await view.getByRole('button', { name: 'Разложить ровно' }).click();
   await view.waitForTimeout(400);
   expect(await boxes(app)).toEqual(tidy);
+  // Стрелка вверх у верхнего виджета ничего не двигает, и вернуть по-прежнему можно.
+  const [top] = Object.entries(tidy).sort(([, a], [, b]) => a.y - b.y)[0] ?? [];
+  await view.evaluate(async (widget) => {
+    const api = window.orbita?.desktop.widgets;
+    const found = (await api?.get())?.widgets.find((one) => one.widget === widget);
+    if (!found) throw new Error('Нет виджета');
+    await api?.shift(found.id, { mode: 'move', dx: 0, dy: -1, cells: true });
+  }, top);
+  expect(await boxes(app)).toEqual(tidy);
   await view.getByRole('button', { name: 'Вернуть как было' }).click();
   await expect.poll(() => boxes(app)).toEqual(messy);
   await expect(view.getByRole('button', { name: 'Вернуть как было' })).toHaveCount(0);
@@ -126,6 +135,44 @@ test('прежний файл переходит в сетку и остаётс
   await expect.poll(() => again.windows().length).toBe(8);
   expect(readFileSync(join(userData, 'widgets.before-grid.json'), 'utf8')).toBe(before);
   await again.close();
+});
+
+test('правка на тесном масштабе не уменьшает виджеты: вернулся масштаб, вернулась раскладка', async ({ app, view }) => {
+  await setScreen(app);
+  await openSettings(view);
+  // Набор владельца, дата маленькая: так он весь помещается в свои размеры.
+  const set = ownerSet.map(([widget, size]) => [widget, widget === 'today-date' ? 'S' : size] as const);
+  await view.evaluate(async (all) => {
+    for (const [widget, size] of all) await window.orbita?.desktop.widgets.add(widget, size, true);
+    await window.orbita?.desktop.widgets.arrange();
+  }, set);
+  const widgets = () => view.evaluate(async () => (await window.orbita?.desktop.widgets.get())?.widgets ?? []);
+  const sizes = async () => (await widgets()).map(({ size }) => size);
+  const chosen = set.map(([, size]) => size);
+  expect(await sizes()).toEqual(chosen);
+  await expect.poll(async () => Object.keys(await boxes(app)).length).toBe(7);
+  await expect.poll(() => isEven(app)).toBe(true);
+  const roomy = await boxes(app);
+
+  // 175% на том же мониторе: виджеты меньше. Один сдвиг стрелкой.
+  await setScreen(app, 1097, 617);
+  await expect.poll(async () => Math.max(...Object.values(await boxes(app)).map(({ x, width }) => x + width))).toBeLessThanOrEqual(1098);
+  expect(await sizes()).not.toEqual(chosen);
+  const squeezed = JSON.stringify(await boxes(app));
+  const shift = async () => {
+    for (const { id } of await widgets()) {
+      for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) {
+        await view.evaluate(([one, x, y]) => window.orbita?.desktop.widgets.shift(one, { mode: 'move', dx: x, dy: y, cells: true }), [id, dx, dy] as const);
+        if (JSON.stringify(await boxes(app)) !== squeezed) return true;
+      }
+    }
+    return false;
+  };
+  expect(await shift()).toBe(true);
+
+  await setScreen(app);
+  await expect.poll(() => boxes(app)).toEqual(roomy);
+  expect(await sizes()).toEqual(chosen);
 });
 
 test('нет места: понятное сообщение и раскладка заново вместе с новым виджетом', async ({ app, view }) => {

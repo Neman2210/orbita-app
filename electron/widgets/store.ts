@@ -18,10 +18,12 @@ const index = z.number().int().min(0).max(500);
 const count = z.number().int().min(1).max(500);
 const label = z.string();
 
+const span = z.object({ cols: count, rows: count });
+const recorded = z.object({ col: index, row: index, cols: count, rows: count, grid: span });
 const places = z.record(
   z.string(),
   z.union([
-    z.object({ col: index, row: index, cols: count, rows: count, grid: z.object({ cols: count, rows: count }), label }),
+    recorded.extend({ label, want: span.optional(), was: recorded.optional() }),
     z.object({ x: pixels, y: pixels, width: length, height: length, label }),
   ]),
 );

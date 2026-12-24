@@ -222,3 +222,143 @@ it('имя встроенного свойства вместо монитора
     expect(spotOf(moveToScreen([item], 'a', '2', both) ?? [], 'a')?.bounds?.x).toBeGreaterThanOrEqual(1920);
   }
 });
+
+const screenOf = (width: number, height: number): Screen => ({ ...main, workArea: area(0, 0, width, height) });
+/** Рабочий стол 1920×1080 при 175% (8×5 клеток) и самый тесный (6×4). */
+const [tight, tiny] = [screenOf(1097, 569), screenOf(780, 391)];
+const shownOf = (items: Placement[], screens: Screen[]) => Object.fromEntries([...layoutOf(items, screens)].map(([id, { size, cell }]) => [id, { size, cell }]));
+const sizesOn = (items: Placement[], screen: Screen) => items.map(({ id }) => spotOf(items, id, [screen])?.size);
+const ownerItems = () =>
+  (
+    [
+      ['launcher-quick', 'S'],
+      ['today-date', 'S'],
+      ['campus-schedule', 'L'],
+      ['campus-next', 'L'],
+      ['projects-stats', 'L'],
+      ['notes-recent', 'M'],
+      ['today-top3', 'M'],
+    ] as const
+  ).reduce<Placement[]>((all, [widget, size]) => withNew(all, blank(widget, size, widget), main, [main]) ?? all, []);
+const arrows = [
+  [-1, 0],
+  [1, 0],
+  [0, -1],
+  [0, 1],
+] as const;
+
+it('правка на тесном масштабе не уменьшает виджеты: вернулся масштаб, вернулась раскладка', () => {
+  const items = tidied(ownerItems(), [main]) ?? [];
+  const before = shownOf(items, [main]);
+  expect(sizesOn(items, main)).toEqual(items.map(({ size }) => size));
+  const squeezed = shownOf(items, [tight]);
+  const shifted = items
+    .flatMap(({ id }) => arrows.map(([dx, dy]) => nudge(items, id, { mode: 'move', dx, dy, cells: true }, [tight])))
+    .find((next) => JSON.stringify(shownOf(next, [tight])) !== JSON.stringify(squeezed));
+  if (!shifted) throw new Error('Ни одна стрелка ничего не сдвинула');
+  expect(sizesOn(shifted, tight)).not.toEqual(items.map(({ size }) => size));
+  expect(shownOf(shifted, [main])).toEqual(before);
+  const tidy = tidied(shifted, [tight]) ?? shifted;
+  expect(shownOf(tidy, [main])).toEqual(before);
+});
+
+it('растянутый владельцем размер помнится, а заданный на тесном экране становится новым выбором', () => {
+  const added = put(withNew([], blank('a', 'L'), main, [main]) ?? [], 'a', area(0, 0, 0, 0), 'move', [main]);
+  const items = nudge(added, 'a', { mode: 'resize', dx: 3, dy: 4, cells: true }, [main]);
+  expect(spotOf(items, 'a', [main])?.cell).toMatchObject({ cols: 7, rows: 8 });
+  const spot = spotOf(items, 'a', [tiny]);
+  if (!spot?.bounds) throw new Error('Нет места');
+  const moved = put(items, 'a', spot.bounds, 'move', [tiny]);
+  expect(shownOf(moved, [main])).toEqual(shownOf(items, [main]));
+  // Другой просторный экран, не тот, где растягивали.
+  expect(spotOf(moved, 'a', [screenOf(2560, 1400)])?.cell).toMatchObject({ cols: 7, rows: 8 });
+  // Стрелка упёрлась в край: выбор прежний.
+  const blocked = nudge(moved, 'a', { mode: 'resize', dx: 3, dy: 0, cells: true }, [tiny]);
+  expect(spotOf(blocked, 'a', [main])?.cell).toMatchObject({ cols: 7, rows: 8 });
+  const narrowed = nudge(moved, 'a', { mode: 'resize', dx: -1, dy: 0, cells: true }, [tiny]);
+  const own = spotOf(narrowed, 'a', [tiny])?.cell;
+  expect(spotOf(narrowed, 'a', [main])?.cell).toMatchObject({ cols: own?.cols, rows: own?.rows });
+});
+
+it('уменьшенные при переводе старого файла и в уже записанном файле возвращают свой размер', () => {
+  const old = (['L', 'L', 'L', 'M'] as const).map((size, index) => pixels(blank(`${index}`, size), index * 250, 40, 460, size === 'M' ? 300 : 460));
+  const now = toCells(old, [tight]);
+  expect(sizesOn(now, tight)).not.toEqual(old.map(({ size }) => size));
+  expect(sizesOn(now, main)).toEqual(old.map(({ size }) => size));
+  expect(hasOverlaps(cells(now, [main]))).toBe(false);
+  const written: Placement = { ...blank('a', 'L'), places: { '1': { col: 6, row: 0, cols: 2, rows: 2, grid: { cols: 8, rows: 5 }, label: 'Ноутбук' } } };
+  expect(spotOf([written], 'a', [main])?.size).toBe('L');
+});
+
+it('освободилось место на том же экране: уменьшенный растёт, а «Разложить ровно» берёт выбранные размеры', () => {
+  const both = toCells([blank('a', 'L'), blank('b', 'L')].reduce<Placement[]>((all, item) => withNew(all, item, main, [main]) ?? all, []), [tiny]);
+  const reduced = both.find(({ id }) => spotOf(both, id, [tiny])?.size !== 'L');
+  if (!reduced) throw new Error('Никто не уменьшился');
+  expect(spotOf([reduced], reduced.id, [tiny])?.size).toBe('L');
+
+  const at = (id: string, size: Placement['size'], col: number, row: number): Placement => ({
+    ...blank(id, size),
+    places: { '1': { col, row, cols: 2, rows: 2, grid: { cols: grid.cols, rows: grid.rows }, label: 'Ноутбук' } },
+  });
+  // Соседи не дают вырасти на месте.
+  const boxed = [at('a', 'L', grid.cols - 2, 0), at('b', 'S', grid.cols - 4, 0), at('c', 'S', grid.cols - 2, 2)];
+  expect(spotOf(boxed, 'a', [main])?.size).toBe('S');
+  expect(spotOf(tidied(boxed, [main]) ?? [], 'a', [main])?.size).toBe('L');
+});
+
+it('«Расписание» меньше M не бывает: нет места и для него, значит скрыто', () => {
+  const items = [blank('s', 'L', 'campus-schedule'), ...['1', '2', '3', '4'].map((id) => blank(id, 'S'))].reduce<Placement[]>(
+    (all, item) => withNew(all, item, main, [main]) ?? all,
+    [],
+  );
+  for (const screen of [tight, tiny]) {
+    const spots = [...layoutOf(items, [screen]).values()];
+    expect(spotOf(items, 's', [screen])?.size).not.toBe('S');
+    expect(spots.every(({ cell, bounds }) => (cell === null) === (bounds === null))).toBe(true);
+  }
+  expect([...layoutOf(items, [tiny]).values()].filter(({ bounds }) => !bounds)).toHaveLength(2);
+});
+
+it('обмен местами записывает соседу новое место', () => {
+  const items = put(added(blank('a', 'S'), blank('b', 'S')), 'b', area(0, 600, 0, 0), 'move', both);
+  const [from, to] = [spotOf(items, 'a'), spotOf(items, 'b')];
+  if (!from?.cell || !to?.bounds) throw new Error('Нет места');
+  const next = put(items, 'a', to.bounds, 'move', both);
+  expect(next.find(({ id }) => id === 'b')?.places['1']).toMatchObject({ col: from.cell.col, row: from.cell.row });
+});
+
+it('случайные наборы: сжали экран, несколько правок, вернули: всё прежнее, без наложений, в рабочей области', () => {
+  let seed = 7;
+  const random = (count: number) => (seed = (seed * 48_271) % 2_147_483_647) % count;
+  const sizes = ['S', 'M', 'L', 'XL'] as const;
+  const screens = [tight, tiny, screenOf(1280, 672), screenOf(1536, 816)];
+  for (let run = 0; run < 40; run++) {
+    let items: Placement[] = [];
+    for (let index = 2 + random(7); index > 0; index--) {
+      const schedule = random(4) === 0;
+      const size = sizes[schedule ? 1 + random(3) : random(4)] ?? 'S';
+      items = withNew(items, blank(`${index}`, size, schedule ? 'campus-schedule' : 'today-plan'), main, [main]) ?? items;
+    }
+    for (const { id } of items) {
+      if (random(3) === 0) items = nudge(items, id, { mode: 'resize', dx: random(3), dy: random(3), cells: true }, [main]);
+    }
+    const before = shownOf(items, [main]);
+    for (let edit = 0; edit < 6; edit++) {
+      const screen = screens[random(screens.length)] ?? tight;
+      const id = items[random(items.length)]?.id ?? '';
+      const [dx, dy] = arrows[random(4)] ?? [0, 0];
+      const kind = random(4);
+      if (kind === 0) items = nudge(items, id, { mode: 'move', dx, dy, cells: true }, [screen]);
+      else if (kind === 1) items = put(items, id, area(random(screen.workArea.width), random(screen.workArea.height), 0, 0), 'move', [screen]);
+      else if (kind === 2) items = tidied(items, [screen]) ?? items;
+      else items = toCells(items, [screen]);
+      expect(hasOverlaps(cells(items, [screen])), `${run}`).toBe(false);
+    }
+    expect(shownOf(items, [main]), `${run}`).toEqual(before);
+    const roomy = screenOf(2560, 1400);
+    expect(sizesOn(items, roomy), `${run}`).toEqual(items.map(({ size }) => size));
+    expect(hasOverlaps(cells(items, [roomy])), `${run}`).toBe(false);
+    const { cols, rows } = gridOf(roomy.workArea);
+    expect(cells(items, [roomy]).every((cell) => cell.col >= 0 && cell.row >= 0 && cell.col + cell.cols <= cols && cell.row + cell.rows <= rows)).toBe(true);
+  }
+}, 30_000);
