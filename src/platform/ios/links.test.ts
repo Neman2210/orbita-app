@@ -1,0 +1,51 @@
+import { readFileSync } from 'node:fs';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { linkOf, titleOf, withBuiltins } from '@/features/launcher/model';
+
+const opened = vi.hoisted(() => ({ deliver: (_event: { url: string }) => {} }));
+const addListener = vi.hoisted(() =>
+  vi.fn((_name: string, listener: (event: { url: string }) => void) => {
+    opened.deliver = listener;
+    return Promise.resolve({ remove: () => Promise.resolve() });
+  }),
+);
+vi.mock('@capacitor/app', () => ({ App: { addListener } }));
+
+beforeEach(() => {
+  vi.resetModules();
+  addListener.mockClear();
+});
+
+it('ссылка виджета открывает раздел, чужая ничего не делает', async () => {
+  const { onWidgetLink } = await import('./links');
+  const listener = vi.fn();
+  const stop = onWidgetLink(listener);
+  expect(addListener).toHaveBeenCalledExactlyOnceWith('appUrlOpen', expect.any(Function));
+  for (const url of ['orbita://open/settings', 'orbita://open/today?x=1', 'https://evil.test/today', 'orbita://launch/claude', '']) {
+    opened.deliver({ url });
+  }
+  expect(listener).not.toHaveBeenCalled();
+  opened.deliver({ url: 'orbita://open/campus/assignments' });
+  expect(listener).toHaveBeenCalledExactlyOnceWith('/campus/assignments');
+  stop();
+});
+
+it('переподписка не теряет ссылку: она ждёт следующего слушателя', async () => {
+  const { onWidgetLink } = await import('./links');
+  onWidgetLink(vi.fn())();
+  opened.deliver({ url: 'orbita://open/contests' });
+  const listener = vi.fn();
+  onWidgetLink(listener);
+  expect(listener).toHaveBeenCalledExactlyOnceWith('/contests');
+  onWidgetLink(vi.fn());
+  expect(addListener).toHaveBeenCalledOnce();
+});
+
+it('«Запуск» в виджете открывает то же, что готовые ярлыки приложения', () => {
+  const swift = readFileSync('ios/App/Rules/Sources/Rules/Widgets/WidgetLink.swift', 'utf8');
+  const links = Object.fromEntries([...swift.matchAll(/case \.(\w+): URL\(string: "([^"]+)"\)/g)].map(([, name, url]) => [name, url]));
+  const titles = Object.fromEntries([...swift.matchAll(/case \.(\w+): "([^"]+)"/g)].map(([, name, title]) => [name, title]));
+  const { items } = withBuiltins([]);
+  expect(links).toEqual(Object.fromEntries(items.map((item) => [item.builtinId, linkOf(item)])));
+  expect(titles).toEqual(Object.fromEntries(items.map((item) => [item.builtinId, titleOf(item, false)])));
+});

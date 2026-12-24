@@ -93,7 +93,9 @@ struct Day: Hashable, Comparable {
 enum ClockTime {
     static func minutes(_ text: String) -> Int? {
         let parts = text.split(separator: ":", omittingEmptySubsequences: false)
-        guard text.utf8.count == 5, parts.count == 2, parts[0].utf8.count == 2, let hours = Int(parts[0]), let minutes = Int(parts[1]),
+        guard text.utf8.count == 5, parts.count == 2, parts[0].utf8.count == 2,
+              text.utf8.allSatisfy({ $0 == UInt8(ascii: ":") || (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) }),
+              let hours = Int(parts[0]), let minutes = Int(parts[1]),
               (0...59).contains(minutes), (0...24).contains(hours), hours < 24 || minutes == 0
         else { return nil }
         return hours * 60 + minutes

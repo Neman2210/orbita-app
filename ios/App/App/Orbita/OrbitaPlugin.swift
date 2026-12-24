@@ -1,8 +1,6 @@
 import Capacitor
 import UIKit
-#if ORBITA_PROBE
 import WidgetKit
-#endif
 
 /// Возможности iPhone для страницы приложения. Договор: src/platform/ios/native.ts.
 /// Ожидаемые неудачи возвращаются значением `{ ok: false, code }`, исключение значит неверный вызов.
@@ -21,6 +19,7 @@ final class OrbitaPlugin: CAPInstancePlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "campusLogout", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "httpRequest", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "httpCancel", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "widgetsPublish", returnType: CAPPluginReturnPromise),
     ]
 
     @MainActor private lazy var campus = CampusSession()
@@ -29,23 +28,7 @@ final class OrbitaPlugin: CAPInstancePlugin, CAPBridgedPlugin {
 
     override func load() {
         _ = HttpClient.isOnline
-        #if ORBITA_PROBE
-        AppGroup.leaveMark()
-        WidgetCenter.shared.reloadAllTimelines()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.showProbe() }
-        #endif
     }
-
-    #if ORBITA_PROBE
-    /// Что о группах видит само приложение: виджет может этого не знать.
-    @MainActor private func showProbe() {
-        let report = AppGroup.report()
-        let text = (["Папка: \(report.folderMark ?? "нет")"] + report.lines).joined(separator: "\n")
-        let alert = UIAlertController(title: "Проба", message: text, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "Понятно", style: .default))
-        bridge?.viewController?.present(alert, animated: true)
-    }
-    #endif
 
     private func fail(_ call: CAPPluginCall, _ problem: Problem, site: String? = nil) {
         var answer: [String: Any] = ["ok": false, "code": problem.rawValue]
@@ -190,5 +173,17 @@ final class OrbitaPlugin: CAPInstancePlugin, CAPBridgedPlugin {
             self.requests[id]?.cancel()
             call.resolve()
         }
+    }
+
+    // MARK: - Виджеты
+
+    /// Снимок собирает страница, здесь он кладётся туда, где его видит расширение.
+    @objc func widgetsPublish(_ call: CAPPluginCall) {
+        guard let snapshot = call.getString("snapshot"), snapshot.utf8.count <= SnapshotStore.maxBytes else {
+            return call.reject("Неверный снимок для виджетов")
+        }
+        guard SnapshotStore.write(Data(snapshot.utf8)) else { return fail(call, .failed) }
+        WidgetCenter.shared.reloadAllTimelines()
+        call.resolve(["ok": true])
     }
 }

@@ -1,7 +1,7 @@
 import Foundation
 
 /// Почему показать нечего.
-enum WidgetProblem: String, Equatable {
+enum WidgetProblem: String, Error, Equatable {
     /// Снимка нет или он не читается: приложение ещё не открывали после установки или обновления.
     case noData
     /// Снимок кончился: приложение не открывали неделю.
@@ -53,6 +53,7 @@ struct LessonRow: Equatable {
     /// «09:00» или «–».
     var start: String
     var phase: Phase
+    var isExam: Bool
 }
 
 struct NextLesson: Equatable {
@@ -111,6 +112,8 @@ struct DayPlan: Equatable {
     var rows: [PlanRow]
     /// Места топ-3 по порядку. Пустой массив: главные дела не выбраны.
     var top: [PlanRow]
+    /// Что сказать, когда показать нечего.
+    var free: String
     var updated: String
 }
 
@@ -200,7 +203,8 @@ struct WidgetReader {
             time: event.start.map { start in ClockTime.text(start) + (event.end.map { "–\(ClockTime.text($0))" } ?? "") }
                 ?? "время не указано",
             start: event.start.map(ClockTime.text) ?? "–",
-            phase: phase
+            phase: phase,
+            isExam: event.kind == .exam
         )
     }
 
@@ -376,6 +380,7 @@ struct WidgetReader {
             done: items.filter { $0.isOver }.count,
             rows: rows,
             top: Array(top.prefix(3)),
+            free: choice == .top3 ? "Топ-3 не выбран" : items.isEmpty ? "День свободен" : "На сегодня всё",
             updated: updated(nil, now: now, hasCampusTime: choice == .all)
         ))
     }
