@@ -358,6 +358,44 @@ it('«Мой день»: строки не выше отведённого, вр
   expect(view).toContain('.frame(width: 92,');
 });
 
+it('галочка и «+»: высота строк прежняя, названиям и подписям места хватает', () => {
+  const rules = readFileSync('ios/App/Rules/Sources/Rules/Widgets/BoardLayout.swift', 'utf8');
+  const size = (name: string) => Number(new RegExp(`static let ${name}: Double = ([\\d.]+)`).exec(rules)?.[1]);
+  // Галочка не выше самой низкой строки списка, «+» выходит из шапки на точку сверху и снизу.
+  expect(Fit.box).toBeLessThanOrEqual(line(Fit.compactTitle, semibold));
+  expect(Fit.box).toBeLessThanOrEqual(size('title'));
+  const parts = readFileSync(`${widgets}/MarkErrand.swift`, 'utf8');
+  const [, inner, outer] = /padding\(\.vertical, (\d+)\)[\s\S]*padding\(\.vertical, -(\d+)\)/.exec(parts) ?? [];
+  expect(Fit.add + 2 * Number(inner) - 2 * Number(outer)).toBeLessThanOrEqual(line(Fit.caption, semibold));
+  // Нажимается не меньше чем 33 на 21 pt: поле виджета, галочка и зазор, строка и по половине зазоров.
+  expect(Fit.margin + Fit.box + Fit.boxGap).toBeGreaterThanOrEqual(33);
+  expect(size('title') + size('rowGap')).toBeGreaterThanOrEqual(21);
+
+  const lead = Fit.box + Fit.boxGap;
+  const plus = 6 + Fit.add;
+  const fits = (text: string, font: Font, kegel: number, width: number, name: string) =>
+    expect(font.width(text, kegel) * Fit.scale, `${text}, ${name}`).toBeLessThanOrEqual(width);
+  for (const { name, medium, large } of screens) {
+    const [wide, column] = [large - 2 * Fit.margin, (medium - 2 * Fit.margin - Fit.columnGap) / 2];
+    // Рядом с галочками полоски пар стоят в такой же ширине.
+    fits(`10:00–11:50 · ${room}`, regular, Fit.compactNote, column - lead, name);
+    for (const title of titles) {
+      // Подпись справа не сжимается, название сжимается и помещается целиком.
+      fits(title, semibold, Fit.title, wide - lead - 6 - regular.width('10:00 · А-101', Fit.note), name);
+      fits(title, semibold, Fit.title, wide - lead - 6 - regular.width('18:00–19:30', Fit.note), name);
+      fits(title, semibold, Fit.title, wide - 20 - lead, name);
+    }
+    for (const [title, stamp] of [
+      ['План дня · осталось 12', 'Алматы · обн. 22 декабря'],
+      ['План дня · ещё 12', 'нужен вход · вчера, 14:05'],
+      ['План дня · всё сделано', 'Алматы · обн. вчера, 06:00'],
+    ] as const) {
+      const needed = (semibold.width(title, Fit.caption) + regular.width(stamp, Fit.stamp)) * Fit.scale + 19 + 6;
+      expect(needed, `${title}, ${stamp}, ${name}`).toBeLessThanOrEqual(Math.min(wide, medium - 2 * Fit.margin) - plus);
+    }
+  }
+});
+
 it('виды пользуются этими размерами, поля свои, отсчёт цифрами одной ширины', () => {
   const files = readdirSync(widgets).filter((file) => file.endsWith('.swift'));
   const all = files.map((file) => readFileSync(`${widgets}/${file}`, 'utf8')).join('\n');

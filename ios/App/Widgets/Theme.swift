@@ -51,7 +51,7 @@ enum Fit {
     static let box: CGFloat = 15
     static let boxGap: CGFloat = 6
     /// «+» в шапке плана.
-    static let add: CGFloat = 16
+    static let add: CGFloat = 15
     /// До какой доли кегля ужимается строка, прежде чем обрезаться.
     static let scale: CGFloat = 0.8
 }

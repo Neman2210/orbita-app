@@ -10,7 +10,7 @@ const insets = { top: 59, bottom: 34 };
 const methods = [
   'open', 'secretsAvailable', 'secretGet', 'secretSet', 'secretDelete',
   'campusLogin', 'campusGet', 'campusLogout', 'httpRequest', 'httpCancel', 'widgetsPublish',
-  'widgetsInstalled',
+  'widgetsMarks', 'widgetsInstalled',
 ];
 
 /** Снимок для виджетов, только нужное тесту. Весь формат: src/features/today/phoneWidgets/snapshot.ts. */
@@ -19,6 +19,7 @@ interface Snapshot {
   events: { title: string; kind: string }[];
   notes?: { id: string; title: string; text?: string }[];
   noteCount?: number;
+  tasks: { id: string; day: string; title: string; done?: true }[];
 }
 
 class FakePhone {
@@ -28,10 +29,12 @@ class FakePhone {
   readonly requests: string[] = [];
   readonly snapshots: Snapshot[] = [];
   hasTelegram = false;
+  /** Галочки, нажатые в виджетах и ещё не забранные. */
+  readonly marks = new Set<string>();
   /** Какие виджеты стоят на экране «Домой». */
   widgets: string[] = [];
 
-  async call(plugin: string, method: string, options: Record<string, string> = {}): Promise<unknown> {
+  async call(plugin: string, method: string, { settled = [], ...options }: Record<string, string> & { settled?: string[] } = {}): Promise<unknown> {
     const { key = '', value = '', url = '', path = '' } = options;
     if (plugin === 'App') return { name: 'Орбита', id: 'app.orbita.mobile', version: '1.2.3', build: '7' };
     switch (method) {
@@ -59,7 +62,10 @@ class FakePhone {
       }
       case 'widgetsPublish':
         this.snapshots.push(JSON.parse(options.snapshot ?? '') as Snapshot);
+        settled.forEach((text) => this.marks.delete(text));
         return { ok: true };
+      case 'widgetsMarks':
+        return { ok: true, marks: [...this.marks] };
       case 'widgetsInstalled':
         return { ok: true, kinds: this.widgets };
       case 'httpRequest':
@@ -249,4 +255,61 @@ test('виджеты: нажатие открывает раздел, чужой
   await expect(page).toHaveTitle('Кампус · Орбита');
   await open('orbita://open/today');
   await expect(page).toHaveTitle('Сегодня · Орбита');
+});
+
+test('«+» в виджете: окно с курсором, дело без даты встаёт на сегодня и попадает в снимок', async ({ page }, info) => {
+  const phone = await usePhone(page);
+  const last = () => phone.snapshots.at(-1);
+  await openApp(page, '/notes');
+  await openLink(page, 'orbita://open/today/new');
+  const dialog = page.getByRole('dialog');
+  const field = dialog.getByLabel('Что сделать');
+  await expect(field).toBeFocused();
+  await page.keyboard.type('Купить хлеб');
+  await expect(dialog).toContainText('Сегодня');
+  // Нажали ещё раз: окно то же, набранное на месте.
+  await openLink(page, 'orbita://open/today/new');
+  await expect(dialog).toHaveCount(1);
+  await expect(field).toHaveValue('Купить хлеб');
+  await page.screenshot({ path: info.outputPath('new-task.png') });
+  // Подделки ничего не подставляют и не создают.
+  for (const url of ['orbita://open/today/new?text=Взлом', 'orbita://open/today/new/', 'orbita://open/today/new#x']) await openLink(page, url);
+  await expect(field).toHaveValue('Купить хлеб');
+  await page.keyboard.press('Enter');
+  await expect(dialog).toHaveCount(0);
+  await expect(page).toHaveURL(/\/today$/);
+  await expect(page.locator('main [data-widget="today-plan"]')).toContainText('Купить хлеб');
+  await expect(page.locator('main [data-widget="today-inbox"]')).not.toContainText('Купить хлеб');
+  await expect.poll(last).toMatchObject({ tasks: [{ title: 'Купить хлеб', day: '2026-12-23' }] });
+  // Закрытое окно не возвращается кнопкой «назад».
+  await page.goBack();
+  await expect(page).toHaveURL(/\/notes$/);
+  await expect(dialog).toHaveCount(0);
+});
+
+test('галочка из виджета доходит до приложения при возвращении и переживает перезагрузку', async ({ page }) => {
+  const phone = await usePhone(page);
+  const last = () => phone.snapshots.at(-1);
+  const back = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await openApp(page, '/today/new');
+  await page.getByRole('dialog').getByLabel('Что сделать').fill('Купить хлеб');
+  await page.keyboard.press('Enter');
+  await expect.poll(last).toMatchObject({ tasks: [{ title: 'Купить хлеб' }] });
+  const { id = '', day = '' } = last()?.tasks[0] ?? {};
+  const box = page.locator('main [data-widget="today-plan"]').getByRole('checkbox', { name: 'Сделано: Купить хлеб' });
+  await expect(box).not.toBeChecked();
+
+  // Часы страницы стоят: нажатие на минуту позже создания.
+  const at = demoNow.getTime() + 60_000;
+  await page.clock.setFixedTime(at + 60_000);
+  phone.marks.add(`${id}/${day}/1/${at}`).add('мусор');
+  await back();
+  await expect(box).toBeChecked();
+  await expect.poll(() => phone.marks.size).toBe(0);
+  expect(last()?.tasks).toMatchObject([{ id, done: true }]);
+
+  phone.marks.add(`${id}/${day}/0/${at + 1_000}`);
+  await page.reload();
+  await expect.poll(() => phone.marks.size).toBe(0);
+  await expect(box).not.toBeChecked();
 });
