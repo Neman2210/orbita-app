@@ -139,6 +139,13 @@ public static class OrbitaLayer {
     }
   }
 
+  /** Виджеты лежат друг под другом в порядке списка. Соседи обычно рядом, поэтому обход короткий. */
+  static bool IsOrdered() {
+    for (int index = 1; index < widgets.Length; index++)
+      if (!IsOver(widgets[index - 1], widgets[index])) return false;
+    return true;
+  }
+
   static bool IsRaised() {
     if (IsOver(mark, desktop)) return false;
     // Рабочий стол мог появиться заново вместе с Проводником: тогда метка встаёт над ним, и он не поднят.
@@ -157,7 +164,7 @@ public static class OrbitaLayer {
       raised = IsRaised();
       if (before && !raised) renew = true;
       // Поверх всех окон виджеты ставит правка. Её не трогаем, пока «Орбита» не пришлёт список заново.
-      if (renew || Array.Exists(widgets, delegate(IntPtr one) { return raised ? !IsOver(one, desktop) : !IsTopmost(one) && IsMisplaced(one); })) Arrange();
+      if (renew || Array.Exists(widgets, delegate(IntPtr one) { return raised ? !IsOver(one, desktop) : !IsTopmost(one) && IsMisplaced(one); }) || !IsOrdered()) Arrange();
     }
     Pace();
   }
@@ -226,7 +233,7 @@ public static class OrbitaLayer {
     SetProcessWorkingSetSize(Process.GetCurrentProcess().Handle, new IntPtr(-1), new IntPtr(-1));
     Message message;
     while (GetMessage(out message, IntPtr.Zero, 0, 0) > 0) {
-      if (message.window == IntPtr.Zero && message.id == ListMessage) { widgets = inbox; refused.Clear(); Check(true); }
+      if (message.window == IntPtr.Zero && message.id == ListMessage) { widgets = inbox; refused.Clear(); Check(true); Say("placed"); }
       else if (message.window == IntPtr.Zero && message.id == TimerMessage) Check(false);
       else { TranslateMessage(ref message); DispatchMessage(ref message); }
     }

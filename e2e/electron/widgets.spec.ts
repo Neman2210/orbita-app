@@ -1,100 +1,15 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { ElectronApplication, Page } from '@playwright/test';
 import { toIsoDate } from '../../src/lib/date.ts';
 import { campusWeek } from '../../src/test/externalFixture.ts';
 import { seedExternalEvents } from '../helpers.ts';
 import { button, fakeSupabase, signIn, status, synced } from '../syncSite.ts';
 import { expect, launch, test } from './helpers.ts';
 import { dayScene, nightScene, samplePicture } from './samplePicture.ts';
+import { addWidget, currentBounds, drag, expectBounds, findWidget, openSettings, placed, setSecondScreen } from './widgetWindows.ts';
 
 // Невидимое окно рисует около кадра в секунду, поэтому каждое нажатие занимает до двух секунд.
 test.describe.configure({ timeout: 240_000 });
-
-type Bounds = { x: number; y: number; width: number; height: number };
-
-async function openSettings(view: Page) {
-  await view.getByRole('link', { name: 'Настройки' }).click();
-  await expect(view.getByRole('button', { name: 'Добавить виджет' })).toBeVisible();
-}
-
-const placed = (view: Page, title: string) =>
-  view.getByRole('list', { name: 'Виджеты на рабочем столе' }).getByRole('listitem', { name: title, exact: true });
-
-async function findWidget(app: ElectronApplication, id: string): Promise<Page> {
-  const find = () => app.windows().find((page) => page.url().includes(`/widget/${id}?`));
-  await expect.poll(() => find() !== undefined).toBe(true);
-  const page = find();
-  if (!page) throw new Error(`Нет окна ${id}`);
-  await expect(page.locator('main > section')).toBeVisible();
-  return page;
-}
-
-async function addWidget(app: ElectronApplication, view: Page, title: string, id: string): Promise<Page> {
-  await view.getByRole('button', { name: 'Добавить виджет' }).click();
-  await view.getByRole('menuitem', { name: title, exact: true }).click();
-  await expect(placed(view, title)).toBeVisible();
-  return findWidget(app, id);
-}
-
-const boundsOf = (app: ElectronApplication, id: string): Promise<Bounds | undefined> =>
-  app.evaluate(
-    ({ BrowserWindow }, part) =>
-      BrowserWindow.getAllWindows()
-        .find((window) => window.webContents.getURL().includes(part))
-        ?.getBounds(),
-    `/widget/${id}?`,
-  );
-
-/** При масштабе Windows 125% место и размер округляются на пиксель. */
-async function expectBounds(app: ElectronApplication, id: string, expected: Bounds) {
-  const near = (actual: Bounds | undefined) =>
-    actual !== undefined && (['x', 'y', 'width', 'height'] as const).every((key) => Math.abs(actual[key] - expected[key]) <= 1);
-  await expect
-    .poll(async () => {
-      const actual = await boundsOf(app, id);
-      return near(actual) ? expected : actual;
-    })
-    .toEqual(expected);
-}
-
-async function currentBounds(app: ElectronApplication, id: string): Promise<Bounds> {
-  const bounds = await boundsOf(app, id);
-  if (!bounds) throw new Error(`Нет окна ${id}`);
-  return bounds;
-}
-
-/** Тянет мышью. Окно едет вместе с курсором, поэтому на странице курсор возвращается к исходной точке. */
-async function drag(app: ElectronApplication, widget: Page, id: string, mode: 'move' | 'resize', dx: number, dy: number) {
-  const box = await widget.locator(`[data-mode="${mode}"]`).boundingBox();
-  if (!box) throw new Error('Ручка не видна');
-  const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-  const before = await currentBounds(app, id);
-  await widget.mouse.move(from.x, from.y);
-  await widget.mouse.down();
-  await widget.mouse.move(from.x + dx, from.y + dy);
-  const after =
-    mode === 'move'
-      ? { ...before, x: before.x + dx, y: before.y + dy }
-      : { ...before, width: before.width + dx, height: before.height + dy };
-  await expectBounds(app, id, after);
-  if (mode === 'move') await widget.mouse.move(from.x, from.y);
-  return after;
-}
-
-/** Делает вид, что справа подключён ещё один монитор, или убирает его. */
-const setSecondScreen = (app: ElectronApplication, connected: boolean): Promise<Bounds> =>
-  app.evaluate(({ screen }, on) => {
-    const real = screen.getAllDisplays().filter(({ id }) => id !== 777);
-    const [first] = real;
-    if (!first) throw new Error('Нет монитора');
-    const right = Math.max(...real.map(({ bounds }) => bounds.x + bounds.width));
-    const area = { x: right, y: first.bounds.y, width: 1600, height: 900 };
-    const all = on ? [...real, { ...first, id: 777, label: 'Тестовый', bounds: area, workArea: area }] : real;
-    screen.getAllDisplays = () => all;
-    screen.emit(on ? 'display-added' : 'display-removed');
-    return area;
-  }, connected);
 
 test('добавить, перенести, растянуть, сменить вид, убрать; после перезапуска всё на месте', async ({ userData }) => {
   const app = await launch(userData);
@@ -110,7 +25,8 @@ test('добавить, перенести, растянуть, сменить �
       .map((window) => {
         const [outer, inner] = [window.getBounds(), window.getContentBounds()];
         return {
-          frame: outer.width - inner.width + outer.height - inner.height,
+          // При масштабе Windows 125% размеры округляются на пиксель, настоящая рамка куда толще.
+          framed: outer.width - inner.width + outer.height - inner.height > 2,
           focusable: window.isFocusable(),
           onTop: window.isAlwaysOnTop(),
           own: [window.isResizable(), window.isMinimizable(), window.isMaximizable()],
@@ -118,7 +34,7 @@ test('добавить, перенести, растянуть, сменить �
         };
       }),
   );
-  expect(kind).toEqual(Array(2).fill({ frame: 0, focusable: false, onTop: false, own: [false, false, false], parent: false }));
+  expect(kind).toEqual(Array(2).fill({ framed: false, focusable: false, onTop: false, own: [false, false, false], parent: false }));
 
   // Соседи не лежат друг на друге.
   const [a, b] = [await currentBounds(app, 'today-top3'), await currentBounds(app, 'goals-habits')];
@@ -133,33 +49,60 @@ test('добавить, перенести, растянуть, сменить �
 
   await view.getByRole('button', { name: 'Править на рабочем столе' }).click();
   await expect(widget.getByRole('group', { name: 'Правка: Топ-3' })).toBeVisible();
+  // Галочки на виджете нет, выход из правки на панели.
+  await expect(widget.getByRole('button', { name: 'Готово' })).toHaveCount(0);
 
-  const moved = await drag(app, widget, 'today-top3', 'move', -160, 120);
+  // Едет за мышью по пикселям, рядом тень будущего места. Отпустили: встал ровно в неё.
+  const place = await currentBounds(app, 'today-top3');
+  await drag(app, widget, 'today-top3', 'move', -520, 130);
+  const shadow = await currentBounds(app, 'shadow');
+  expect(shadow).not.toEqual(place);
+  expect(shadow.width).toBe(place.width);
   await widget.mouse.up();
-  await expectBounds(app, 'today-top3', moved);
+  await expectBounds(app, 'today-top3', shadow);
 
   // Escape во время переноса возвращает на место и правку не заканчивает.
-  await drag(app, widget, 'today-top3', 'move', -40, 30);
+  await drag(app, widget, 'today-top3', 'move', -240, 30);
   await widget.keyboard.press('Escape');
-  await expectBounds(app, 'today-top3', moved);
+  await expectBounds(app, 'today-top3', shadow);
   await widget.mouse.up();
   await expect(widget.getByRole('group', { name: 'Правка: Топ-3' })).toBeVisible();
 
-  const larger = await drag(app, widget, 'today-top3', 'resize', 60, 40);
+  // Размер тоже по клеткам.
+  await drag(app, widget, 'today-top3', 'resize', 90, 100);
+  const larger = await currentBounds(app, 'shadow');
+  expect(larger.width).toBeGreaterThan(shadow.width);
+  expect(larger.height).toBeGreaterThan(shadow.height);
   await widget.mouse.up();
   await expectBounds(app, 'today-top3', larger);
 
-  // То же стрелками: на самом виджете и из настроек.
+  // На занятое место не ложится: соседи не наезжают друг на друга.
+  const habits = await currentBounds(app, 'goals-habits');
+  await drag(app, widget, 'today-top3', 'move', habits.x - larger.x, habits.y - larger.y);
+  const beside = await currentBounds(app, 'shadow');
+  expect(beside.x + beside.width <= habits.x || habits.x + habits.width <= beside.x || beside.y + beside.height <= habits.y || habits.y + habits.height <= beside.y).toBe(true);
+  await widget.keyboard.press('Escape');
+  await widget.mouse.up();
+  await expectBounds(app, 'today-top3', larger);
+
+  // То же стрелками, шаг в одну клетку: на самом виджете и из настроек.
   await widget.getByRole('button', { name: /^Переместить «Топ-3»/ }).focus();
-  await widget.keyboard.press('ArrowDown');
-  await expectBounds(app, 'today-top3', { ...larger, y: larger.y + 20 });
+  await widget.keyboard.press('ArrowLeft');
+  await expect.poll(async () => (await currentBounds(app, 'today-top3')).x).toBeLessThan(larger.x - 100);
   await placed(view, 'Топ-3').getByRole('button', { name: /^Растянуть/ }).focus();
   await view.keyboard.press('ArrowLeft');
-  const final = { ...larger, y: larger.y + 20, width: larger.width - 20 };
-  await expectBounds(app, 'today-top3', final);
+  await expect.poll(async () => (await currentBounds(app, 'today-top3')).width).toBeLessThan(larger.width - 100);
+  const final = await currentBounds(app, 'today-top3');
 
+  // Своя плотность важнее общей.
+  await view.getByText('Стекло', { exact: true }).last().click();
+  const backing = () => widget.locator('main').evaluate((main) => main.style.getPropertyValue('--backing'));
+  await view.getByRole('slider', { name: 'Плотность подложки' }).fill('70');
+  await expect.poll(backing).toBe('70%');
+  await placed(view, 'Топ-3').getByRole('button', { name: 'Фон «Топ-3». Сменить' }).click();
+  await view.getByRole('menuitemcheckbox', { name: 'Стекло' }).click();
   await placed(view, 'Топ-3').getByRole('slider').fill('95');
-  await expect.poll(() => widget.locator('main').evaluate((main) => main.style.getPropertyValue('--backing'))).toBe('95%');
+  await expect.poll(backing).toBe('95%');
 
   await view.getByRole('button', { name: 'Готово' }).click();
   await expect(widget.getByRole('group', { name: 'Правка: Топ-3' })).toHaveCount(0);
@@ -176,7 +119,7 @@ test('добавить, перенести, растянуть, сменить �
   await openSettings(settings);
   await placed(settings, 'Топ-3').getByRole('radiogroup', { name: 'Размер: Топ-3' }).getByText('Большой').click();
   await expect(again.locator('main')).toHaveAttribute('data-size', 'L');
-  await expectBounds(second, 'today-top3', { ...final, width: 460, height: 460 });
+  await expect.poll(async () => (await currentBounds(second, 'today-top3')).height).toBeGreaterThanOrEqual(400);
   await placed(settings, 'Топ-3').getByRole('button', { name: 'Содержимое: Топ-3. Сменить' }).click();
   await settings.getByRole('menuitemcheckbox', { name: 'План дня' }).click();
   await findWidget(second, 'today-plan');
@@ -200,8 +143,9 @@ test('монитор отключили: виджет на видимом экр
   const start = await currentBounds(app, 'campus-next');
   await view.keyboard.press('ArrowLeft');
   await view.keyboard.press('ArrowDown');
-  const there = { ...start, x: start.x - 20, y: start.y + 20 };
-  await expectBounds(app, 'campus-next', there);
+  await expect.poll(async () => (await currentBounds(app, 'campus-next')).y).toBeGreaterThan(start.y + 90);
+  const there = await currentBounds(app, 'campus-next');
+  expect(there.x).toBeLessThan(start.x - 100);
   expect(there.x).toBeGreaterThanOrEqual(area.x);
 
   await setSecondScreen(app, false);
@@ -384,6 +328,7 @@ for (const [palette, scene] of Object.entries(palettes)) {
     await seedExternalEvents(view, campusWeek(toIsoDate(new Date())));
     await openSettings(view);
     await view.getByText(palette, { exact: true }).click();
+    await view.evaluate(() => window.orbita?.desktop.widgets.setLook({ background: 'glass' }));
     for (const [title, id] of [
       ['Следующая пара', 'campus-lesson'],
       ['Расписание', 'campus-schedule'],
@@ -401,7 +346,7 @@ for (const [palette, scene] of Object.entries(palettes)) {
     // Самое прозрачное стекло и самый большой размер.
     const schedule = await findWidget(app, 'campus-schedule');
     await placed(view, 'Расписание').getByText('Огромный').click();
-    await placed(view, 'Расписание').getByRole('slider').fill('65');
+    await view.getByRole('slider', { name: 'Плотность подложки' }).fill('65');
     await expect(schedule.locator('main')).toHaveAttribute('data-size', 'XL');
     await expect.poll(() => schedule.locator('main').evaluate((main) => main.style.getPropertyValue('--backing'))).toBe('65%');
     await schedule.waitForTimeout(700);

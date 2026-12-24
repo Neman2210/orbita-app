@@ -138,7 +138,8 @@ it('помощник упал: запасной путь до нового за�
   helpers[0]?.stdin.emit('error', new Error('EPIPE'));
   helpers[0]?.emit('exit', 1);
   helpers[0]?.emit('error', new Error('второе сообщение о том же'));
-  expect(log).toEqual(['1 над window:65552:0', '2 над window:1:0']);
+  // Первый в списке верхний и здесь, и у помощника.
+  expect(log).toEqual(['2 над window:65552:0', '1 над window:2:0']);
   await wait(9_000);
   expect(helpers).toHaveLength(1);
   // Проводник перезапустился: старого номера больше нет.
@@ -234,6 +235,37 @@ it('помощник запущен, но молчит дольше 20 секу�
   expect(shown).toHaveBeenCalledTimes(1);
   expect(layer.blocked()).toBe(false);
   layer.stop();
+});
+
+it('место в порядке окон: ждёт ответа на последний список, молчание и отказ помощника не держат дольше секунды', async () => {
+  const layer = createLayer(() => [], () => true);
+  const placed = vi.fn();
+  void layer.placed().then(placed);
+  await wait();
+  expect(placed).toHaveBeenCalledTimes(1);
+
+  layer.sink();
+  layer.sink();
+  void layer.placed().then(placed);
+  helpers[0]?.stdout.write('desktop 65552\nplaced\n');
+  await wait();
+  expect(placed).toHaveBeenCalledTimes(1);
+  helpers[0]?.stdout.write('placed\n');
+  await wait();
+  expect(placed).toHaveBeenCalledTimes(2);
+
+  layer.sink();
+  void layer.placed().then(placed);
+  await wait(1_000);
+  expect(placed).toHaveBeenCalledTimes(3);
+  layer.sink();
+  void layer.placed().then(placed);
+  helpers[0]?.emit('exit', 1);
+  await wait();
+  expect(placed).toHaveBeenCalledTimes(4);
+  layer.stop();
+  await wait(1_000);
+  expect(vi.getTimerCount()).toBe(0);
 });
 
 it('окно закрыли, пока помощник его ставил: в журнал не пишется, прочие отказы пишутся', async () => {

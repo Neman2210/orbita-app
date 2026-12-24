@@ -8,6 +8,33 @@ const order = (page: Page) =>
 const slot = (page: Page, id: string) => page.locator(`main [data-widget="${id}"]`);
 const status = (page: Page) => page.locator('main p[role="status"]');
 
+const gridWidgetSizes = [
+  ...['today-date', 'today-plan', 'campus-next', 'projects-stats', 'contests-next'].map((id) => ({ id, sizes: ['S', 'M', 'L', 'XL'] as const })),
+  ...['today-top3', 'today-inbox', 'campus-tasks', 'goals-habits', 'goals-year', 'launcher-quick', 'notes-recent'].map((id) => ({ id, sizes: ['S', 'M', 'L'] as const })),
+  { id: 'campus-lesson', sizes: ['S'] as const },
+  { id: 'campus-schedule', sizes: ['M', 'L', 'XL'] as const },
+];
+
+/** Текст и кнопки за краем карточки. Прокрутка и `FitList`, который прячет строку целиком, не в счёт. */
+const spilled = (page: Page) =>
+  page.evaluate(() => {
+    const card = document.querySelector('main > section');
+    if (!card) return ['нет карточки'];
+    const outer = card.getBoundingClientRect();
+    const isKept = (element: Element): boolean => {
+      for (let parent = element.parentElement; parent && parent !== card.parentElement; parent = parent.parentElement) {
+        if (getComputedStyle(parent).overflowY !== 'visible') return true;
+      }
+      return false;
+    };
+    return [...card.querySelectorAll('button, a, p, h1, h2, strong, time, input')].flatMap((element) => {
+      const { right, bottom, width, height } = element.getBoundingClientRect();
+      const isSeen = width > 1 && height > 1 && getComputedStyle(element).visibility !== 'hidden';
+      const isOut = right > outer.right + 1 || bottom > outer.bottom + 1;
+      return isSeen && isOut && !isKept(element) ? [`${element.tagName} ${element.textContent?.slice(0, 30)}`] : [];
+    });
+  });
+
 async function startEditing(page: Page) {
   await page.getByRole('button', { name: 'Изменить экран' }).click();
   await expect(page.getByRole('region', { name: 'Правка экрана' })).toBeVisible();
@@ -323,6 +350,26 @@ test.describe('отдельный виджет', () => {
         await expect(card).toBeVisible();
         expect(await card.boundingBox(), `${id} ${size}`).toEqual({ x: 0, y: 0, width, height });
         expect(await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight])).toEqual([width, height]);
+      }
+    }
+  });
+
+  test('на самой маленькой клетке рабочего стола ничего не обрезается', async ({ page }) => {
+    test.setTimeout(120_000);
+    await openApp(page);
+    await seedExternalEvents(page, campusWeek(toIsoDate(new Date())));
+    // Наименьшая клетка 112×90 из electron/widgets/grid.ts, а на 1366×768 при 175% ряд ещё ниже, 80.
+    const least = { S: [2, 2], M: [3, 3], L: [4, 4], XL: [6, 4] } as const;
+    for (const row of [90, 80]) {
+      for (const { id, sizes } of gridWidgetSizes) {
+        for (const size of sizes) {
+          const [cols, rows] = least[size];
+          await page.setViewportSize({ width: cols * 126 - 14, height: rows * (row + 14) - 14 });
+          await page.goto(`/widget/${id}?size=${size}`);
+          await expect(page.locator('main > section')).toBeVisible();
+          await page.waitForTimeout(60);
+          expect(await spilled(page), `${id} ${size}, ряд ${row}`).toEqual([]);
+        }
       }
     }
   });

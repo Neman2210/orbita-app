@@ -31,6 +31,7 @@ test('вход переживает перезапуск, на диске он �
   await button(second.view, 'Выйти').click();
   await second.view.getByRole('dialog').getByRole('button', { name: 'Выйти' }).click();
   await expect(card(second.view)).toContainText('Нужно войти снова');
-  expect(secrets()).not.toContain('sync.session');
+  // Надпись появляется сразу, сессия стирается следом, после ответа сервера.
+  await expect.poll(secrets).not.toContain('sync.session');
   await second.app.close();
 });
