@@ -261,8 +261,8 @@ private struct BoardLine: View {
                     .accessibilityLabel(Text("Закреплена"))
             }
         }
-        .layoutPriority(isExcerpt ? 1 : 0)
         .frame(maxWidth: isExcerpt ? nil : .infinity, alignment: .leading)
+        .layoutPriority(isExcerpt ? 1 : 0)
     }
 
     private var brief: some View {
@@ -270,8 +270,8 @@ private struct BoardLine: View {
             .font(.orbita(Fit.note))
             .foregroundStyle(isExcerpt ? ink.tertiary : ink.secondary)
             .lineLimit(1)
-            .layoutPriority(isExcerpt ? 0 : 1)
             .privacySensitive()
+            .layoutPriority(isExcerpt ? 0 : 1)
     }
 
     @ViewBuilder private var note: some View {
