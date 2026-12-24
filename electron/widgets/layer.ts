@@ -32,21 +32,29 @@ const steadyAfter = 60_000;
 /** Сразу после входа в Windows компьютер занят, и помощник запускается несколько секунд. */
 const readyWithin = 20_000;
 
+const placedWithin = 1_000;
+
 const handleOf = (window: BrowserWindow) => window.getMediaSourceId().split(':')[1] ?? '';
 
 export interface Layer {
   /** Поставить виджеты на рабочий стол. Список окон берётся заново. */
   sink: () => void;
+  /** Окна из последнего списка уже на своих местах. Без ответа ждёт не дольше секунды. */
+  placed: () => Promise<void>;
   stop: () => void;
   /** Помощник готов или есть запасной путь. До этого новый виджет оказался бы поверх открытых окон. */
   ready: () => Promise<void>;
   /** Помощник ни разу не назвал рабочий стол и пока не смог: виджетам негде появиться. */
   blocked: () => boolean;
+  /** За значками рисует другая программа: на экране не картинка Windows. */
+  live: () => boolean;
 }
 
 export interface LayerOptions {
   /** `blocked` изменился. */
   onBlocked?: () => void;
+  /** Живые обои запустили или закрыли. */
+  onLive?: () => void;
   /** Чем запускать помощника. Подменяют только тесты. */
   program?: string | undefined;
 }
@@ -62,7 +70,7 @@ export interface LayerOptions {
  * Он хуже: Electron ставит виджет за соседним окном, а окно более защищённой программы Windows соседом не даёт.
  */
 export function createLayer(getWindows: () => BrowserWindow[], isNeeded: () => boolean, options: LayerOptions = {}): Layer {
-  const { onBlocked, program = powershell } = options;
+  const { onBlocked, onLive, program = powershell } = options;
   let helper: ChildProcessByStdio<Writable, Readable, null> | null = null;
   let desktop: string | null = null;
   let pause = firstPause;
@@ -70,9 +78,13 @@ export function createLayer(getWindows: () => BrowserWindow[], isNeeded: () => b
   let timer: NodeJS.Timeout | undefined;
   let settled = false;
   let waiting: (() => void)[] = [];
+  /** На каждый список помощник отвечает `placed`. */
+  let lists = 0;
+  let arranging: { left: number; done: () => void }[] = [];
   /** Рабочий стол назван хотя бы раз: значит помощник на этом ПК запускается. */
   let known = false;
   let blocked = false;
+  let live = false;
   /** Срок, за который первый помощник должен отозваться. */
   let silence: NodeJS.Timeout | undefined;
 
@@ -88,8 +100,15 @@ export function createLayer(getWindows: () => BrowserWindow[], isNeeded: () => b
     waiting = [];
   };
 
+  const forgetLists = () => {
+    lists = 0;
+    arranging.forEach(({ done }) => done());
+    arranging = [];
+  };
+
   const failed = (startedAt: number) => {
     helper = null;
+    forgetLists();
     clearTimeout(silence);
     pause = Date.now() - startedAt > steadyAfter ? firstPause : Math.min(pause * 2, longestPause);
     nextTry = Date.now() + pause;
@@ -131,8 +150,17 @@ export function createLayer(getWindows: () => BrowserWindow[], isNeeded: () => b
       text = lines.pop() ?? '';
       for (const line of lines) {
         const [kind, value = ''] = line.split(' ');
+        if (kind === 'placed' && helper === child) {
+          lists--;
+          for (const one of arranging) if (--one.left === 0) one.done();
+          arranging = arranging.filter(({ left }) => left > 0);
+        }
         // 1400: окно закрыли, пока номер был в пути. Это не отказ.
         if (kind === 'failed' && value !== '1400') console.error(`Windows не дала переставить виджет, ошибка ${value}`);
+        if (kind === 'live' && helper === child && live !== (value === '1')) {
+          live = !live;
+          onLive?.();
+        }
         if (kind !== 'desktop' || !/^\d+$/.test(value)) continue;
         desktop = value === '0' ? null : `window:${value}:0`;
         known ||= desktop !== null;
@@ -150,6 +178,7 @@ export function createLayer(getWindows: () => BrowserWindow[], isNeeded: () => b
     timer = undefined;
     const old = helper;
     helper = null;
+    forgetLists();
     settled = false;
     old?.stdin.end();
   };
@@ -158,7 +187,8 @@ export function createLayer(getWindows: () => BrowserWindow[], isNeeded: () => b
     if (!desktop) return;
     let below = desktop;
     try {
-      for (const window of windows) {
+      // Первый в списке верхний, поэтому снизу вверх.
+      for (const window of [...windows].reverse()) {
         window.moveAbove(below);
         below = window.getMediaSourceId();
       }
@@ -178,6 +208,7 @@ export function createLayer(getWindows: () => BrowserWindow[], isNeeded: () => b
     if (helper) {
       clearInterval(timer);
       timer = undefined;
+      lists++;
       helper.stdin.write(`${[process.pid, ...windows.map(handleOf)].join(' ')}\n`);
       return;
     }
@@ -196,5 +227,15 @@ export function createLayer(getWindows: () => BrowserWindow[], isNeeded: () => b
       if (known) setTimeout(resolve, readyWithin);
     });
 
-  return { sink, stop, ready, blocked: () => blocked };
+  const placed = () =>
+    new Promise<void>((resolve) => {
+      if (lists === 0) {
+        resolve();
+        return;
+      }
+      const limit = setTimeout(resolve, placedWithin);
+      arranging.push({ left: lists, done: () => (clearTimeout(limit), resolve()) });
+    });
+
+  return { sink, placed, stop, ready, blocked: () => blocked, live: () => live };
 }

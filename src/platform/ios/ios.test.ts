@@ -7,7 +7,7 @@ vi.mock('./native', () => ({
   native: Object.fromEntries(
     [
       'open', 'secretsAvailable', 'secretGet', 'secretSet', 'secretDelete',
-      'campusLogin', 'campusGet', 'campusLogout', 'httpRequest', 'httpCancel',
+      'campusLogin', 'campusGet', 'campusLogout', 'httpRequest', 'httpCancel', 'widgetsPublish', 'widgetsMarks', 'widgetsInstalled',
     ].map((name) => [name, vi.fn()]),
   ),
 }));
@@ -121,4 +121,29 @@ it('кодировка: заголовок, затем документ, зат�
   expect(decodePage(base64(meta), 'text/html')).toContain('Привет');
   expect(decodePage(base64(new TextEncoder().encode('Привет')), 'text/html; charset=no-such')).toBe('Привет');
   expect(decodePage('', '')).toBe('');
+});
+
+it('снимок виджетов уходит нативной части, отказ приходит значением', async () => {
+  mock.widgetsPublish.mockResolvedValueOnce({ ok: true });
+  expect(await iosPlatform.phoneWidgets?.publish('{"version":1}', ['a'])).toEqual({ ok: true });
+  expect(mock.widgetsPublish).toHaveBeenCalledExactlyOnceWith({ snapshot: '{"version":1}', settled: ['a'] });
+  mock.widgetsPublish.mockResolvedValueOnce({ ok: false, code: 'failed' });
+  expect(await iosPlatform.phoneWidgets?.publish('{}', [])).toMatchObject({ ok: false, reason: 'failed' });
+  mock.widgetsMarks.mockResolvedValueOnce({ ok: true, marks: ['a', 'мусор'] });
+  expect(await iosPlatform.phoneWidgets?.marks()).toEqual(['a', 'мусор']);
+  // Недоступная связка ключей это не «отметок нет».
+  mock.widgetsMarks.mockResolvedValueOnce({ ok: false, code: 'failed' });
+  await expect(iosPlatform.phoneWidgets?.marks()).rejects.toThrow('failed');
+});
+
+it('заметки нужны, только когда стоит «Мой день», а ошибка системы это не «нет»', async () => {
+  const kinds = (...list: string[]) => mock.widgetsInstalled.mockResolvedValueOnce({ ok: true, kinds: list });
+  kinds();
+  expect(await iosPlatform.phoneWidgets?.showsNotes()).toBe(false);
+  kinds('app.orbita.plan', 'app.orbita.launch');
+  expect(await iosPlatform.phoneWidgets?.showsNotes()).toBe(false);
+  kinds('app.orbita.plan', 'app.orbita.board');
+  expect(await iosPlatform.phoneWidgets?.showsNotes()).toBe(true);
+  mock.widgetsInstalled.mockResolvedValueOnce({ ok: false, code: 'failed' });
+  await expect(iosPlatform.phoneWidgets?.showsNotes()).rejects.toThrow('failed');
 });

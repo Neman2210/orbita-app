@@ -78,7 +78,9 @@ test.describe('строка обычными словами', () => {
     await field.fill('зал каждый пн ср пт 7:00');
     await expect(dialog(page)).toContainText('пт, 25 декабря, 07:00–08:00, каждую неделю: пн, ср, пт');
     await field.fill('купить цветы');
-    await expect(dialog(page)).toContainText('Без даты');
+    await expect(dialog(page)).toContainText('Сегодня');
+    await field.fill('купить цветы без даты');
+    await expect(dialog(page)).toContainText('Без даты, останется в мыслях');
     await field.fill('созвон 25:00');
     await expect(dialog(page)).toContainText('Такого времени нет: 25:00');
     await expect(dialog(page).getByRole('button', { name: 'Добавить' })).toBeDisabled();
@@ -89,7 +91,7 @@ test.describe('строка обычными словами', () => {
     await field.press('Enter');
     await expect(dialog(page)).toHaveCount(0);
     await quickAdd(page, 'зал каждый пн ср пт 7:00');
-    await quickAdd(page, 'купить цветы');
+    await quickAdd(page, 'купить цветы без даты');
 
     await page.getByRole('button', { name: 'Следующая неделя' }).click();
     if (isPhone(page)) await page.getByRole('button', { name: 'понедельник, 28 декабря', exact: true }).click();
@@ -99,6 +101,7 @@ test.describe('строка обычными словами', () => {
 
     await goTo(page, 'Сегодня');
     await expect(slot(page, 'today-inbox')).toContainText('купить цветы');
+    await expect(slot(page, 'today-inbox')).not.toContainText('без даты');
     await page.reload();
     await expect(slot(page, 'today-inbox')).toContainText('купить цветы');
   });
@@ -118,6 +121,86 @@ test.describe('строка обычными словами', () => {
     await dialog(page).getByLabel('Конец').fill('00:00');
     await dialog(page).getByRole('button', { name: 'Сохранить' }).click();
     await expect(block(page, /^врач, 10:00–24:00/)).toBeAttached();
+  });
+
+  test('без даты: из «Плана дня» на сегодня, из «Мыслей» остаётся мыслью', async ({ page }) => {
+    await openApp(page);
+    const [plan, inbox] = [slot(page, 'today-plan'), slot(page, 'today-inbox')];
+    await plan.getByRole('button', { name: 'Новое дело' }).click();
+    await dialog(page).getByLabel('Что сделать').fill('Купить хлеб');
+    await expect(dialog(page)).toContainText('Сегодня');
+    await page.keyboard.press('Enter');
+    await expect(plan).toContainText('Купить хлеб');
+    await expect(inbox).not.toContainText('Купить хлеб');
+
+    await inbox.getByRole('button', { name: 'Записать мысль' }).click();
+    await dialog(page).getByLabel('Что сделать').fill('Выучить гитару');
+    await expect(dialog(page)).toContainText('Без даты, останется в мыслях');
+    await page.keyboard.press('Enter');
+    await expect(inbox).toContainText('Выучить гитару');
+    await expect(plan).not.toContainText('Выучить гитару');
+
+    // Подробнее: день уже стоит, очистить его можно.
+    await plan.getByRole('button', { name: 'Новое дело' }).click();
+    await dialog(page).getByLabel('Что сделать').fill('Разобрать шкаф');
+    await dialog(page).getByRole('button', { name: 'Подробнее' }).click();
+    await expect(dialog(page).getByLabel('Дата')).toHaveValue('2026-12-23');
+    await dialog(page).getByLabel('Дата').fill('');
+    await dialog(page).getByRole('button', { name: 'Сохранить' }).click();
+    await expect(inbox).toContainText('Разобрать шкаф');
+    await expect(plan).not.toContainText('Разобрать шкаф');
+
+    // Непонятный день сегодняшним не становится.
+    await plan.getByRole('button', { name: 'Новое дело' }).click();
+    await dialog(page).getByLabel('Что сделать').fill('Врач пн и ср');
+    await expect(dialog(page)).toContainText('Без даты');
+    await expect(dialog(page)).not.toContainText('Сегодня');
+  });
+
+  test('окно открыто с вечера: после полуночи дело встаёт на новый день', async ({ page }) => {
+    await page.clock.setSystemTime(new Date('2026-12-23T18:58:00Z'));
+    await openApp(page);
+    await slot(page, 'today-plan').getByRole('button', { name: 'Новое дело' }).click();
+    await dialog(page).getByLabel('Что сделать').fill('Купить хлеб');
+    await page.clock.setSystemTime(new Date('2026-12-23T19:01:00Z'));
+    await page.keyboard.press('Enter');
+    await expect(dialog(page)).toHaveCount(0);
+    await openApp(page, '/week?date=2026-12-24');
+    await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+    await dialog(page).getByLabel('Что сделать').fill('Проверка');
+    await expect(dialog(page)).toContainText('Сегодня');
+    await page.keyboard.press('Escape');
+    await openApp(page);
+    await expect(slot(page, 'today-plan')).toContainText('Купить хлеб');
+    await expect(slot(page, 'today-plan')).not.toContainText('вчера');
+  });
+
+  test('«Неделя»: без даты на открытый день, из окна виджета на сегодня', async ({ page }) => {
+    await openApp(page, '/week');
+    await page.getByRole('button', { name: 'Следующая неделя' }).click();
+    if (isPhone(page)) await page.getByRole('button', { name: 'вторник, 29 декабря', exact: true }).click();
+    const opened = isPhone(page) ? 'вт, 29 декабря' : 'пн, 28 декабря';
+    await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+    await dialog(page).getByLabel('Что сделать').fill('Купить хлеб');
+    await expect(dialog(page)).toContainText(opened);
+    await page.keyboard.press('Escape');
+    // Вернулись в текущую неделю: снова сегодня, а не прошедший понедельник.
+    await page.getByRole('button', { name: 'Прошлая неделя' }).click();
+    await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+    await dialog(page).getByLabel('Что сделать').fill('Купить хлеб');
+    await expect(dialog(page)).toContainText('Сегодня');
+
+    // Так эту страницу открывает «+» в отдельном окне виджета на Windows.
+    await openApp(page, '/week?add=quick&date=today');
+    await dialog(page).getByLabel('Что сделать').fill('Позвонить маме');
+    await expect(dialog(page)).toContainText('Сегодня');
+    await page.keyboard.press('Enter');
+    await expect(dialog(page)).toHaveCount(0);
+    await openApp(page, '/week?add=quick');
+    await dialog(page).getByLabel('Что сделать').fill('Мысль');
+    await expect(dialog(page)).toContainText('Без даты');
+    await openApp(page);
+    await expect(slot(page, 'today-plan')).toContainText('Позвонить маме');
   });
 });
 
@@ -619,6 +702,14 @@ test('виджет в отдельном окне: правка живая, фо
   await widget.getByRole('button', { name: /^Врач/ }).click();
   const main = await opened;
   await expect(main.getByRole('dialog').getByLabel('Название')).toHaveValue('Врач');
+  // «+» открывает там же короткую строку, и день уже сегодняшний.
+  const added = context.waitForEvent('page');
+  await widget.getByRole('button', { name: 'Новое дело' }).click();
+  const fresh = await added;
+  await fresh.getByRole('dialog').getByLabel('Что сделать').fill('Купить хлеб');
+  await expect(fresh.getByRole('dialog')).toContainText('Сегодня');
+  await fresh.keyboard.press('Enter');
+  await expect(fresh.getByRole('dialog')).toHaveCount(0);
 });
 
 test('плотный день: ничего не теряется, доступность по axe', async ({ page }) => {

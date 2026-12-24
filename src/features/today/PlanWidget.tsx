@@ -52,7 +52,7 @@ export default function PlanWidget({ size }: WidgetProps) {
               <span aria-hidden>{size === 'S' ? `+${waiting.length}` : `старых ${waiting.length}`}</span>
             </Button>
           )}
-          <IconButton size="sm" icon={Plus} label="Новое дело" onClick={planner.quickAdd} />
+          <IconButton size="sm" icon={Plus} label="Новое дело" onClick={() => planner.quickAdd('today')} />
         </>
       }
     >

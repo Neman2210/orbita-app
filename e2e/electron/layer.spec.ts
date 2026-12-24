@@ -3,17 +3,19 @@ import { existsSync, readFileSync, rmdirSync, rmSync, symlinkSync, writeFileSync
 import { join } from 'node:path';
 import { chromium } from '@playwright/test';
 import { expect, test } from './helpers.ts';
+import { samplePicture } from './samplePicture.ts';
 import { openSpareDesktop, type SpareDesktop } from './spareDesktop.ts';
 
 test.describe.configure({ timeout: 180_000 });
 
 const first = 'Топ-3';
 const second = 'Привычки';
+const panel = 'Правка виджетов';
 /** Без главного окна «Орбиты»: оно здесь обычное активное окно. */
 const order = (windows: string[]) =>
   windows.filter((title) => !title.includes('Орбита'));
 
-function saveWidgets(userData: string) {
+function saveWidgets(userData: string, withToday = false) {
   const item = (digit: string, widget: string, y: number) => ({
     id: `${digit.repeat(8)}-1111-4111-8111-${digit.repeat(12)}`,
     widget,
@@ -22,7 +24,10 @@ function saveWidgets(userData: string) {
     home: 'здесь',
     places: { здесь: { x: 40, y, width: 320, height: 200, label: '' } },
   });
-  writeFileSync(join(userData, 'widgets.json'), JSON.stringify({ items: [item('1', 'today-top3', 40), item('2', 'goals-habits', 300)] }));
+  const widgets = [item('1', 'today-top3', 40), item('2', 'goals-habits', 300)];
+  // Страница записана первой: её место внизу от порядка в файле не зависит.
+  const items = withToday ? [{ ...item('3', 'today', 0), size: 'XL', places: {} }, ...widgets] : widgets;
+  writeFileSync(join(userData, 'widgets.json'), JSON.stringify({ items }));
 }
 
 /** Ждёт нужного порядка и возвращает, за сколько он наступил. */
@@ -135,9 +140,10 @@ test('правка поднимает виджеты над окнами, «Го
     const view = browser.contexts()[0]?.pages().find((page) => !page.url().includes('/widget/'));
     if (!view) throw new Error('Нет главного окна');
     const run = (action: 'edit' | 'done' | 'add') =>
-      view.evaluate((what) => {
+      view.evaluate(async (what) => {
         const widgets = window.orbita?.desktop.widgets;
-        return what === 'add' ? widgets?.add('today-plan', 'S') : widgets?.setEditing(what === 'edit');
+        if (what === 'add') await widgets?.add('today-plan', 'S', false);
+        else await widgets?.setEditing(what === 'edit');
       }, action);
     for (const start of ['lower', 'raise'] as const) {
       const resting = start === 'lower' ? under : [first, second, 'стол', 'первое', 'второе'];
@@ -145,7 +151,21 @@ test('правка поднимает виджеты над окнами, «Го
       await run('edit');
       await new Promise((done) => setTimeout(done, 1_500));
       const edited = order(await desktop.send('look'));
-      expect(edited.slice(0, 2).sort()).toEqual([`${second}*`, `${first}*`].sort());
+      expect(edited[0]).toBe(`${panel}*`);
+      expect(edited.slice(1, 3).sort()).toEqual([`${second}*`, `${first}*`].sort());
+      // Панель выше виджетов и после нажатия на виджет, и после переноса, и когда открыли другое окно.
+      for (const command of [`activate ${first}`, `activate ${second}`, `open окно ${start}`] as const) {
+        await desktop.send(command);
+        await expect.poll(async () => order(await desktop.send('look'))[0], { message: command, timeout: 2_000 }).toBe(`${panel}*`);
+      }
+      const widget = browser.contexts()[0]?.pages().find((page) => page.url().includes('/widget/today-top3?'));
+      await widget?.evaluate(async () => {
+        const api = window.orbita?.desktop.widgetWindow;
+        await api?.drag({ mode: 'move', dx: 30, dy: 40 }, false);
+        await api?.drag({ mode: 'move', dx: 0, dy: 0 }, true);
+      });
+      expect(order(await desktop.send('look'))[0]).toBe(`${panel}*`);
+      await desktop.send(`close окно ${start}`);
       await run('done');
       await settles(desktop, 'look', resting, 1_000);
     }
@@ -172,6 +192,108 @@ async function mainPage(userData: string) {
   if (!view) throw new Error('Нет главного окна');
   return { browser, view };
 }
+
+test('страница «Сегодня» всегда ниже виджетов: стол опущен и поднят, правка, Проводник, ввод текста', async ({ userData }) => {
+  saveWidgets(userData, true);
+  const desktop = await openSpareDesktop(userData, ['--remote-debugging-port=0']);
+  const own = [first, second, 'Сегодня', 'стол'];
+  const under = ['первое', 'второе', ...own];
+  const raised = [...own, 'первое', 'второе'];
+  try {
+    await settles(desktop, 'look', under, 90_000);
+    for (let round = 0; round < 3; round++) {
+      await settles(desktop, 'raise', raised, 300);
+      await settles(desktop, 'lower', under, 300);
+    }
+    await desktop.send('press');
+    await settles(desktop, 'look', under, 0);
+    await settles(desktop, 'restart', under, 3_000);
+
+    const { browser, view } = await mainPage(userData);
+    const pages = () => browser.contexts()[0]?.pages() ?? [];
+    const today = pages().find((page) => page.url().includes('/widget/today?'));
+    if (!today) throw new Error('Нет страницы «Сегодня»');
+    await expect(today.locator('main')).toHaveAttribute('data-placed', 'true');
+    const editing = (on: boolean) => view.evaluate((next) => window.orbita?.desktop.widgets.setEditing(next), on);
+    for (const [start, resting] of [
+      ['lower', under],
+      ['raise', raised],
+    ] as const) {
+      await settles(desktop, start, resting, 1_000);
+      await editing(true);
+      await new Promise((done) => setTimeout(done, 1_500));
+      // В правке всё поверх окон, но страница виджеты не закрывает, и нажатие на неё этого не меняет.
+      expect(['3', '4']).toContain((await desktop.send('touch Сегодня'))[0]);
+      const edited = order(await desktop.send('look')).slice(0, 4);
+      expect([edited[0], edited[3]]).toEqual([`${panel}*`, 'Сегодня*']);
+      expect(edited.slice(1, 3).sort()).toEqual([`${second}*`, `${first}*`].sort());
+      await editing(false);
+      await settles(desktop, 'look', resting, 1_000);
+    }
+    await settles(desktop, 'lower', under, 1_000);
+
+    // Нажатие мышью Windows ни странице, ни виджету фокус не даёт и наверх их не ставит.
+    for (const title of ['Сегодня', first]) expect(['3', '4']).toContain((await desktop.send(`touch ${title}`))[0]);
+
+    // Ввод: поверх встаёт только окно карточки, страница остаётся внизу.
+    // Главное окно здесь закрыто другими и кадров не рисует, поэтому нажатия без ожидания анимации.
+    await view.getByRole('button', { name: 'Изменить экран' }).dispatchEvent('click');
+    await view.locator('[data-widget="today-inbox"]').getByRole('button', { name: /^Размер «Разгрузи голову»/ }).dispatchEvent('click');
+    await view.getByRole('menuitemcheckbox', { name: 'Средний' }).dispatchEvent('click');
+    const field = today.getByRole('textbox', { name: 'Что сделать' });
+    await expect(field).toBeVisible();
+    const typing = 'Разгрузи голову';
+    const opened: number[] = [];
+    const press = async () => {
+      const from = performance.now();
+      await field.dispatchEvent('mousedown', { button: 0 });
+      await settles(desktop, 'look', [typing, ...under], 5_000);
+      opened.push(performance.now() - from);
+    };
+    await press();
+    const card = pages().find((page) => page.url().includes('/widget/today-inbox?'));
+    if (!card) throw new Error('Нет окна для ввода');
+    await expect(card.getByRole('textbox', { name: 'Что сделать' })).toBeFocused();
+    // Два виджета и окно для ввода: под ними страница пустая. Первый прямоугольник маски это вся страница.
+    await expect(today.locator('mask rect')).toHaveCount(4);
+    await card.keyboard.type('купить цветы');
+    await card.keyboard.press('Enter');
+    await expect(today.getByRole('button', { name: 'купить цветы' })).toBeVisible();
+    await settles(desktop, `escape ${typing}`, under, 2_000);
+    await expect(today.locator('mask rect')).toHaveCount(3);
+    await press();
+    console.warn(`Окно для ввода появилось, мс: ${opened.map(Math.round).join(', ')}`);
+    await settles(desktop, `escape ${typing}`, under, 2_000);
+    // Страница за всё это время не поднималась ни на миг.
+    const quiet = desktop.send('watch Сегодня,второе,2000');
+    await field.dispatchEvent('mousedown', { button: 0 });
+    expect((await quiet)[1]).toBe('0');
+    await settles(desktop, `escape ${typing}`, under, 2_000);
+    await browser.close();
+  } finally {
+    process.kill(desktop.pid);
+    await desktop.close();
+  }
+  await expect.poll(() => isRemoved(userData)).toBe(true);
+});
+
+test('страница «Сегодня» одна, без виджетов: под окнами и над поднятым столом', async ({ userData }) => {
+  saveWidgets(userData, true);
+  const file = join(userData, 'widgets.json');
+  const { items } = JSON.parse(readFileSync(file, 'utf8')) as { items: unknown[] };
+  writeFileSync(file, JSON.stringify({ items: items.slice(0, 1) }));
+  const desktop = await openSpareDesktop(userData);
+  try {
+    await settles(desktop, 'look', ['первое', 'второе', 'Сегодня', 'стол'], 90_000);
+    await settles(desktop, 'raise', ['Сегодня', 'стол', 'первое', 'второе'], 300);
+    await settles(desktop, 'open новое', ['новое', 'Сегодня', 'стол', 'первое', 'второе'], 300);
+    await settles(desktop, 'lower', ['новое', 'первое', 'второе', 'Сегодня', 'стол'], 300);
+  } finally {
+    process.kill(desktop.pid);
+    await desktop.close();
+  }
+  await expect.poll(() => isRemoved(userData)).toBe(true);
+});
 
 test('помощник не запускается: виджетов на столе нет и сказано почему; запустился: они сразу под окнами', async ({ userData }) => {
   saveWidgets(userData);
@@ -206,6 +328,63 @@ test('переменная LIB с несуществующей папкой по
   const desktop = await openSpareDesktop(userData, [], { LIB: join(userData, 'нет-такой-папки') });
   try {
     await settles(desktop, 'look', ['первое', 'второе', first, second, 'стол'], 45_000);
+  } finally {
+    process.kill(desktop.pid);
+    await desktop.close();
+  }
+  await expect.poll(() => isRemoved(userData)).toBe(true);
+});
+
+test('живые обои замечены на ходу: «Стекло» без чужой картинки, «Прозрачный» плотнее; закрыли, и всё как было', async ({ userData }) => {
+  saveWidgets(userData, true);
+  const wallpaper = join(userData, 'wallpaper');
+  writeFileSync(wallpaper, samplePicture(960, 540, () => [0, 0, 20]));
+  const desktop = await openSpareDesktop(userData, ['--remote-debugging-port=0'], { ORBITA_WALLPAPER: wallpaper });
+  try {
+    await settles(desktop, 'look', ['первое', 'второе', first, second, 'Сегодня', 'стол'], 90_000);
+    const { browser, view } = await mainPage(userData);
+    const find = (id: string) => {
+      const page = browser.contexts()[0]?.pages().find((one) => one.url().includes(`/widget/${id}?`));
+      if (!page) throw new Error(`Нет окна ${id}`);
+      return page;
+    };
+    const [widget, today] = [find('today-top3'), find('today')];
+    const setLook = (change: { background?: 'glass' | 'clear'; clear?: number }) =>
+      view.evaluate((next) => window.orbita?.desktop.widgets.setLook(next), change);
+    const kind = () => view.evaluate(async () => (await window.orbita?.desktop.widgets.get())?.wallpaper);
+    const style = (page: typeof view, name: string) => page.locator('main').evaluate((main, key) => main.style.getPropertyValue(key), name);
+
+    await setLook({ background: 'glass' });
+    expect(await kind()).toBe('still');
+    await expect(widget.locator('canvas')).toHaveCount(1);
+    await expect.poll(() => style(today, '--glass-image')).toContain('blob:');
+    await expect(today.locator('mask rect')).toHaveCount(3);
+
+    // Запустили.
+    await desktop.send('live');
+    await expect.poll(kind, { timeout: 20_000 }).toBe('live');
+    await expect(widget.locator('canvas')).toHaveCount(0);
+    await expect.poll(() => style(today, '--glass-image')).toBe('');
+    await view.getByRole('link', { name: 'Настройки' }).dispatchEvent('click');
+    await expect(view.getByText('Сейчас живые обои: «Стекло» показывает их без размытия.')).toBeVisible();
+
+    // На тёмной картинке Windows «Прозрачный» был бы тонким, но она закрыта живой.
+    await setLook({ background: 'clear' });
+    for (const page of [widget, today]) await expect.poll(() => style(page, '--backing')).toBe('65%');
+    const warning = view.getByText('Ниже 65% текст на светлых обоях может не читаться.');
+    await expect(warning).toHaveCount(0);
+    await setLook({ clear: 40 });
+    for (const page of [widget, today]) await expect.poll(() => style(page, '--backing')).toBe('40%');
+    await expect(warning).toBeVisible();
+    await setLook({ clear: 20 });
+
+    // Закрыли: плотность снова по картинке Windows.
+    await desktop.send('still');
+    await expect.poll(kind, { timeout: 10_000 }).toBe('still');
+    await expect(warning).toHaveCount(0);
+    await setLook({ background: 'glass' });
+    await expect(widget.locator('canvas')).toHaveCount(1);
+    await browser.close();
   } finally {
     process.kill(desktop.pid);
     await desktop.close();

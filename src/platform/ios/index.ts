@@ -1,5 +1,6 @@
 import { App } from '@capacitor/app';
 import type { ActionResult, HttpRequest, OpenTarget, Platform } from '../types';
+import { onWidgetLink } from './links';
 import { campusMessages, failureOf, loginMessages, openMessages } from './messages';
 import { native, type NativeResult } from './native';
 import { decodePage } from './text';
@@ -30,6 +31,9 @@ async function request({ signal, ...input }: HttpRequest) {
     signal?.removeEventListener('abort', cancel);
   }
 }
+
+/** Сборный виджет «Мой день», `kind` в ios/App/Widgets/BoardWidget.swift. Заметки показывает только он. */
+export const boardWidget = 'app.orbita.board';
 
 const loginResult = (result: NativeResult) => (result.ok ? result : failureOf(result, loginMessages));
 
@@ -63,8 +67,24 @@ export const iosPlatform: Platform = {
   },
   http: { available: true, request },
   openTarget: open,
-  // Виджеты WidgetKit открывают приложение ссылкой, её разбор добавит задача ios-widgets.
+  phoneWidgets: {
+    async publish(snapshot, settled) {
+      const result = await native.widgetsPublish({ snapshot, settled: [...settled] });
+      return result.ok ? result : failureOf(result);
+    },
+    async marks() {
+      const result = await native.widgetsMarks();
+      if (!result.ok) throw new Error(result.code);
+      return result.marks;
+    },
+    async showsNotes() {
+      const result = await native.widgetsInstalled();
+      if (!result.ok) throw new Error(result.code);
+      return result.kinds.includes(boardWidget);
+    },
+  },
+  // Окно одно, открывать раздел «в главном окне» некому.
   openSection: () => Promise.resolve(),
-  onOpenSection: () => () => undefined,
+  onOpenSection: onWidgetLink,
   getAppVersion: async () => (await App.getInfo()).version,
 };

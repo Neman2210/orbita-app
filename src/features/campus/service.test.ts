@@ -2,7 +2,7 @@ import { beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import { campusCache, externalEvents, setSetting } from '@/data';
 import { setPlatformForTests, type CampusResponse, type Failure, type Platform } from '@/platform';
 import { demoGet, demoSite, expiredResponse, queueResponse, unauthorizedResponse, type DemoProps } from './engine/testing/site';
-import { readPart, readStatus, requestLog } from './state';
+import { readFreshness, readPart, readStatus, requestLog } from './state';
 
 type Answer = CampusResponse | Failure;
 const range = { from: '2000-01-01', to: '2100-12-31' };
@@ -107,6 +107,23 @@ test('истёкшая сессия останавливает чтение, н�
   expect(asked).toHaveLength(1);
   expect((await readStatus())?.problem).toBe('expired');
   expect(await readPart('grades')).not.toBeNull();
+});
+
+test('кончившаяся сессия остаётся такой для виджетов, пока сайт не ответит', async () => {
+  await (await launchService()).signIn();
+  const again = async (response?: Answer) => {
+    if (response) answer = () => Promise.resolve(response);
+    else serve();
+    await forgetRequests();
+    await (await launchService()).refreshNow();
+    return { problem: (await readStatus())?.problem, isExpired: (await readFreshness())?.isExpired };
+  };
+  expect(await again(expiredResponse())).toEqual({ problem: 'expired', isExpired: true });
+  // Раздел «Кампус» говорит о последней неудаче, а сессия от этого не ожила.
+  expect(await again({ ok: false, reason: 'offline', message: '' })).toEqual({ problem: 'offline', isExpired: true });
+  expect(await again({ ok: false, reason: 'timeout', message: '' })).toEqual({ problem: 'timeout', isExpired: true });
+  expect(await again()).toEqual({ problem: null, isExpired: false });
+  expect(await again({ ok: false, reason: 'offline', message: '' })).toEqual({ problem: 'offline', isExpired: false });
 });
 
 test('«сессия закончилась», пришедшая уже после нового входа, не просит войти снова', async () => {

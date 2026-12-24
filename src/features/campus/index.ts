@@ -1,6 +1,9 @@
 import { GraduationCap } from 'lucide-react';
 import type { FeatureModule } from '@/app/feature';
 
+/** Вошёл ли владелец и насколько свежи расписание и сроки. Нужно снимку виджетов iPhone. */
+export { readFreshness as readCampusFreshness, type CampusFreshness } from './state';
+
 export const campusFeature: FeatureModule = {
   id: 'campus',
   title: 'Кампус',

@@ -12,6 +12,11 @@ export const grids = {
     columns: 12,
     cells: { S: { cols: 3, rows: 2 }, M: { cols: 4, rows: 3 }, L: { cols: 5, rows: 4 }, XL: { cols: 8, rows: 4 } },
   },
+  /** Страница на весь большой монитор, шире 2200px. В самом приложении столько места не бывает. */
+  huge: {
+    columns: 18,
+    cells: { S: { cols: 3, rows: 2 }, M: { cols: 4, rows: 3 }, L: { cols: 5, rows: 4 }, XL: { cols: 8, rows: 4 } },
+  },
   /** Узкое окно ПК и планшет. */
   narrow: {
     columns: 6,
