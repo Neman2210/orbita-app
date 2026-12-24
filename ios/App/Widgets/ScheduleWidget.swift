@@ -24,6 +24,7 @@ struct ScheduleWidget: Widget {
         .configurationDisplayName("Расписание")
         .description("Пары на сегодня или на следующий учебный день.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular])
+        .contentMarginsDisabled()
     }
 }
 
@@ -32,6 +33,8 @@ private struct ScheduleView: View {
 
     @Environment(\.widgetFamily) private var family
     @Environment(\.ink) private var ink
+
+    private var isLarge: Bool { family == .systemLarge }
 
     /// Прошедшие пары видны только в большом: в остальных место нужнее тем, что впереди.
     private var rows: [LessonRow] {
@@ -42,7 +45,7 @@ private struct ScheduleView: View {
         if family == .accessoryRectangular {
             rectangular
         } else {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: isLarge ? 8 : Fit.listGap) {
                 Caption(
                     icon: "calendar",
                     title: family == .systemSmall ? schedule.title : joined(schedule.title, schedule.date),
@@ -51,22 +54,28 @@ private struct ScheduleView: View {
                 if rows.isEmpty {
                     Quiet(text: schedule.free)
                 } else {
-                    FitRows(rows: rows, limit: family == .systemLarge ? 9 : 4) { lesson in
-                        ListLine(
-                            title: lesson.title,
-                            note: joined(
-                                lesson.phase == .now ? "идёт" : "",
-                                family == .systemSmall ? lesson.start : lesson.time,
-                                lesson.detail
-                            ),
-                            mark: lesson.phase == .now ? ink.accent : ink.tileLine,
-                            isDim: lesson.phase == .past
-                        )
+                    FitRows(rows: rows, limit: isLarge ? 9 : 4, spacing: isLarge ? Fit.rowGap : Fit.compactRowGap) { lesson in
+                        line(lesson)
                     }
                 }
                 if family == .systemSmall { Updated(text: schedule.updated) }
             }
         }
+    }
+
+    /// У идущей пары в маленьком вместо начала слово «идёт»: важнее, где она.
+    private func line(_ lesson: LessonRow) -> some View {
+        let idle = lesson.phase == .now ? "идёт" : ""
+        let start = lesson.phase == .now ? "" : lesson.start
+        let small = family == .systemSmall
+        return ListLine(
+            title: lesson.title,
+            note: small ? joined(idle, start, lesson.detail) : joined(idle, lesson.time, lesson.detail),
+            shortNote: small ? joined(idle, start, lesson.place) : joined(idle, lesson.time, lesson.place),
+            mark: lesson.phase == .now ? ink.accent : ink.tileLine,
+            isDim: lesson.phase == .past,
+            isCompact: !isLarge
+        )
     }
 
     private var rectangular: some View {

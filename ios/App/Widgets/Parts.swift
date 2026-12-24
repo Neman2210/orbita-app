@@ -10,22 +10,26 @@ struct Caption: View {
     @Environment(\.ink) private var ink
 
     var body: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 4) {
             Image(systemName: icon)
-                .font(.system(size: 11, weight: .semibold))
+                .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(ink.accent)
                 .widgetAccentable()
                 .accessibilityHidden(true)
             Text(title)
-                .font(.orbita(12, .semibold))
+                .font(.orbita(Fit.caption, .semibold))
                 .foregroundStyle(ink.secondary)
-            Spacer(minLength: 4)
-            Text(note)
-                .font(.orbita(11))
-                .foregroundStyle(ink.tertiary)
+            // Без пометки распорки нет: она отняла бы у названия ширину двух зазоров.
+            if !note.isEmpty {
+                Spacer(minLength: 2)
+                Text(note)
+                    .font(.orbita(Fit.stamp))
+                    .foregroundStyle(ink.tertiary)
+            }
         }
         .lineLimit(1)
-        .minimumScaleFactor(0.8)
+        .minimumScaleFactor(Fit.scale)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -39,7 +43,7 @@ struct Updated: View {
         // Без данных кампуса подписывать нечего: пустая строка место не занимает.
         if !text.isEmpty {
             Text(text)
-                .font(.orbita(10))
+                .font(.orbita(Fit.stamp))
                 .foregroundStyle(ink.tertiary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
@@ -49,11 +53,15 @@ struct Updated: View {
 }
 
 /// Отсчёт, который система двигает сама. По документации занимает всю ширину, поэтому прижат влево.
+/// Шрифт системный: в Commissioner нет цифр одной ширины, и отсчёт дрожал бы.
 struct CountdownText: View {
     let countdown: Countdown
+    let size: CGFloat
+    let weight: Font.Weight
 
     var body: some View {
         Text(timerInterval: countdown.from...countdown.to, countsDown: true)
+            .font(.system(size: size, weight: weight))
             .monospacedDigit()
             .multilineTextAlignment(.leading)
             .lineLimit(1)
@@ -128,6 +136,7 @@ struct ProblemView: View {
 struct FitRows<Row, Line: View>: View {
     let rows: [Row]
     let limit: Int
+    var spacing = Fit.rowGap
     @ViewBuilder let line: (Row) -> Line
 
     @Environment(\.ink) private var ink
@@ -148,16 +157,32 @@ struct FitRows<Row, Line: View>: View {
 
     private func list(_ count: Int) -> some View {
         let shown = max(1, min(count, rows.count))
-        return VStack(alignment: .leading, spacing: 7) {
+        return VStack(alignment: .leading, spacing: spacing) {
             ForEach(Array(rows.prefix(shown).enumerated()), id: \.offset) { item in
                 line(item.element)
             }
             if rows.count > shown {
                 Text(verbatim: "ещё \(rows.count - shown)")
-                    .font(.orbita(11))
+                    .font(.orbita(Fit.stamp))
                     .foregroundStyle(ink.tertiary)
             }
         }
+    }
+}
+
+/// Одна строка подписи: полная, а если не помещается по ширине, короткая. Так аудитория не теряется из-за
+/// вида занятия. Короткая, которой тоже тесно, ужимается.
+struct FitLine: View {
+    let full: String
+    let short: String
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            Text(full)
+            Text(short)
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(Fit.scale)
     }
 }
 
@@ -165,32 +190,41 @@ struct FitRows<Row, Line: View>: View {
 struct ListLine: View {
     let title: String
     let note: String
+    /// Подпись на случай, когда `note` не помещается по ширине.
+    var shortNote: String? = nil
     var mark: Color
     var isStruck = false
     var isDim = false
+    /// Помельче и плотнее: для маленького и среднего виджета.
+    var isCompact = false
+    var titleLines = 1
 
     @Environment(\.ink) private var ink
 
+    private var markHeight: CGFloat {
+        note.isEmpty ? (isCompact ? 13 : 14) : (isCompact ? 24 : 28)
+    }
+
     var body: some View {
-        HStack(alignment: .center, spacing: 8) {
+        HStack(alignment: .center, spacing: 6) {
             Capsule()
                 .fill(mark)
-                .frame(width: 3, height: note.isEmpty ? 14 : 28)
+                .frame(width: 3, height: markHeight)
                 .widgetAccentable()
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: 0) {
                 Text(title)
-                    .font(.orbita(13, .semibold))
+                    .font(.orbita(isCompact ? Fit.compactTitle : Fit.title, .semibold))
                     .foregroundStyle(ink.primary)
                     .strikethrough(isStruck)
+                    .lineLimit(titleLines)
                     .privacySensitive()
                 if !note.isEmpty {
-                    Text(note)
-                        .font(.orbita(11))
+                    FitLine(full: note, short: shortNote ?? note)
+                        .font(.orbita(isCompact ? Fit.compactNote : Fit.note))
                         .foregroundStyle(ink.secondary)
                         .privacySensitive()
                 }
             }
-            .lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .opacity(isStruck || isDim ? 0.6 : 1)

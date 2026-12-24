@@ -26,6 +26,7 @@ struct PlanWidget: Widget {
         .supportedFamilies([
             .systemSmall, .systemMedium, .systemLarge, .accessoryRectangular, .accessoryInline, .accessoryCircular,
         ])
+        .contentMarginsDisabled()
     }
 }
 
@@ -54,7 +55,7 @@ private struct PlanView: View {
     // MARK: - Экран «Домой»
 
     private var small: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Fit.listGap) {
             Caption(icon: "checklist", title: "План дня", note: plan.left > 0 ? "\(plan.left)" : "")
             list(plan.rows, limit: 4)
             Updated(text: plan.updated)
@@ -62,9 +63,9 @@ private struct PlanView: View {
     }
 
     private var medium: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Fit.listGap) {
             Caption(icon: "checklist", title: joined("План дня", leftText), note: plan.updated)
-            HStack(alignment: .top, spacing: 14) {
+            HStack(alignment: .top, spacing: Fit.columnGap) {
                 if !plan.top.isEmpty { list(plan.top, limit: 3) }
                 if plan.top.isEmpty || !others.isEmpty { list(others, limit: 4) }
             }
@@ -92,7 +93,11 @@ private struct PlanView: View {
     }
 
     @ViewBuilder private func list(_ rows: [PlanRow], limit: Int) -> some View {
-        if rows.isEmpty { Quiet(text: plan.free) } else { FitRows(rows: rows, limit: limit) { line($0) } }
+        if rows.isEmpty {
+            Quiet(text: plan.free)
+        } else {
+            FitRows(rows: rows, limit: limit, spacing: family == .systemLarge ? Fit.rowGap : Fit.compactRowGap) { line($0) }
+        }
     }
 
     private func line(_ row: PlanRow) -> some View {
@@ -101,7 +106,8 @@ private struct PlanView: View {
             note: joined(row.time, family == .systemSmall ? "" : row.detail),
             mark: ink.mark(row.color),
             isStruck: row.isDone,
-            isDim: row.isUnclear
+            isDim: row.isUnclear,
+            isCompact: family != .systemLarge
         )
     }
 

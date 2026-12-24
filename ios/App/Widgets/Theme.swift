@@ -22,6 +22,33 @@ extension Font {
     }
 }
 
+/// Размеры, от которых зависит, поместится ли текст. Самый маленький виджет это 148×148 pt, на iPhone 16
+/// 158×158. Их читает расчёт src/platform/ios/widgetLayout.test.ts: меняешь здесь, прогони его.
+enum Fit {
+    /// Свои поля вместо системных 16.
+    static let margin: CGFloat = 12
+    /// Между блоками маленького виджета.
+    static let gap: CGFloat = 2
+    static let caption: CGFloat = 11
+    static let countdown: CGFloat = 24
+    /// «пт, 8 января 2027, 10:00».
+    static let headline: CGFloat = 15
+    /// «через 3 дня».
+    static let days: CGFloat = 20
+    static let title: CGFloat = 13
+    static let note: CGFloat = 11
+    static let stamp: CGFloat = 10
+    /// Строки списка в маленьком и среднем: три помещаются по высоте.
+    static let compactTitle: CGFloat = 12
+    static let compactNote: CGFloat = 10
+    static let rowGap: CGFloat = 5
+    static let compactRowGap: CGFloat = 3
+    static let listGap: CGFloat = 4
+    static let columnGap: CGFloat = 14
+    /// До какой доли кегля ужимается строка, прежде чем обрезаться.
+    static let scale: CGFloat = 0.8
+}
+
 /// Цвета содержимого. В тонированном и прозрачном виде и на экране блокировки система сама выбирает цвет и
 /// учитывает только непрозрачность, поэтому там всё белое, а важность держится на ней.
 struct Ink {
@@ -85,9 +112,21 @@ struct WidgetFrame<Content: View>: View {
     @ViewBuilder let content: Content
 
     @Environment(\.widgetRenderingMode) private var mode
+    @Environment(\.widgetFamily) private var family
+    @Environment(\.widgetContentMargins) private var margins
+
+    /// Системные поля выключены (`contentMarginsDisabled`): на «Домой» ставятся свои, на блокировке прежние.
+    private var insets: EdgeInsets {
+        switch family {
+        case .systemSmall, .systemMedium, .systemLarge:
+            EdgeInsets(top: Fit.margin, leading: Fit.margin, bottom: Fit.margin, trailing: Fit.margin)
+        default: margins
+        }
+    }
 
     var body: some View {
         content
+            .padding(insets)
             .environment(\.ink, Ink(palette: palette, isFullColor: mode == .fullColor))
             // Размеры виджета постоянные: очень крупный системный шрифт обрезал бы текст.
             .dynamicTypeSize(...DynamicTypeSize.large)

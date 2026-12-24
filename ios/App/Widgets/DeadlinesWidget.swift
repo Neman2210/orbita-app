@@ -26,6 +26,7 @@ struct DeadlinesWidget: Widget {
         .supportedFamilies([
             .systemSmall, .systemMedium, .systemLarge, .accessoryRectangular, .accessoryInline, .accessoryCircular,
         ])
+        .contentMarginsDisabled()
     }
 
     /// Открывается раздел, откуда самый близкий срок.
@@ -58,18 +59,21 @@ private struct DeadlinesView: View {
     // MARK: - Экран «Домой»
 
     private var small: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Caption(icon: "hourglass", title: "Дедлайны", note: list.rows.count > 1 ? "\(list.rows.count)" : "")
+        VStack(alignment: .leading, spacing: Fit.gap) {
+            Caption(
+                icon: "hourglass",
+                title: list.countdown == nil ? "Дедлайны" : "До срока",
+                note: list.rows.count > 1 ? "\(list.rows.count)" : ""
+            )
             if let first = list.rows.first {
                 Spacer(minLength: 0)
                 if let countdown = list.countdown {
-                    CountdownText(countdown: countdown)
-                        .font(.orbita(28, .bold))
+                    CountdownText(countdown: countdown, size: Fit.countdown, weight: .bold)
                         .foregroundStyle(ink.accent)
                         .widgetAccentable()
                 } else {
                     Text(left(first))
-                        .font(.orbita(20, .bold))
+                        .font(.orbita(Fit.days, .bold))
                         .foregroundStyle(ink.accent)
                         .widgetAccentable()
                         .lineLimit(1)
@@ -77,16 +81,16 @@ private struct DeadlinesView: View {
                 }
                 Spacer(minLength: 0)
                 Text(first.title)
-                    .font(.orbita(14, .semibold))
+                    .font(.orbita(Fit.title, .semibold))
                     .foregroundStyle(ink.primary)
                     .lineLimit(2)
-                    .minimumScaleFactor(0.85)
+                    .minimumScaleFactor(Fit.scale)
                     .privacySensitive()
                 Text(first.when)
-                    .font(.orbita(11))
+                    .font(.orbita(Fit.note))
                     .foregroundStyle(ink.secondary)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .minimumScaleFactor(Fit.scale)
             } else {
                 Quiet(text: list.free)
             }
@@ -96,17 +100,19 @@ private struct DeadlinesView: View {
     }
 
     private var rows: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let isLarge = family == .systemLarge
+        return VStack(alignment: .leading, spacing: isLarge ? 8 : Fit.listGap) {
             Caption(icon: "hourglass", title: "Дедлайны", note: list.updated)
             if list.rows.isEmpty {
                 Quiet(text: list.free)
             } else {
-                FitRows(rows: list.rows, limit: family == .systemLarge ? 9 : 4) { row in
+                FitRows(rows: list.rows, limit: isLarge ? 9 : 4, spacing: isLarge ? Fit.rowGap : Fit.compactRowGap) { row in
                     ListLine(
                         title: row.title,
                         note: joined(row.when, row.isCampus ? "" : "конкурс"),
                         mark: row.days <= 1 ? ink.mark("orange") : ink.mark(row.isCampus ? nil : "violet"),
-                        isDim: row.isUnclear
+                        isDim: row.isUnclear,
+                        isCompact: !isLarge
                     )
                 }
             }
@@ -149,7 +155,7 @@ private struct DeadlinesView: View {
                 if let countdown = list.countdown {
                     HStack(spacing: 4) {
                         Text("осталось")
-                        CountdownText(countdown: countdown)
+                        CountdownText(countdown: countdown, size: 13, weight: .semibold)
                     }
                     .font(.orbita(13, .semibold))
                     .widgetAccentable()

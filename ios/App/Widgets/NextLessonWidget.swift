@@ -24,6 +24,7 @@ struct NextLessonWidget: Widget {
         .configurationDisplayName("Следующая пара")
         .description("Идущая или ближайшая пара с обратным отсчётом.")
         .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular, .accessoryInline, .accessoryCircular])
+        .contentMarginsDisabled()
     }
 }
 
@@ -36,7 +37,10 @@ private struct NextLessonView: View {
     private var isNow: Bool { next.lesson?.phase == .now }
     private var caption: String {
         let isExam = next.lesson?.isExam == true
-        return isNow ? (isExam ? "Идёт экзамен" : "Идёт пара") : isExam ? "Экзамен" : "Следующая пара"
+        // Подпись под отсчётом живёт в шапке: отдельной строке в маленьком нет места.
+        if isNow { return isExam ? "До конца экзамена" : "До конца пары" }
+        if next.countdown != nil { return isExam ? "До экзамена" : "До пары" }
+        return isExam ? "Экзамен" : "Следующая пара"
     }
 
     var body: some View {
@@ -45,7 +49,7 @@ private struct NextLessonView: View {
         case .accessoryCircular: circular
         case .accessoryRectangular: rectangular
         case .systemMedium:
-            HStack(alignment: .top, spacing: 14) {
+            HStack(alignment: .top, spacing: Fit.columnGap) {
                 main
                 if !next.following.isEmpty { following }
             }
@@ -56,37 +60,34 @@ private struct NextLessonView: View {
     // MARK: - Экран «Домой»
 
     @ViewBuilder private var main: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Fit.gap) {
             Caption(icon: "graduationcap.fill", title: caption)
             if let lesson = next.lesson {
                 Spacer(minLength: 0)
                 if let countdown = next.countdown {
-                    CountdownText(countdown: countdown)
-                        .font(.orbita(28, .bold))
+                    CountdownText(countdown: countdown, size: Fit.countdown, weight: .bold)
                         .foregroundStyle(ink.accent)
                         .widgetAccentable()
-                    Text(isNow ? "до конца" : "до начала")
-                        .font(.orbita(11))
-                        .foregroundStyle(ink.secondary)
                 } else {
                     Text(next.when)
-                        .font(.orbita(17, .bold))
+                        .font(.orbita(Fit.headline, .bold))
                         .foregroundStyle(ink.accent)
                         .widgetAccentable()
                         .lineLimit(2)
-                        .minimumScaleFactor(0.8)
+                        .minimumScaleFactor(Fit.scale)
                 }
                 Spacer(minLength: 0)
                 Text(lesson.title)
-                    .font(.orbita(14, .semibold))
+                    .font(.orbita(Fit.title, .semibold))
                     .foregroundStyle(ink.primary)
                     .lineLimit(2)
-                    .minimumScaleFactor(0.85)
+                    .minimumScaleFactor(Fit.scale)
                     .privacySensitive()
-                Text(next.countdown == nil ? lesson.detail : joined(lesson.start, lesson.detail))
-                    .font(.orbita(11))
+                // При отсчёте время начала стоит здесь, иначе оно уже сказано крупно.
+                let start = next.countdown == nil ? "" : lesson.start
+                FitLine(full: joined(start, lesson.detail), short: joined(start, lesson.place))
+                    .font(.orbita(Fit.note))
                     .foregroundStyle(ink.secondary)
-                    .lineLimit(1)
                     .privacySensitive()
             } else {
                 Quiet(text: next.free)
@@ -97,12 +98,19 @@ private struct NextLessonView: View {
     }
 
     private var following: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Fit.listGap) {
             Text("Дальше")
-                .font(.orbita(12, .semibold))
+                .font(.orbita(Fit.caption, .semibold))
                 .foregroundStyle(ink.secondary)
-            FitRows(rows: next.following, limit: 4) { lesson in
-                ListLine(title: lesson.title, note: joined(lesson.start, lesson.detail), mark: ink.mark(nil))
+            FitRows(rows: next.following, limit: 4, spacing: Fit.compactRowGap) { lesson in
+                ListLine(
+                    title: lesson.title,
+                    note: joined(lesson.start, lesson.detail),
+                    shortNote: joined(lesson.start, lesson.place),
+                    mark: ink.mark(nil),
+                    isCompact: true,
+                    titleLines: 2
+                )
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -148,12 +156,17 @@ private struct NextLessonView: View {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 4) {
                     Text(next.countdown == nil ? shortWhen : isNow ? "до конца" : "через")
-                    if let countdown = next.countdown { CountdownText(countdown: countdown) }
+                    if let countdown = next.countdown { CountdownText(countdown: countdown, size: 13, weight: .semibold) }
                 }
                 .font(.orbita(13, .semibold))
                 .widgetAccentable()
                 Text(lesson.title).font(.orbita(14, .semibold)).privacySensitive()
-                Text(joined(next.countdown == nil ? "" : lesson.start, lesson.detail)).font(.orbita(12)).privacySensitive()
+                FitLine(
+                    full: joined(next.countdown == nil ? "" : lesson.start, lesson.detail),
+                    short: joined(next.countdown == nil ? "" : lesson.start, lesson.place)
+                )
+                .font(.orbita(12))
+                .privacySensitive()
             }
             .lineLimit(1)
             .minimumScaleFactor(0.8)

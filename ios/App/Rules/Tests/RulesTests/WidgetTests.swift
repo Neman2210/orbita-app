@@ -177,6 +177,24 @@ final class WidgetTests: XCTestCase {
         XCTAssertNil(problem(foreign.plan(at: now)))
     }
 
+    /// Без вида занятия подпись короче, а где пара, не теряется.
+    func testPlace() throws {
+        let morning = try date("2026-12-24T08:30:00+05:00")
+        let full = try reader()
+        XCTAssertEqual(value(full.next(at: morning))?.lesson?.place, "А-101")
+        XCTAssertEqual(value(full.next(at: morning))?.following.map { $0.place }, ["онлайн"])
+        var snapshot = full.snapshot
+        snapshot.events = snapshot.events.map { event in
+            var bare = event
+            bare.room = nil
+            bare.isOnline = false
+            return bare
+        }
+        let lesson = value(WidgetReader(snapshot: snapshot, device: almaty).next(at: morning))?.lesson
+        XCTAssertEqual(lesson?.place, "")
+        XCTAssertEqual(lesson?.detail, "Лекция")
+    }
+
     /// «Пусто», «данные старые» и «ещё не загружалось» это три разных ответа.
     func testStates() throws {
         let states = try Cases.load().states

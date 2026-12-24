@@ -48,6 +48,8 @@ struct LessonRow: Equatable {
     var title: String
     /// «Лекция, онлайн, А-101».
     var detail: String
+    /// «онлайн, А-101», без вида занятия: на случай, когда `detail` не помещается по ширине.
+    var place: String
     /// «09:00–10:30».
     var time: String
     /// «09:00» или «–».
@@ -237,6 +239,7 @@ struct WidgetReader {
         return LessonRow(
             title: event.title,
             detail: detail(event),
+            place: place(event),
             time: range(event.start, event.end) ?? "время не указано",
             start: event.start.map(ClockTime.text) ?? "–",
             phase: phase,
@@ -252,7 +255,11 @@ struct WidgetReader {
         case .deadline: "Срок"
         case .other: "Событие"
         }
-        return [kind, event.isOnline ? "онлайн" : nil, event.room].compactMap { $0 }.joined(separator: ", ")
+        return [kind, place(event)].filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
+    private func place(_ event: WidgetSnapshot.Event) -> String {
+        [event.isOnline ? "онлайн" : nil, event.room].compactMap { $0 }.joined(separator: ", ")
     }
 
     /// Идущее или ближайшее занятие. При наложении важнее то, что началось последним.

@@ -37,6 +37,7 @@ struct LaunchWidget: Widget {
         .configurationDisplayName("Запуск")
         .description("Claude, ChatGPT, Telegram и Safari одним нажатием.")
         .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular])
+        .contentMarginsDisabled()
     }
 }
 
