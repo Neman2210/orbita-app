@@ -1,100 +1,15 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { ElectronApplication, Page } from '@playwright/test';
 import { toIsoDate } from '../../src/lib/date.ts';
 import { campusWeek } from '../../src/test/externalFixture.ts';
 import { seedExternalEvents } from '../helpers.ts';
 import { button, fakeSupabase, signIn, status, synced } from '../syncSite.ts';
 import { expect, launch, test } from './helpers.ts';
 import { dayScene, nightScene, samplePicture } from './samplePicture.ts';
+import { addWidget, currentBounds, drag, expectBounds, findWidget, openSettings, placed, setSecondScreen } from './widgetWindows.ts';
 
 // Невидимое окно рисует около кадра в секунду, поэтому каждое нажатие занимает до двух секунд.
 test.describe.configure({ timeout: 240_000 });
-
-type Bounds = { x: number; y: number; width: number; height: number };
-
-async function openSettings(view: Page) {
-  await view.getByRole('link', { name: 'Настройки' }).click();
-  await expect(view.getByRole('button', { name: 'Добавить виджет' })).toBeVisible();
-}
-
-const placed = (view: Page, title: string) =>
-  view.getByRole('list', { name: 'Виджеты на рабочем столе' }).getByRole('listitem', { name: title, exact: true });
-
-async function findWidget(app: ElectronApplication, id: string): Promise<Page> {
-  const find = () => app.windows().find((page) => page.url().includes(`/widget/${id}?`));
-  await expect.poll(() => find() !== undefined).toBe(true);
-  const page = find();
-  if (!page) throw new Error(`Нет окна ${id}`);
-  await expect(page.locator('main > section')).toBeVisible();
-  return page;
-}
-
-async function addWidget(app: ElectronApplication, view: Page, title: string, id: string): Promise<Page> {
-  await view.getByRole('button', { name: 'Добавить виджет' }).click();
-  await view.getByRole('menuitem', { name: title, exact: true }).click();
-  await expect(placed(view, title)).toBeVisible();
-  return findWidget(app, id);
-}
-
-const boundsOf = (app: ElectronApplication, id: string): Promise<Bounds | undefined> =>
-  app.evaluate(
-    ({ BrowserWindow }, part) =>
-      BrowserWindow.getAllWindows()
-        .find((window) => window.webContents.getURL().includes(part))
-        ?.getBounds(),
-    `/widget/${id}?`,
-  );
-
-/** При масштабе Windows 125% место и размер округляются на пиксель. */
-async function expectBounds(app: ElectronApplication, id: string, expected: Bounds) {
-  const near = (actual: Bounds | undefined) =>
-    actual !== undefined && (['x', 'y', 'width', 'height'] as const).every((key) => Math.abs(actual[key] - expected[key]) <= 1);
-  await expect
-    .poll(async () => {
-      const actual = await boundsOf(app, id);
-      return near(actual) ? expected : actual;
-    })
-    .toEqual(expected);
-}
-
-async function currentBounds(app: ElectronApplication, id: string): Promise<Bounds> {
-  const bounds = await boundsOf(app, id);
-  if (!bounds) throw new Error(`Нет окна ${id}`);
-  return bounds;
-}
-
-/** Тянет мышью. Окно едет вместе с курсором, поэтому на странице курсор возвращается к исходной точке. */
-async function drag(app: ElectronApplication, widget: Page, id: string, mode: 'move' | 'resize', dx: number, dy: number) {
-  const box = await widget.locator(`[data-mode="${mode}"]`).boundingBox();
-  if (!box) throw new Error('Ручка не видна');
-  const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-  const before = await currentBounds(app, id);
-  await widget.mouse.move(from.x, from.y);
-  await widget.mouse.down();
-  await widget.mouse.move(from.x + dx, from.y + dy);
-  const after =
-    mode === 'move'
-      ? { ...before, x: before.x + dx, y: before.y + dy }
-      : { ...before, width: before.width + dx, height: before.height + dy };
-  await expectBounds(app, id, after);
-  if (mode === 'move') await widget.mouse.move(from.x, from.y);
-  return after;
-}
-
-/** Делает вид, что справа подключён ещё один монитор, или убирает его. */
-const setSecondScreen = (app: ElectronApplication, connected: boolean): Promise<Bounds> =>
-  app.evaluate(({ screen }, on) => {
-    const real = screen.getAllDisplays().filter(({ id }) => id !== 777);
-    const [first] = real;
-    if (!first) throw new Error('Нет монитора');
-    const right = Math.max(...real.map(({ bounds }) => bounds.x + bounds.width));
-    const area = { x: right, y: first.bounds.y, width: 1600, height: 900 };
-    const all = on ? [...real, { ...first, id: 777, label: 'Тестовый', bounds: area, workArea: area }] : real;
-    screen.getAllDisplays = () => all;
-    screen.emit(on ? 'display-added' : 'display-removed');
-    return area;
-  }, connected);
 
 test('добавить, перенести, растянуть, сменить вид, убрать; после перезапуска всё на месте', async ({ userData }) => {
   const app = await launch(userData);

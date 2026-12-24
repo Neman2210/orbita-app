@@ -35,6 +35,8 @@ public static class Spare {
   [DllImport("user32.dll")] static extern IntPtr GetTopWindow(IntPtr window);
   [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr window, uint direction);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr window, uint id, IntPtr a, IntPtr b);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool PostMessage(IntPtr window, uint id, IntPtr a, IntPtr b);
   [DllImport("user32.dll")] static extern bool DestroyWindow(IntPtr window);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder text, int size);
   [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr window, int index);
@@ -65,6 +67,22 @@ public static class Spare {
     CreateWindowEx(0, "SHELLDLL_DefView", "", 0x50000000, 0, 0, 9, 9, shell, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
     Order(shell, Bottom);
   }
+  /** Следит за порядком окон без пауз и считает, сколько раз первое видели выше второго. */
+  static string Watch(string name, string other, int ms) {
+    int looks = 0, over = 0;
+    System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+    string last = "";
+    while (clock.ElapsedMilliseconds < ms) {
+      Message message;
+      while (PeekMessage(out message, IntPtr.Zero, 0, 0, 1)) DispatchMessage(ref message);
+      string[] seen = Look().Replace("*", "").Split('|');
+      int a = Array.IndexOf(seen, name), b = Array.IndexOf(seen, other);
+      looks++;
+      if (a >= 0 && b >= 0 && a < b) { over++; last = string.Join(">", seen); }
+    }
+    return looks + "|" + over + "|" + last;
+  }
+
   /** Видимые окна сверху вниз. Звёздочка: поверх всех. */
   static string Look() {
     List<string> seen = new List<string>();
@@ -75,6 +93,15 @@ public static class Spare {
       if (title.Length > 0) seen.Add(title + ((GetWindowLong(window, -20) & 8) != 0 ? "*" : ""));
     }
     return string.Join("|", seen);
+  }
+
+  static IntPtr Find(string name) {
+    for (IntPtr window = GetTopWindow(IntPtr.Zero); window != IntPtr.Zero; window = GetWindow(window, 2)) {
+      StringBuilder title = new StringBuilder(100);
+      GetWindowText(window, title, 100);
+      if (IsWindowVisible(window) && title.ToString() == name) return window;
+    }
+    return IntPtr.Zero;
   }
 
   static string Do(string command) {
@@ -88,6 +115,11 @@ public static class Spare {
     if (parts[0] == "front") { Order(windows[name], Top); NotifyWinEvent(3, windows[name], 0, 0); }
     if (parts[0] == "topmost") Order(Create(name), Topmost);
     if (parts[0] == "open") { Order(Create(name), Top); NotifyWinEvent(3, windows[name], 0, 0); }
+    if (parts[0] == "watch") { string[] names = name.Split(','); return Watch(names[0], names[1], int.Parse(names[2])); }
+    // Так Windows спрашивает окно о нажатии мышью. 3 и 4: активировать не надо, порядок окон не изменится.
+    if (parts[0] == "touch") { IntPtr window = Find(name); return SendMessage(window, 0x21, window, new IntPtr(0x02010001)).ToString(); }
+    // Escape приходит окну так же, как от клавиатуры.
+    if (parts[0] == "escape") PostMessage(Find(name), 0x100, new IntPtr(27), new IntPtr(0x00010001));
     if (parts[0] == "restart") { DestroyWindow(GetShellWindow()); DestroyWindow(shell); MakeShell(); }
     return Look();
   }
@@ -142,7 +174,7 @@ export interface SpareDesktop {
   /** Номер процесса приложения. */
   pid: number;
   /** Команда и окна сверху вниз сразу после неё. */
-  send: (command: 'look' | 'raise' | 'lower' | 'press' | 'cover' | 'restart' | `${'front' | 'open' | 'topmost'} ${string}`) => Promise<string[]>;
+  send: (command: 'look' | 'raise' | 'lower' | 'press' | 'cover' | 'restart' | `${'front' | 'open' | 'topmost' | 'watch' | 'touch' | 'escape'} ${string}`) => Promise<string[]>;
   close: () => Promise<void>;
 }
 

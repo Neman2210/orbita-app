@@ -13,7 +13,7 @@ const second = 'Привычки';
 const order = (windows: string[]) =>
   windows.filter((title) => !title.includes('Орбита'));
 
-function saveWidgets(userData: string) {
+function saveWidgets(userData: string, withToday = false) {
   const item = (digit: string, widget: string, y: number) => ({
     id: `${digit.repeat(8)}-1111-4111-8111-${digit.repeat(12)}`,
     widget,
@@ -22,7 +22,10 @@ function saveWidgets(userData: string) {
     home: 'здесь',
     places: { здесь: { x: 40, y, width: 320, height: 200, label: '' } },
   });
-  writeFileSync(join(userData, 'widgets.json'), JSON.stringify({ items: [item('1', 'today-top3', 40), item('2', 'goals-habits', 300)] }));
+  const widgets = [item('1', 'today-top3', 40), item('2', 'goals-habits', 300)];
+  // Страница записана первой: её место внизу от порядка в файле не зависит.
+  const items = withToday ? [{ ...item('3', 'today', 0), size: 'XL', places: {} }, ...widgets] : widgets;
+  writeFileSync(join(userData, 'widgets.json'), JSON.stringify({ items }));
 }
 
 /** Ждёт нужного порядка и возвращает, за сколько он наступил. */
@@ -172,6 +175,92 @@ async function mainPage(userData: string) {
   if (!view) throw new Error('Нет главного окна');
   return { browser, view };
 }
+
+test('страница «Сегодня» всегда ниже виджетов: стол опущен и поднят, правка, Проводник, ввод текста', async ({ userData }) => {
+  saveWidgets(userData, true);
+  const desktop = await openSpareDesktop(userData, ['--remote-debugging-port=0']);
+  const own = [first, second, 'Сегодня', 'стол'];
+  const under = ['первое', 'второе', ...own];
+  const raised = [...own, 'первое', 'второе'];
+  try {
+    await settles(desktop, 'look', under, 90_000);
+    for (let round = 0; round < 3; round++) {
+      await settles(desktop, 'raise', raised, 300);
+      await settles(desktop, 'lower', under, 300);
+    }
+    await desktop.send('press');
+    await settles(desktop, 'look', under, 0);
+    await settles(desktop, 'restart', under, 3_000);
+
+    const { browser, view } = await mainPage(userData);
+    const pages = () => browser.contexts()[0]?.pages() ?? [];
+    const today = pages().find((page) => page.url().includes('/widget/today?'));
+    if (!today) throw new Error('Нет страницы «Сегодня»');
+    await expect(today.locator('main')).toHaveAttribute('data-placed', 'true');
+    const editing = (on: boolean) => view.evaluate((next) => window.orbita?.desktop.widgets.setEditing(next), on);
+    for (const [start, resting] of [
+      ['lower', under],
+      ['raise', raised],
+    ] as const) {
+      await settles(desktop, start, resting, 1_000);
+      await editing(true);
+      await new Promise((done) => setTimeout(done, 1_500));
+      // В правке всё поверх окон, но страница виджеты не закрывает, и нажатие на неё этого не меняет.
+      expect(['3', '4']).toContain((await desktop.send('touch Сегодня'))[0]);
+      const edited = order(await desktop.send('look')).slice(0, 3);
+      expect(edited.at(-1)).toBe('Сегодня*');
+      expect(edited.slice(0, 2).sort()).toEqual([`${second}*`, `${first}*`].sort());
+      await editing(false);
+      await settles(desktop, 'look', resting, 1_000);
+    }
+    await settles(desktop, 'lower', under, 1_000);
+
+    // Нажатие мышью Windows ни странице, ни виджету фокус не даёт и наверх их не ставит.
+    for (const title of ['Сегодня', first]) expect(['3', '4']).toContain((await desktop.send(`touch ${title}`))[0]);
+
+    // Ввод: поверх встаёт только окно карточки, страница остаётся внизу.
+    // Главное окно здесь закрыто другими и кадров не рисует, поэтому нажатия без ожидания анимации.
+    await view.getByRole('button', { name: 'Изменить экран' }).dispatchEvent('click');
+    await view.locator('[data-widget="today-inbox"]').getByRole('button', { name: /^Размер «Разгрузи голову»/ }).dispatchEvent('click');
+    await view.getByRole('menuitemcheckbox', { name: 'Средний' }).dispatchEvent('click');
+    const field = today.getByRole('textbox', { name: 'Что сделать' });
+    await expect(field).toBeVisible();
+    const typing = 'Разгрузи голову';
+    const quiet = desktop.send('watch Сегодня,второе,4000');
+    await field.dispatchEvent('mousedown', { button: 0 });
+    expect((await quiet)[1]).toBe('0');
+    await settles(desktop, 'look', [typing, ...under], 5_000);
+    const card = pages().find((page) => page.url().includes('/widget/today-inbox?'));
+    if (!card) throw new Error('Нет окна для ввода');
+    await card.keyboard.type('купить цветы');
+    await card.keyboard.press('Enter');
+    await expect(today.getByRole('button', { name: 'купить цветы' })).toBeVisible();
+    await settles(desktop, `escape ${typing}`, under, 2_000);
+    await browser.close();
+  } finally {
+    process.kill(desktop.pid);
+    await desktop.close();
+  }
+  await expect.poll(() => isRemoved(userData)).toBe(true);
+});
+
+test('страница «Сегодня» одна, без виджетов: под окнами и над поднятым столом', async ({ userData }) => {
+  saveWidgets(userData, true);
+  const file = join(userData, 'widgets.json');
+  const { items } = JSON.parse(readFileSync(file, 'utf8')) as { items: unknown[] };
+  writeFileSync(file, JSON.stringify({ items: items.slice(0, 1) }));
+  const desktop = await openSpareDesktop(userData);
+  try {
+    await settles(desktop, 'look', ['первое', 'второе', 'Сегодня', 'стол'], 90_000);
+    await settles(desktop, 'raise', ['Сегодня', 'стол', 'первое', 'второе'], 300);
+    await settles(desktop, 'open новое', ['новое', 'Сегодня', 'стол', 'первое', 'второе'], 300);
+    await settles(desktop, 'lower', ['новое', 'первое', 'второе', 'Сегодня', 'стол'], 300);
+  } finally {
+    process.kill(desktop.pid);
+    await desktop.close();
+  }
+  await expect.poll(() => isRemoved(userData)).toBe(true);
+});
 
 test('помощник не запускается: виджетов на столе нет и сказано почему; запустился: они сразу под окнами', async ({ userData }) => {
   saveWidgets(userData);

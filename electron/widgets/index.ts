@@ -117,10 +117,17 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
   };
 
   function placeWindow(window: BrowserWindow, bounds: Rectangle): void {
+    const extra = () => {
+      const { width, height } = window.getBounds();
+      return { width: width - bounds.width, height: height - bounds.height };
+    };
+    const isOff = ({ width, height }: ReturnType<typeof extra>) => Math.abs(width) > 1 || Math.abs(height) > 1;
     window.setBounds(bounds);
     // При переходе на монитор с другим масштабом Windows меняет размер окна по-своему.
-    const { width, height } = window.getBounds();
-    if (Math.abs(width - bounds.width) > 1 || Math.abs(height - bounds.height) > 1) window.setBounds(bounds);
+    if (isOff(extra())) window.setBounds(bounds);
+    const { width, height } = extra();
+    // При дробном масштабе окно округляется вверх на пару пикселей и вылезло бы за монитор или карточку.
+    if (isOff({ width, height })) window.setBounds({ ...bounds, width: bounds.width - width, height: bounds.height - height });
   }
 
   /** Окно виджета без рамки и без лишних прав, пока не показано. `current`: что в нём открыть после сбоя страницы. */
