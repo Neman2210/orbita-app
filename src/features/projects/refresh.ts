@@ -11,6 +11,9 @@ const minute = 60_000;
 export const autoEvery = 60 * minute;
 export const manualEvery = minute;
 
+/** Мигающая сеть присылает `online` пачками: без паузы они расходовали бы лимит GitHub. */
+export const onlineEvery = 5_000;
+
 /** Как часто проверять, не пора ли. Чаще часа, иначе срабатывание чуть раньше срока теряло бы целый час. */
 export const checkEvery = 5 * minute;
 
@@ -36,8 +39,9 @@ export const useBusy = (): ReadonlySet<string> => useSyncExternalStore(subscribe
 export function isDue(state: SourceState | undefined, reason: Reason, now: number): boolean {
   if (!state || state.attemptAt > now) return true;
   const kind = state.error?.kind;
-  // Ключ могли ввести в другом окне, сеть могла вернуться: само обращение ничего не стоит или нужно сразу.
-  if (kind === 'nokey' || (kind === 'offline' && reason !== 'auto')) return true;
+  // Ключ могли ввести в другом окне: само обращение ничего не стоит.
+  if (kind === 'nokey' || (kind === 'offline' && reason === 'manual')) return true;
+  if (kind === 'offline' && reason === 'online') return now - state.attemptAt >= onlineEvery;
   if (state.error?.kind === 'limit') return now >= (state.error.retryAt ?? 0);
   const pause = reason === 'manual' || kind === 'offline' ? manualEvery : autoEvery;
   return now - state.attemptAt >= pause;

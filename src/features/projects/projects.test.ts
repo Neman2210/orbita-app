@@ -87,6 +87,9 @@ describe('обновление', () => {
     const limited: SourceState = { ...state, error: { kind: 'limit', retryAt: 90 * 60_000 } };
     expect(isDue(limited, 'manual', 80 * 60_000)).toBe(false);
     expect(isDue(limited, 'auto', 90 * 60_000)).toBe(true);
+    const offline: SourceState = { ...state, error: { kind: 'offline', retryAt: null } };
+    expect([4_999, 5_000].map((now) => isDue(offline, 'online', now))).toEqual([false, true]);
+    expect(isDue(offline, 'manual', 1)).toBe(true);
   });
 
   it('сбой одного источника не мешает другому, прежние цифры и время остаются', async () => {
@@ -283,7 +286,12 @@ describe('расписание', () => {
     await createProject({ title: 'Антенна', sources: [repo] });
     await start();
     expect((await states())['github:sputnik-lab/antenna']?.error?.kind).toBe('offline');
+    const failed = net.asked.length;
+    for (let blink = 0; blink < 10; blink += 1) window.dispatchEvent(new Event('online'));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(net.asked).toHaveLength(failed);
     net.answer(demoApi());
+    vi.setSystemTime(Date.now() + 5_000);
     window.dispatchEvent(new Event('online'));
     await vi.waitFor(async () => expect((await states())['github:sputnik-lab/antenna']?.error).toBeNull());
     const before = net.asked.length;

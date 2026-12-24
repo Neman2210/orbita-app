@@ -279,7 +279,7 @@ test.describe('отказы', () => {
     // Сеть вернулась: один источник отвечает, второй нет, и это им не мешает.
     net.api = { ...demoApi(), [github]: githubRepo(141), [youtube]: youtubeBadKey };
     await page.context().setOffline(false);
-    await expect(metric(page, 'stars')).toContainText('141');
+    await expect(metric(page, 'stars')).toContainText('141', { timeout: 10_000 });
     await expect(source(page, 'github')).toHaveAttribute('data-state', 'ok');
     await expect(source(page, 'youtube')).toHaveAttribute('data-state', 'key');
   });
