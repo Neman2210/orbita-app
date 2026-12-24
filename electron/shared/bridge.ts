@@ -5,11 +5,16 @@ import type {
   CampusApi,
   CampusResponse,
   DesktopApi,
+  DesktopWidget,
+  DesktopWidgetSize,
+  DesktopWidgetsState,
   Failure,
   HttpRequest,
   HttpResponse,
   InstalledProgram,
   SecretsApi,
+  WidgetShift,
+  WidgetWindowState,
 } from '../../src/platform/types.ts';
 
 /** `window.orbita`: всё, что renderer может попросить у main. */
@@ -54,6 +59,21 @@ export interface Channels {
   'launcher:set-autostart': { args: [enabled: boolean]; result: void };
   'desktop:get-close-to-tray': { args: []; result: boolean | null };
   'desktop:set-close-to-tray': { args: [enabled: boolean]; result: void };
+  'widgets:get': { args: []; result: DesktopWidgetsState };
+  'widgets:add': { args: [widget: string, size: DesktopWidgetSize]; result: void };
+  'widgets:update': {
+    args: [id: string, change: Partial<Pick<DesktopWidget, 'widget' | 'size' | 'opacity' | 'screen'>>];
+    result: void;
+  };
+  'widgets:shift': { args: [id: string, shift: WidgetShift]; result: void };
+  'widgets:remove': { args: [id: string]; result: void };
+  'widgets:set-editing': { args: [editing: boolean]; result: void };
+  'widget:get': { args: []; result: WidgetWindowState };
+  'widget:drag': { args: [shift: WidgetShift, done: boolean]; result: void };
+  'widget:resize': { args: [size: DesktopWidgetSize]; result: void };
+  'widget:remove': { args: []; result: void };
+  'widget:finish-editing': { args: []; result: void };
+  'widget:focus': { args: []; result: void };
   'secrets:is-persistent': { args: []; result: boolean };
   'secrets:get': { args: [key: string]; result: string | null };
   'secrets:set': { args: [key: string, value: string]; result: void };
@@ -66,8 +86,14 @@ export interface Channels {
 }
 
 export type Channel = keyof Channels;
+/** Каналы окна виджета о самом себе. */
+export type WidgetChannel = Extract<Channel, `widget:${string}`>;
 
 /** Сообщение main → главное окно: открыть раздел. */
 export const sectionEvent = 'app:section';
 /** Сообщение main → главное окно: положение окна над обоями или сами обои изменились. */
 export const backgroundEvent = 'background:changed';
+/** Сообщение main → главное окно: список виджетов рабочего стола изменился. */
+export const widgetsEvent = 'widgets:changed';
+/** Сообщение main → окно виджета: размер, прозрачность, правка или обои под окном изменились. */
+export const widgetStateEvent = 'widget:state';

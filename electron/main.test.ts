@@ -18,6 +18,7 @@ const icon = vi.hoisted(() => ({ broken: false }));
 
 vi.mock('electron', () => ({
   app,
+  BrowserWindow: {},
   dialog: {},
   net: {},
   protocol: { registerSchemesAsPrivileged: vi.fn(), handle: vi.fn() },
@@ -33,8 +34,10 @@ vi.mock('electron', () => ({
   },
 }));
 vi.mock('./window.ts', () => ({ createWindow, getMainWindow: () => null, showMainWindow: vi.fn() }));
-vi.mock('./ipc/guard.ts', () => ({ handle: vi.fn() }));
+vi.mock('./ipc/guard.ts', () => ({ handle: vi.fn(), isWidgetWindow: vi.fn() }));
 vi.mock('./ipc/background.ts', () => ({ registerBackground: vi.fn(), wallpaperFile: vi.fn(), wallpaperPath: '/' }));
+vi.mock('./widgets/glass.ts', () => ({ glassFile: vi.fn() }));
+vi.mock('./widgets/index.ts', () => ({ startWidgets: () => Promise.resolve() }));
 vi.mock('./ipc/campus.ts', () => ({ registerCampus: vi.fn() }));
 vi.mock('./ipc/http.ts', () => ({ registerHttp: vi.fn() }));
 vi.mock('./ipc/launcher.ts', () => ({ registerLauncher: vi.fn() }));

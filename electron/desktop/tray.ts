@@ -6,9 +6,10 @@ import { hidden } from './env.ts';
 
 let tray: Tray | undefined;
 
-export function trayMenu(showWindow: () => void, refresh: () => void): MenuItemConstructorOptions[] {
+export function trayMenu(showWindow: (path?: string) => void, refresh: () => void): MenuItemConstructorOptions[] {
   return [
-    { label: 'Открыть «Орбиту»', click: showWindow },
+    { label: 'Открыть «Орбиту»', click: () => showWindow() },
+    { label: 'Виджеты на рабочем столе', click: () => showWindow('/settings#desktop-widgets') },
     { type: 'separator' },
     {
       label: 'Оставаться в трее при закрытии окна',
@@ -36,7 +37,7 @@ export function trayMenu(showWindow: () => void, refresh: () => void): MenuItemC
  * Значок рядом с часами. В автотестах его нет, остальное работает так же.
  * `false`: Windows значок не дала. Тогда крестик закрывает приложение, а окно показывается сразу.
  */
-export async function initTray(showWindow: () => void): Promise<boolean> {
+export async function initTray(showWindow: (path?: string) => void): Promise<boolean> {
   const refresh = () => tray?.setContextMenu(Menu.buildFromTemplate(trayMenu(showWindow, refresh)));
   await initClosing(refresh);
   if (hidden) return true;
@@ -52,11 +53,11 @@ export async function initTray(showWindow: () => void): Promise<boolean> {
   }
 }
 
-function addIcon(showWindow: () => void, refresh: () => void): void {
+function addIcon(showWindow: (path?: string) => void, refresh: () => void): void {
   const icon = nativeImage.createFromPath(join(__dirname, '..', 'dist', 'icons', 'icon-192.png'));
   tray = new Tray(icon.resize({ width: 32, height: 32, quality: 'best' }));
   tray.setToolTip('Орбита');
-  tray.on('click', showWindow);
+  tray.on('click', () => showWindow());
   // Автозапуск меняют и в настройках приложения, поэтому галочки сверяются перед показом меню.
   tray.on('right-click', () => {
     refresh();

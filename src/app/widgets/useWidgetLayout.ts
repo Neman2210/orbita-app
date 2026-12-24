@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { defineSetting, setSetting, updateSetting, useSetting, z } from '@/data';
 import type { LayoutDevice } from '../feature';
-import { widgets } from '../registry';
+import { gridWidgets as widgets } from '../registry';
 import { moveBy, reconcile, visibleWidgets, type LayoutItem } from './layout';
 
 /** `looseObject` не выбрасывает поля, которые добавила версия новее. В типе их нет намеренно. */
