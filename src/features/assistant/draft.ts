@@ -102,7 +102,9 @@ export function toEvening(action: TaskProposal, clock: Clock): TaskProposal {
   const { recurrence, date } = action;
   if (recurrence === null || recurrence.freq === 'monthly' || date === null || date > addDays(clock.today, 7)) return moved;
   const from = start < clock.minutes ? addDays(clock.today, 1) : clock.today;
-  return { ...moved, date: nextOccurrence({ date: from, recurrence: { ...recurrence, interval: 1 } }, from) ?? date };
+  // «Раз в неделю»: дня в самом повторе нет, его владелец назвал отдельно, и он лежит только в дате.
+  const weekdays = recurrence.freq === 'weekly' && recurrence.weekdays.length === 0 ? [weekdayOf(date)] : recurrence.weekdays;
+  return { ...moved, date: nextOccurrence({ date: from, recurrence: { ...recurrence, weekdays, interval: 1 } }, from) ?? date };
 }
 
 const normal = (text: string) => text.toLowerCase().replaceAll('ё', 'е').replace(/[«»"']/g, '').replace(/\s+/g, ' ').trim();

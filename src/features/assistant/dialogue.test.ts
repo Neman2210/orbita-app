@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { repos } from '@/data';
+import { weekdayOf } from '@/lib/date';
 import type { AskClaude, ClaudeAnswer } from './claude';
 import { pickOption, say, type Outcome, type Services, type Session } from './dialogue';
 import type { Clock } from './draft';
@@ -146,6 +147,26 @@ describe('ответы', () => {
     await tell('раз в неделю убираться');
     await tell('в субботу');
     expect(await repos.tasks.list()).toMatchObject([{ title: 'Убираться', date: '2026-12-26', recurrence: { freq: 'weekly', interval: 1 } }]);
+  });
+
+  /** Час уточняют после дня: сдвиг на вечер не должен вернуть повтор на сегодня. */
+  it.each(['каждую неделю созвон в 5', 'раз в неделю в 7 зал', 'раз в две недели созвон в 3', 'раз в неделю убираться'])('«%s»: день остаётся названным', async (phrase) => {
+    const days = ['в понедельник', 'во вторник', 'в среду', 'в четверг', 'в пятницу', 'в субботу', 'в воскресенье'];
+    for (const [index, day] of days.entries()) {
+      for (const part of ['утра', phrase.includes(' в 3') ? 'дня' : 'вечера']) {
+        session = [];
+        for (const { id } of await repos.tasks.list()) await repos.tasks.softDelete(id);
+        await tell(phrase);
+        await tell(phrase.includes('убираться') ? `${day} ${part === 'утра' ? 'утром' : 'вечером'}` : day);
+        if (session.length > 0) await tell(phrase.includes('убираться') ? 'в 7' : part);
+        const [first, ...rest] = await repos.tasks.list();
+        const { date, recurrence } = first ?? {};
+        if (!date) throw new Error(`${phrase}, ${day}, ${part}: не записано, ${session[0]?.question.text}`);
+        expect([day, part, weekdayOf(date), rest.length]).toEqual([day, part, index + 1, 0]);
+        expect(date >= thursday.today && recurrence?.freq === 'weekly').toBe(true);
+        expect([[], [index + 1]]).toContainEqual(recurrence?.weekdays);
+      }
+    }
   });
 
   /** Что бы ни ответили словами о времени, запись одна и называется как прежде. */
