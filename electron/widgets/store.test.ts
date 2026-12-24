@@ -48,4 +48,8 @@ it('выбранный размер и место при другом разре
   const place = { col: 0, row: 0, cols: 2, rows: 2, grid, label: 'Ноутбук', want: { cols: 4, rows: 4 }, was: { col: 9, row: 0, cols: 4, rows: 4, grid: { cols: 15, rows: 9 } } };
   const { items } = storeSchema.parse({ version: 2, items: [{ ...row(randomUUID()), places: { 1: place } }] });
   expect(items[0]?.places['1']).toEqual(place);
+  // Негодная память о размере не уносит сам виджет.
+  const spoiled = { ...place, want: { cols: -1 }, was: 'мусор' };
+  const kept = storeSchema.parse({ version: 2, items: [{ ...row(randomUUID()), places: { 1: spoiled } }] });
+  expect(kept.items[0]?.places['1']).toEqual({ ...place, want: undefined, was: undefined });
 });

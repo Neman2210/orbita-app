@@ -23,7 +23,7 @@ const recorded = z.object({ col: index, row: index, cols: count, rows: count, gr
 const places = z.record(
   z.string(),
   z.union([
-    recorded.extend({ label, want: span.optional(), was: recorded.optional() }),
+    recorded.extend({ label, want: span.optional().catch(undefined), was: recorded.optional().catch(undefined) }),
     z.object({ x: pixels, y: pixels, width: length, height: length, label }),
   ]),
 );
