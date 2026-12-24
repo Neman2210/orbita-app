@@ -1,4 +1,5 @@
 import { syncedTables, z, type BaseRecord, type OutboxRow } from '@/data';
+import { newId } from '@/data/ids';
 import type { DataStore } from '@/data/store';
 import type { SyncProblem } from './protocol';
 
@@ -8,13 +9,18 @@ export interface Account {
   email: string;
 }
 
+export interface LinkedAccount extends Account {
+  /** Поколение привязки: новое при каждой смене записи или очистке. По одному `id` не видно A → B → A. */
+  link: string;
+}
+
 export interface LastRun {
   /** Последняя удачная синхронизация. */
   at: number | null;
   problem: SyncProblem | null;
 }
 
-const accountSchema = z.object({ id: z.string(), email: z.string() });
+const accountSchema = z.object({ id: z.string(), email: z.string(), link: z.string().default('') });
 const lastRunSchema = z.object({
   at: z.number().nullable(),
   problem: z.enum(['offline', 'expired', 'setup', 'project', 'credentials', 'busy', 'server', 'device']).nullable(),
@@ -22,7 +28,7 @@ const lastRunSchema = z.object({
 
 const read = async (store: DataStore, key: string): Promise<unknown> => (await store.db.syncState.get(key))?.value;
 
-export const readAccount = async (store: DataStore): Promise<Account | null> =>
+export const readAccount = async (store: DataStore): Promise<LinkedAccount | null> =>
   accountSchema.safeParse(await read(store, 'account')).data ?? null;
 
 export const readLastRun = async (store: DataStore): Promise<LastRun> =>
@@ -50,6 +56,8 @@ export type LinkMode =
 export const linkAccount = (store: DataStore, account: Account, mode: LinkMode): Promise<void> =>
   store.atomically(async () => {
     const { db } = store;
+    const previous = await readAccount(store);
+    const link = mode === 'keep' && previous?.id === account.id ? previous.link : newId();
     if (mode === 'replace') {
       for (const table of syncedTables) await db.table(table).clear();
       await db.outbox.clear();
@@ -64,7 +72,7 @@ export const linkAccount = (store: DataStore, account: Account, mode: LinkMode):
       }
       await db.syncState.bulkDelete(['cursor', 'lastRun']);
     }
-    await db.syncState.put({ key: 'account', value: { id: account.id, email: account.email } });
+    await db.syncState.put({ key: 'account', value: { id: account.id, email: account.email, link } });
   });
 
 /** Строка очереди для записи, которая попала в базу не через `repos`. */

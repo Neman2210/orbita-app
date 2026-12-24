@@ -19,10 +19,16 @@ afterEach(async () => {
   await store.db.delete();
 });
 
-function setup() {
-  const server = new MemoryServer();
-  const world = { problem: null as SyncProblem | null, saved: null as string | null, pulls: 0 };
-  const connect = (): Promise<Connection> => {
+/** `server` и `world.saved` общие у двух окон, если передать те же. */
+function setup(server = new MemoryServer()) {
+  const world = {
+    problem: null as SyncProblem | null,
+    saved: null as string | null,
+    pulls: 0,
+    /** Пока не выполнено, сервер не отвечает на приём. */
+    gate: Promise.resolve(),
+  };
+  const connect = (_project: Project, isKept: boolean): Promise<Connection> => {
     let email = '';
     const transport = () => server.connect(email || world.saved);
     const guard = () => {
@@ -31,7 +37,7 @@ function setup() {
     return Promise.resolve({
       transport: {
         push: async (items) => (guard(), transport().push(items)),
-        pull: async (after) => (guard(), world.pulls++, transport().pull(after)),
+        pull: async (after) => (guard(), world.pulls++, await world.gate, transport().pull(after)),
       },
       isPersistent: () => Promise.resolve(true),
       restore: () => Promise.resolve(world.saved === null ? null : { accountId: world.saved, email: world.saved }),
@@ -41,13 +47,15 @@ function setup() {
         email = next;
         return { accountId: next, email: next };
       },
-      keep: () => Promise.resolve(void (world.saved = email)),
-      signOut: () => Promise.resolve(void (world.saved = email = '')),
+      keep: () => Promise.resolve(void ((isKept = true), (world.saved = email))),
+      // Как `vault.clear`: сохранённое стирает только тот, кто его сохранял.
+      signOut: () => Promise.resolve(void (isKept && (world.saved = null), (email = ''))),
     });
   };
   const runtime = createRuntime({ store, connect, loadProject: () => Promise.resolve(project), saveProject: () => Promise.resolve() });
   return { server, world, runtime };
 }
+const pause = (time: number) => new Promise((resolve) => setTimeout(resolve, time));
 const done = (at = 0) => vi.waitFor(async () => expect((await readLastRun(store)).at).toBeGreaterThan(at), { timeout: 5_000 });
 
 it('вход, правка с задержкой, выход: данные остаются, отправка прекращается', async () => {
@@ -79,7 +87,7 @@ it('другая учётная запись: до ответа владельц
   const refused = await ask();
   expect(refused.previous.id).toBe('прежняя');
   await refused.answer(null);
-  expect([await readAccount(store), await store.db.tasks.count(), world.saved]).toEqual([{ id: 'прежняя', email: 'прежняя' }, 1, '']);
+  expect([await readAccount(store), await store.db.tasks.count(), world.saved]).toMatchObject([{ id: 'прежняя', email: 'прежняя' }, 1, null]);
   expect(server.dump('новая')).toEqual([]);
 
   await (await ask()).answer('replace');
@@ -99,7 +107,7 @@ it('нет сети: пауза, статус и повтор, когда сет
   world.problem = null;
   const before = world.pulls;
   await store.repos.tasks.create({ title: 'правка в паузе' });
-  await new Promise((resolve) => setTimeout(resolve, 3_500));
+  await pause(3_500);
   expect(world.pulls, 'правка не сокращает паузу').toBe(before);
   window.dispatchEvent(new Event('online'));
   await done(at ?? 0);
@@ -145,4 +153,41 @@ it('несколько окон синхронизируют по очереди
   expect(request.mock.calls.every(([name]) => name === 'orbita.sync')).toBe(true);
   await Promise.all(windows.map(({ runtime }) => runtime.signOut()));
   Reflect.deleteProperty(navigator, 'locks');
+}, 20_000);
+
+/** Два окна на одной базе, у каждого своя сессия: первое вошло как `one`, второе как `two`. */
+async function twoWindows(mode: 'merge' | 'replace') {
+  const first = setup();
+  const second = setup(first.server);
+  await first.runtime.signIn(project, 'one', 'верный');
+  await done();
+  const question = await second.runtime.signIn(project, 'two', 'верный');
+  if (question.kind !== 'question') throw new Error('Вопрос не задан');
+  await question.answer(mode);
+  // Первый проход второго окна закончен: следующую запись первым возьмёт тот, кто спросит раньше.
+  await done();
+  return { first, second, server: first.server };
+}
+
+it.each(['merge', 'replace'] as const)(
+  'другое окно сменило запись (%s): это отключается сразу и ничего не отправляет',
+  async (mode) => {
+    const { first, second, server } = await twoWindows(mode);
+    await store.repos.tasks.create({ title: 'после смены' });
+    // Кнопка «Синхронизировать» сразу после смены, до того как окно о ней узнало.
+    await first.runtime.syncNow();
+    expect(server.dump('one')).toEqual([]);
+    await vi.waitFor(() => expect(first.runtime.read().session).toBe('out'), { timeout: 1_000 });
+    await vi.waitFor(() => expect(server.dump('two')).toHaveLength(1), { timeout: 8_000 });
+    expect(server.dump('one')).toEqual([]);
+    expect(second.runtime.read()).toMatchObject({ session: 'in', email: 'two' });
+    await second.runtime.signOut();
+  },
+  20_000,
+);
+
+it('смена записи видна окну, даже когда отправлять нечего', async () => {
+  const { first, second } = await twoWindows('replace');
+  await vi.waitFor(() => expect(first.runtime.read().session).toBe('out'), { timeout: 1_000 });
+  await second.runtime.signOut();
 }, 20_000);

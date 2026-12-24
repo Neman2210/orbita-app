@@ -20,6 +20,8 @@ export interface RuntimeState {
   isRunning: boolean;
   /** Вход переживёт перезапуск приложения. */
   isPersistent: boolean;
+  /** Под кем вошло это окно. Запись в базе могли уже сменить из другого. */
+  email: string;
 }
 
 export type SignInResult =
@@ -47,7 +49,7 @@ const problemOf = (error: unknown): SyncProblem => {
 };
 
 export function createRuntime({ store, loadProject, saveProject, connect }: RuntimeOptions) {
-  let state: RuntimeState = { session: 'starting', isRunning: false, isPersistent: false };
+  let state: RuntimeState = { session: 'starting', isRunning: false, isPersistent: false, email: '' };
   const listeners = new Set<() => void>();
   const setState = (change: Partial<RuntimeState>) => {
     state = { ...state, ...change };
@@ -132,6 +134,13 @@ export function createRuntime({ store, loadProject, saveProject, connect }: Runt
       },
       error: () => undefined,
     });
+    // Другое окно связало устройство с другой записью: этому отключаться, не дожидаясь прохода.
+    const owner = liveQuery(() => readAccount(store)).subscribe({
+      next: (account) => {
+        if (account?.id !== accountId) detach();
+      },
+      error: () => undefined,
+    });
     const interval = setInterval(() => {
       if (document.visibilityState === 'visible') schedule(0);
     }, period);
@@ -139,6 +148,7 @@ export function createRuntime({ store, loadProject, saveProject, connect }: Runt
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       queue.unsubscribe();
+      owner.unsubscribe();
       clearInterval(interval);
       window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', onVisible);
@@ -161,7 +171,10 @@ export function createRuntime({ store, loadProject, saveProject, connect }: Runt
     failures = 0;
     notBefore = 0;
     stopWatching = watch();
-    setState({ session: 'in', isPersistent: await next.isPersistent() });
+    const isPersistent = await next.isPersistent();
+    // Пока спрашивали, окно уже могли отключить.
+    if (connection !== next) return;
+    setState({ session: 'in', isPersistent, email: user.email });
     schedule(0);
   }
 

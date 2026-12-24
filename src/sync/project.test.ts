@@ -71,7 +71,7 @@ describe('хранение сессии', () => {
 
 it('каждому состоянию соответствует свой статус', () => {
   const input: StatusInput = {
-    runtime: { session: 'in', isRunning: false, isPersistent: true },
+    runtime: { session: 'in', isRunning: false, isPersistent: true, email: 'я' },
     account: { id: '1', email: 'a@b.c' },
     lastRun: { at: 1, problem: null },
     queue: { waiting: 0, rejected: 0, rejectedWhy: null, outdated: 0 },

@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import Dexie from 'dexie';
 import type { JsonValue, Note } from '@/data';
 import type { DataStore } from '@/data/store';
 import { AccountChangedError, syncOnce } from './engine';
@@ -127,6 +128,75 @@ describe('проход синхронизации', () => {
     };
     await expect(syncOnce(b, late, account)).rejects.toBeInstanceOf(AccountChangedError);
     expect(await b.db.tasks.count()).toBe(0);
+  });
+
+  it('устройство связали заново до отправки: ничего не уходит', async () => {
+    for (const mode of ['merge', 'replace'] as const) {
+      const { server, sync } = pair();
+      const store = await open();
+      await linkAccount(store, { id: 'другая', email: '' }, mode);
+      await store.repos.tasks.create({ title: 'уже не этой записи' });
+      await expect(sync(store), mode).rejects.toBeInstanceOf(AccountChangedError);
+      expect(server.dump(account), mode).toEqual([]);
+      expect(await store.outbox.count(), mode).toBe(1);
+    }
+  });
+
+  it('привязка сверяется в одной транзакции с чтением очереди', async () => {
+    const { sync } = pair();
+    const store = await open();
+    const outgoing = store.outbox.outgoing.bind(store.outbox);
+    const seen: string[][] = [];
+    store.outbox.outgoing = (limit) => {
+      // `syncState` читает только сверка: значит транзакция общая с ней.
+      seen.push([...(Dexie.currentTransaction?.storeNames ?? [])]);
+      return outgoing(limit);
+    };
+    await store.repos.tasks.create({ title: 'Т' });
+    await sync(store);
+    expect(seen[0]).toEqual(expect.arrayContaining(['syncState', 'outbox']));
+  });
+
+  it('A → B → A, пока страница в пути: старый курсор не пишется в очищенную базу', async () => {
+    const { transport, sync } = pair();
+    const [a, b] = [await open(), await open()];
+    await a.repos.tasks.create({ title: 'первая' });
+    await sync(a);
+    await sync(b);
+    await a.repos.tasks.create({ title: 'вторая' });
+    await sync(a);
+    const late: SyncTransport = {
+      push: (items) => transport.push(items),
+      async pull(after) {
+        const page = await transport.pull(after);
+        await linkAccount(b, { id: 'другая', email: '' }, 'replace');
+        await linkAccount(b, { id: account, email: '' }, 'replace');
+        return page;
+      },
+    };
+    await expect(syncOnce(b, late, account)).rejects.toBeInstanceOf(AccountChangedError);
+    expect([await b.db.tasks.count(), await readCursor(b)]).toEqual([0, 0]);
+    await sync(b);
+    expect(await b.db.tasks.count()).toBe(2);
+  });
+
+  it('A → B → A, пока идёт отправка: очередь новой привязки не подтверждается старым ответом', async () => {
+    const { server, transport, sync } = pair();
+    const store = await open();
+    await store.repos.tasks.create({ title: 'Т' });
+    const late: SyncTransport = {
+      pull: (after) => transport.pull(after),
+      async push(items) {
+        const answers = await transport.push(items);
+        await linkAccount(store, { id: 'другая', email: '' }, 'merge');
+        await linkAccount(store, { id: account, email: '' }, 'merge');
+        return answers;
+      },
+    };
+    await expect(syncOnce(store, late, account)).rejects.toBeInstanceOf(AccountChangedError);
+    expect(await store.outbox.count()).toBe(1);
+    await sync(store);
+    expect([await store.outbox.count(), server.dump(account).length]).toEqual([0, 1]);
   });
 
   it('запись от версии новее ждёт обновления, местная правка не отправляется и не зацикливается', async () => {

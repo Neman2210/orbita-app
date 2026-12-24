@@ -2,7 +2,7 @@ import type { DataStore } from '@/data/store';
 import { byteLength, limits, rejectText, SyncError, type SyncTransport } from './protocol';
 import { readAccount, readCursor, writeCursor } from './state';
 
-/** Пока шёл запрос, устройство связали с другой учётной записью: его ответ больше не наш. */
+/** Устройство связали заново, пока шёл проход: ни отправлять, ни принимать от его имени больше нечего. */
 export class AccountChangedError extends Error {}
 
 /** Столько раз подряд сводим одну запись. Больше бывает, только если её без остановки правят в другом месте. */
@@ -14,17 +14,24 @@ const maxConflicts = 5;
  */
 export async function syncOnce(store: DataStore, transport: SyncTransport, accountId: string): Promise<void> {
   const conflicts = new Map<string, number>();
+  /** Поколение привязки, с которым начался проход. */
+  let link: string | undefined;
 
-  const commit = (run: () => Promise<void>) =>
+  /**
+   * Всё, что проход берёт из базы и кладёт в неё, идёт одной транзакцией со сверкой привязки. Поэтому прочитанное
+   * после смены записи не уходит со старой сессией, а старый ответ не попадает в новые данные.
+   */
+  const bound = <R>(run: () => Promise<R>) =>
     store.atomically(async () => {
-      if ((await readAccount(store))?.id !== accountId) throw new AccountChangedError();
-      await run();
+      const account = await readAccount(store);
+      if (account?.id !== accountId || account.link !== (link ??= account.link)) throw new AccountChangedError();
+      return run();
     });
 
-  /** Возвращает `false`, когда отправлять нечего. */
-  async function pushBatch(): Promise<boolean> {
+  /** Что отправить сейчас. `null`: нечего. */
+  const takeBatch = async () => {
     const ready = await store.outbox.outgoing(limits.items);
-    if (ready.length === 0) return false;
+    if (ready.length === 0) return null;
     const batch: typeof ready = [];
     // Половина предела: перевод строки JSON в аргумент функции добавляет знаки.
     let room = limits.batchBytes / 2;
@@ -38,11 +45,18 @@ export async function syncOnce(store: DataStore, transport: SyncTransport, accou
       if (room < 0) break;
       batch.push(item);
     }
+    return batch;
+  };
+
+  /** Возвращает `false`, когда отправлять нечего. */
+  async function pushBatch(): Promise<boolean> {
+    const batch = await bound(takeBatch);
+    if (!batch) return false;
     if (batch.length === 0) return true;
 
     const answers = await transport.push(batch.map(({ row, record }) => ({ table: row.table, record: { ...record } })));
     if (answers.length !== batch.length) throw new SyncError('server');
-    await commit(async () => {
+    await bound(async () => {
       for (const [index, { row, record }] of batch.entries()) {
         const answer = answers[index];
         if (answer?.status === 'accepted' || answer?.status === 'seen') await store.outbox.ack(row.key, record);
@@ -61,9 +75,9 @@ export async function syncOnce(store: DataStore, transport: SyncTransport, accou
 
   async function pull(): Promise<void> {
     for (;;) {
-      const after = await readCursor(store);
+      const after = await bound(() => readCursor(store));
       const page = await transport.pull(after);
-      await commit(async () => {
+      await bound(async () => {
         const tables = new Map<string, unknown[]>();
         for (const { table, record } of page.items) tables.set(table, [...(tables.get(table) ?? []), record]);
         for (const [table, records] of tables) await store.applyRemote(table, records);

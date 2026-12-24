@@ -35,7 +35,7 @@ export default function SyncSection() {
   if (!status || project === undefined) return null;
 
   const { tone, title, notes } = describeStatus(status);
-  const { session, isPersistent, isRunning } = status.runtime;
+  const { session, isPersistent, isRunning, email } = status.runtime;
   const unsent = status.queue.waiting + status.queue.rejected;
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
@@ -72,7 +72,7 @@ export default function SyncSection() {
       {session === 'in' && (
         <>
           <p className={styles.text}>
-            Вход: {status.account?.email}.{' '}
+            Вход: {email}.{' '}
             {isPersistent
               ? 'Он сохранён в защищённом хранилище устройства.'
               : 'На этом устройстве его негде надёжно хранить, поэтому после перезапуска приложения нужно войти снова.'}

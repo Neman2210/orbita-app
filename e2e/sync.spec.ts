@@ -150,6 +150,36 @@ test('другая учётная запись: сначала вопрос, д�
   expect(JSON.stringify(server.dump('one@example.com'))).toContain('Личное первой');
 });
 
+test('две вкладки: вход под другой записью в соседней сразу отключает эту, и новое в старую не уходит', async ({ page, context }) => {
+  const { server } = await fakeSupabase(context);
+  await openApp(page, '/settings');
+  await signIn(page);
+  await expect(status(page, synced)).toBeVisible();
+
+  const second = await context.newPage();
+  // Вторая вкладка пока не может отправить сама: иначе она опередила бы первую и утечку было бы не увидеть.
+  const push = '**/rest/v1/rpc/orbita_push';
+  await second.route(push, (route) => route.abort());
+  await openApp(second, '/settings');
+  await signIn(second, 'two@example.com');
+  await second.getByRole('dialog', { name: 'Другая учётная запись' }).getByRole('button', { name: 'Заменить' }).click();
+  await expect(status(second, synced)).toBeVisible();
+
+  await expect.soft(status(page, 'Нужно войти снова')).toBeVisible({ timeout: 5_000 });
+  await expect.soft(page.getByText('Вход: two@example.com')).toHaveCount(0);
+
+  await importNotes(second, [note(1, 'Только для второй', 10)]);
+  await expect(card(second)).toContainText('Ждёт отправки: 1 запись');
+  // Дольше задержки отправки после правки: столько первая вкладка ждала бы перед утечкой.
+  await page.waitForTimeout(6_000);
+  expect(JSON.stringify(server.dump('one@example.com'))).not.toContain('Только для второй');
+
+  await second.unroute(push);
+  await button(second, 'Синхронизировать').click();
+  await expect.poll(() => JSON.stringify(server.dump('two@example.com'))).toContain('Только для второй');
+  expect(JSON.stringify(server.dump('one@example.com'))).not.toContain('Только для второй');
+});
+
 test('резервная копия: сохранить, посмотреть, восстановить без потери новых правок', async ({ page }) => {
   await openApp(page, '/settings');
   await importNotes(page, [note(1, 'Первая', 10), note(2, 'Вторая', 10), note(3, 'Третья', 10)]);
