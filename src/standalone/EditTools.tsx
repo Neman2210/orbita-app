@@ -2,7 +2,7 @@ import { Check, GripVertical, LayoutDashboard, Undo2 } from 'lucide-react';
 import { useEffect, useState, type PointerEvent } from 'react';
 import { useThemeSync } from '@/app/theme/useTheme';
 import { Button } from '@/design';
-import type { WidgetShift } from '@/platform';
+import { getPlatform, type WidgetShift } from '@/platform';
 import { useWidgetWindow } from './useWidgetWindow';
 import styles from './StandaloneWidget.module.css';
 
@@ -13,7 +13,8 @@ const messageFor = 6_000;
 export function EditPanel() {
   useThemeSync();
   const desktop = useWidgetWindow({ takesFocus: false });
-  const api = desktop?.api;
+  // Не из `desktop`: «Готово» и Escape работают и до первого ответа main.
+  const api = getPlatform().desktop?.widgetWindow;
   const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {

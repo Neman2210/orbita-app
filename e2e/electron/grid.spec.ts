@@ -224,7 +224,8 @@ test('панель «Готово»: на каждом нужном монито
   await panel.getByRole('button', { name: 'Готово' }).click();
   await ended();
   panel = await edit();
-  await panel.keyboard.press('Escape');
+  // Панель закрывается раньше, чем отпустят клавишу.
+  await panel.keyboard.press('Escape').catch(() => undefined);
   await ended();
   await edit();
   await widget.keyboard.press('Escape');
@@ -342,9 +343,9 @@ for (const [name, scene] of Object.entries({ ночь: nightScene, день: day
         parts.push(`<img src="data:image/png;base64,${image}" style="position:absolute;left:${x}px;top:${y}px;width:${width}px;height:${height}px">`);
       }
       const canvas = await app.evaluate(async ({ BrowserWindow }, html) => {
-        const window = new BrowserWindow({ show: false, width: 1920, height: 1080, useContentSize: true, webPreferences: { offscreen: true } });
+        const window = new BrowserWindow({ show: false, width: 1440, height: 810, useContentSize: true, webPreferences: { offscreen: true } });
         await window.loadURL('about:blank');
-        await window.webContents.executeJavaScript(`document.body.style.margin='0';document.body.innerHTML=${JSON.stringify(html)};Promise.all([...document.images].map((one)=>one.decode()))`);
+        await window.webContents.executeJavaScript(`document.body.style.cssText='margin:0;overflow:hidden;zoom:.75';document.body.innerHTML=${JSON.stringify(html)};Promise.all([...document.images].map((one)=>one.decode()))`);
         await new Promise((done) => setTimeout(done, 700));
         const image = (await window.webContents.capturePage()).toPNG().toString('base64');
         window.destroy();

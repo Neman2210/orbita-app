@@ -25,7 +25,8 @@ test('добавить, перенести, растянуть, сменить �
       .map((window) => {
         const [outer, inner] = [window.getBounds(), window.getContentBounds()];
         return {
-          frame: outer.width - inner.width + outer.height - inner.height,
+          // При масштабе Windows 125% размеры округляются на пиксель, настоящая рамка куда толще.
+          framed: outer.width - inner.width + outer.height - inner.height > 2,
           focusable: window.isFocusable(),
           onTop: window.isAlwaysOnTop(),
           own: [window.isResizable(), window.isMinimizable(), window.isMaximizable()],
@@ -33,7 +34,7 @@ test('добавить, перенести, растянуть, сменить �
         };
       }),
   );
-  expect(kind).toEqual(Array(2).fill({ frame: 0, focusable: false, onTop: false, own: [false, false, false], parent: false }));
+  expect(kind).toEqual(Array(2).fill({ framed: false, focusable: false, onTop: false, own: [false, false, false], parent: false }));
 
   // Соседи не лежат друг на друге.
   const [a, b] = [await currentBounds(app, 'today-top3'), await currentBounds(app, 'goals-habits')];

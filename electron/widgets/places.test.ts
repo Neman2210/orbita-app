@@ -93,8 +93,8 @@ it('другое разрешение и обратно: порядок преж
     const other = { ...main, workArea: area(0, 0, width, height) };
     const now = cells(items, [other]);
     expect(hasOverlaps(now)).toBe(false);
-    // 45 клеток не помещаются в 40 (1097×569) и в 24 (780×391): лишний не показан, но место за ним остаётся.
-    if (width > 1100) expect(now).toHaveLength(4);
+    // На 780×391 всего 24 клетки: лишний не показан, но место за ним остаётся.
+    if (width > 1000) expect(now).toHaveLength(4);
   }
   expect(layoutOf(items, both)).toEqual(before);
   expect(layoutOf(items, [])).toEqual(new Map());
@@ -131,7 +131,7 @@ it('«Разложить ровно»: без дыр на каждом мони�
   expect(tidied(next, both)).toEqual(next);
   const more = tidied(next, both, blank('e', 'XL'));
   expect(more && cells(more)).toHaveLength(5);
-  expect(tidied(Array.from({ length: 12 }, (_, index) => blank(`${index}`, 'XL')), [main])).toBeNull();
+  expect(tidied(Array.from({ length: 30 }, (_, index) => blank(`${index}`, 'S')), [main])).toBeNull();
 });
 
 it('прежний файл с наложением: все в клетках, порядок похожий, повторный перевод ничего не двигает', () => {
@@ -158,6 +158,24 @@ it('прежний файл с наложением: все в клетках, �
   if (!tidy) throw new Error('Не поместилось');
   const boxes = [...layoutOf(tidy, [main]).values()].flatMap(({ bounds }) => bounds ?? []);
   expect(Math.max(...boxes.map(({ x, width }) => x + width))).toBeGreaterThan(1920 - 2 * gap);
+});
+
+it('тесный экран: крупные показаны размером меньше, никто не пропадает', () => {
+  const old = (['S', 'L', 'L', 'L', 'L', 'M', 'M'] as const).map((size, index) => pixels(blank(`${index}`, size), index * 150, (index % 3) * 250, 460, 460));
+  for (const [width, height] of [[1536, 816], [1280, 672], [1097, 569]] as const) {
+    const laptop = { ...main, workArea: area(0, 0, width, height) };
+    const now = toCells(old, [laptop]);
+    expect(now).toHaveLength(7);
+    if (width > 1100) expect(cells(now, [laptop])).toHaveLength(7);
+    expect(hasOverlaps(cells(now, [laptop]))).toBe(false);
+  }
+  // Просторно: размеры прежние.
+  const roomy = [{ ...main, workArea: area(0, 0, 2560, 1392) }];
+  expect([...layoutOf(old, roomy).values()].map(({ size }) => size)).toEqual(old.map(({ size }) => size));
+  // Уменьшился только показ: выбранный размер вернётся вместе с местом.
+  const laptop = [{ ...main, workArea: area(0, 0, 1280, 672) }];
+  expect([...layoutOf(old, laptop).values()].filter(({ size }) => size !== 'L').length).toBeGreaterThan(3);
+  expect(toCells(old, laptop).map(({ size }) => size)).toEqual(old.map(({ size }) => size));
 });
 
 it('«Сегодня» занимает рабочую область, край отодвигается, новое разрешение занимает снова целиком', () => {

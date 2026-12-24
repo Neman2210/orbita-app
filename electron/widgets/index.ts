@@ -113,7 +113,7 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
   const stateOf = (item: Item, bounds: Rectangle): WidgetWindowState => ({
     placed: live.get(item.id)?.placed ?? false,
     typing: false,
-    size: item.size,
+    size: spotsNow().get(item.id)?.size ?? item.size,
     look: lookOf(item),
     editing,
     canRestore: before !== null,
@@ -148,7 +148,7 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
       widgets: items.map((item) => ({
         id: item.id,
         widget: item.widget,
-        size: item.size,
+        size: spots.get(item.id)?.size ?? item.size,
         opacity: item.opacity,
         background: item.background,
         screen: spots.get(item.id)?.screen.id ?? '',

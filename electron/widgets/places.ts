@@ -93,6 +93,8 @@ function fitPage(place: Rectangle, { workArea }: Screen): Rectangle {
 export interface Spot {
   screen: Screen;
   grid: Grid;
+  /** Каким размером показан: на тесном мониторе крупный виджет становится меньше, выбранный размер при этом не забыт. */
+  size: DesktopWidgetSize;
   /** `null` у страницы «Сегодня» и у виджета, которому не хватило места. */
   cell: Cell | null;
   /** `null`: места на мониторе нет, окно не показывается. */
@@ -114,6 +116,27 @@ function wishOf(item: Placement, screen: Screen, grid: Grid): Wish {
   return { id, size, cell: { col: col + 1e-6, row, ...span }, from: grid };
 }
 
+const smaller: Partial<Record<DesktopWidgetSize, DesktopWidgetSize>> = { XL: 'L', L: 'M', M: 'S' };
+
+/** Наибольший размер не больше выбранного, который помещается в эти клетки. */
+function sizeIn(cell: Cell, size: DesktopWidgetSize): DesktopWidgetSize {
+  const next = smaller[size];
+  const fits = cell.cols >= spans[size].cols && cell.rows >= spans[size].rows;
+  return fits || !next ? size : sizeIn(cell, next);
+}
+
+/** Клетки виджетов монитора. Не помещаются все: крупные уступают размер, начиная с тех, кому места не хватило. */
+function settleAll(wishes: readonly Wish[], grid: Grid): Map<string, Cell | null> {
+  const cells = settle(wishes, grid);
+  const homeless = wishes.filter(({ id }) => cells.get(id) === null);
+  if (homeless.length === 0) return cells;
+  const reduced = [...homeless, ...wishes.filter(({ size }) => size === 'XL'), ...wishes].find(({ size }) => smaller[size]);
+  if (!reduced) return cells;
+  const size = smaller[reduced.size] ?? reduced.size;
+  const next = { ...reduced, size, cell: reduced.cell && { ...reduced.cell, ...spans[size] } };
+  return settleAll(wishes.map((wish) => (wish === reduced ? next : wish)), grid);
+}
+
 /**
  * Где стоят все окна. Сохранённые места здесь не меняются: вернётся монитор или прежнее разрешение, вернётся и раскладка.
  */
@@ -129,10 +152,14 @@ export function layoutOf(items: readonly Placement[], screens: readonly Screen[]
       const place = placeOn(item.places, screen.id);
       // На чужом мониторе страница занимает его целиком, а не место, подобранное под свой.
       const own = place && !isCells(place) ? place : { x: 0, y: 0, width: whole, height: whole };
-      spots.set(item.id, { screen, grid, cell: null, bounds: fitPage(own, screen) });
+      spots.set(item.id, { screen, grid, size: item.size, cell: null, bounds: fitPage(own, screen) });
     }
-    const cells = settle(here.filter((item) => !isPage(item)).map((item) => wishOf(item, screen, grid)), grid);
-    for (const [id, cell] of cells) spots.set(id, { screen, grid, cell, bounds: cell && boundsOf(grid, cell) });
+    const widgets = here.filter((item) => !isPage(item));
+    const cells = settleAll(widgets.map((item) => wishOf(item, screen, grid)), grid);
+    for (const { id, size } of widgets) {
+      const cell = cells.get(id) ?? null;
+      spots.set(id, { screen, grid, size: cell ? sizeIn(cell, size) : size, cell, bounds: cell && boundsOf(grid, cell) });
+    }
   }
   return spots;
 }
@@ -152,9 +179,9 @@ function write<T extends Placement>(items: readonly T[], screen: Screen, cells: 
 }
 
 const entriesOn = (items: readonly Placement[], screen: Screen, spots: ReadonlyMap<string, Spot>, except?: string): Entry[] =>
-  items.flatMap(({ id, size }) => {
+  items.flatMap(({ id }) => {
     const spot = spots.get(id);
-    return id !== except && spot?.cell && spot.screen.id === screen.id ? [{ id, size, cell: spot.cell }] : [];
+    return id !== except && spot?.cell && spot.screen.id === screen.id ? [{ id, size: spot.size, cell: spot.cell }] : [];
   });
 
 /**
@@ -181,7 +208,7 @@ const overlap = (a: Rectangle, b: Rectangle) =>
 export function dragged(item: Placement, spot: Spot, start: Rectangle, { mode, dx, dy }: WidgetShift): Rectangle {
   if (mode === 'move') return { ...start, x: Math.round(start.x + dx), y: Math.round(start.y + dy) };
   const { workArea: area } = spot.screen;
-  const least = isPage(item) ? leastPage : boundsOf(spot.grid, { col: 0, row: 0, ...spans[item.size] });
+  const least = isPage(item) ? leastPage : boundsOf(spot.grid, { col: 0, row: 0, ...spans[spot.size] });
   const right = start.x + start.width;
   const within = (value: number, min: number, max: number) => Math.round(clamp(value, Math.min(min, max), max));
   if (mode === 'left') {
@@ -208,7 +235,7 @@ export function landing(items: readonly Placement[], id: string, bounds: Rectang
   const item = items.find((one) => one.id === id);
   if (!item || !spot?.cell) return null;
   if (mode !== 'move') {
-    const cell = stretch(item.size, spot.cell, cellAt(spot.grid, bounds), entriesOn(items, spot.screen, spots, id), spot.grid);
+    const cell = stretch(spot.size, spot.cell, cellAt(spot.grid, bounds), entriesOn(items, spot.screen, spots, id), spot.grid);
     return { screen: spot.screen, cell, swapped: null, bounds: boundsOf(spot.grid, cell) };
   }
   const screen = screens.reduce((best, next) => (overlap(next.workArea, bounds) > overlap(best.workArea, bounds) ? next : best), spot.screen);
@@ -220,7 +247,7 @@ export function landing(items: readonly Placement[], id: string, bounds: Rectang
     return { ...moved, screen, bounds: boundsOf(grid, moved.cell) };
   }
   const taken = others.map(({ cell }) => cell);
-  const cell = nearestFree({ ...spot.cell, col: wanted.col, row: wanted.row }, taken, grid) ?? nearestFree({ ...wanted, ...spans[item.size] }, taken, grid);
+  const cell = nearestFree({ ...spot.cell, col: wanted.col, row: wanted.row }, taken, grid) ?? nearestFree({ ...wanted, ...spans[spot.size] }, taken, grid);
   // На том мониторе тесно: виджет возвращается на своё место.
   return cell ? { screen, cell, swapped: null, bounds: boundsOf(grid, cell) } : { screen: spot.screen, cell: spot.cell, swapped: null, bounds: boundsOf(spot.grid, spot.cell) };
 }
@@ -265,7 +292,7 @@ export function nudge<T extends Placement>(items: readonly T[], id: string, by: 
   const moved =
     by.mode === 'move'
       ? step(spot.cell, { cols: Math.sign(by.dx), rows: Math.sign(by.dy) }, others, spot.grid)
-      : { cell: stretch(item.size, spot.cell, { cols: spot.cell.cols + by.dx, rows: spot.cell.rows + by.dy }, others, spot.grid), swapped: null };
+      : { cell: stretch(spot.size, spot.cell, { cols: spot.cell.cols + by.dx, rows: spot.cell.rows + by.dy }, others, spot.grid), swapped: null };
   return land(items, id, { ...moved, screen: spot.screen }, screens);
 }
 
@@ -295,7 +322,7 @@ export function withSize<T extends Placement>(items: readonly T[], id: string, s
   const spots = layoutOf(items, screens);
   const spot = spots.get(id);
   const item = items.find((one) => one.id === id);
-  if (!item || !spot || isPage(item) || item.size === size) return [...items];
+  if (!item || !spot || isPage(item) || spot.size === size) return [...items];
   const taken = entriesOn(items, spot.screen, spots, id).map(({ cell }) => cell);
   const cell = nearestFree({ ...(spot.cell ?? { col: spot.grid.cols, row: 0 }), ...spans[size] }, taken, spot.grid);
   if (!cell) return null;
@@ -325,7 +352,7 @@ export function tidied<T extends Placement>(items: readonly T[], screens: readon
     const last = { col: grid.cols, row: grid.rows, cols: 0, rows: 0 };
     const all: Entry[] = items.flatMap((item) => {
       const spot = spots.get(item.id);
-      return spot?.screen.id === screen.id && !isPage(item) ? [{ id: item.id, size: item.size, cell: spot.cell ?? last }] : [];
+      return spot?.screen.id === screen.id && !isPage(item) ? [{ id: item.id, size: spot.size, cell: spot.cell ?? last }] : [];
     });
     if (extra?.home === screen.id) all.push({ id: extra.id, size: extra.size, cell: last });
     if (all.length === 0) continue;
