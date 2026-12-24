@@ -1,0 +1,178 @@
+import Capacitor
+import UIKit
+
+/// Возможности iPhone для страницы приложения. Договор: src/platform/ios/native.ts.
+/// Ожидаемые неудачи возвращаются значением `{ ok: false, code }`, исключение значит неверный вызов.
+@objc(OrbitaPlugin)
+final class OrbitaPlugin: CAPInstancePlugin, CAPBridgedPlugin {
+    let identifier = "OrbitaPlugin"
+    let jsName = "Orbita"
+    let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "open", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "secretsAvailable", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "secretGet", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "secretSet", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "secretDelete", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "campusLogin", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "campusGet", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "campusLogout", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "httpRequest", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "httpCancel", returnType: CAPPluginReturnPromise),
+    ]
+
+    @MainActor private lazy var campus = CampusSession()
+    @MainActor private lazy var login = CampusLogin(session: campus)
+    @MainActor private var requests: [String: Task<Void, Never>] = [:]
+
+    override func load() {
+        _ = HttpClient.isOnline
+        #if ORBITA_PROBE
+        AppGroup.leaveMark()
+        #endif
+    }
+
+    private func fail(_ call: CAPPluginCall, _ problem: Problem, site: String? = nil) {
+        var answer: [String: Any] = ["ok": false, "code": problem.rawValue]
+        if let site { answer["site"] = site }
+        call.resolve(answer)
+    }
+
+    // MARK: - Открыть приложение или сайт
+
+    @objc func open(_ call: CAPPluginCall) {
+        guard let url = URL(string: call.getString("url") ?? ""), let scheme = url.scheme?.lowercased(),
+              ["https", "http", "tg"].contains(scheme), url.user() == nil, url.password() == nil
+        else { return fail(call, .badUrl) }
+        DispatchQueue.main.async {
+            // Для своих схем список разрешённых проверок лежит в Info.plist, LSApplicationQueriesSchemes.
+            if scheme == "tg", !UIApplication.shared.canOpenURL(url) { return self.fail(call, .notInstalled) }
+            UIApplication.shared.open(url, options: [:]) { isOpened in
+                if isOpened { call.resolve(["ok": true]) } else { self.fail(call, .failed) }
+            }
+        }
+    }
+
+    // MARK: - Ключи
+
+    private func keyName(_ call: CAPPluginCall) -> String? {
+        guard let key = call.getString("key"), (1...100).contains(key.utf16.count) else {
+            call.reject("Неверное имя ключа")
+            return nil
+        }
+        return key
+    }
+
+    @objc func secretsAvailable(_ call: CAPPluginCall) {
+        call.resolve(["value": Keychain.isAvailable])
+    }
+
+    @objc func secretGet(_ call: CAPPluginCall) {
+        guard let key = keyName(call) else { return }
+        do {
+            if let value = try Keychain.read(key) { call.resolve(["value": value]) } else { call.resolve(["value": NSNull()]) }
+        } catch {
+            call.reject("Связка ключей недоступна")
+        }
+    }
+
+    @objc func secretSet(_ call: CAPPluginCall) {
+        guard let key = keyName(call) else { return }
+        guard let value = call.getString("value"), value.utf16.count <= 10_000 else { return call.reject("Неверное значение ключа") }
+        do {
+            try Keychain.write(key, value)
+            call.resolve()
+        } catch {
+            call.reject("Не удалось сохранить ключ")
+        }
+    }
+
+    @objc func secretDelete(_ call: CAPPluginCall) {
+        guard let key = keyName(call) else { return }
+        do {
+            try Keychain.delete(key)
+            call.resolve()
+        } catch {
+            call.reject("Не удалось удалить ключ")
+        }
+    }
+
+    // MARK: - Кампус
+
+    @objc func campusLogin(_ call: CAPPluginCall) {
+        Task { @MainActor in
+            guard let presenter = self.bridge?.viewController else { return self.fail(call, .failed) }
+            switch await self.login.open(from: presenter) {
+            case .success: call.resolve(["ok": true])
+            case .failure(let problem, let site): self.fail(call, problem, site: site)
+            }
+        }
+    }
+
+    @objc func campusGet(_ call: CAPPluginCall) {
+        guard let path = call.getString("path"), CampusRules.isReadable(path) else {
+            return call.reject("Этот адрес кампуса не читается")
+        }
+        Task { @MainActor in
+            switch await self.campus.get(path) {
+            case .failure(let problem): self.fail(call, problem)
+            case .success(let answer):
+                call.resolve([
+                    "ok": true,
+                    "status": answer.status,
+                    "finalUrl": answer.finalURL.absoluteString,
+                    "contentType": answer.contentType,
+                    "body": String(decoding: answer.body, as: UTF8.self),
+                ])
+            }
+        }
+    }
+
+    @objc func campusLogout(_ call: CAPPluginCall) {
+        Task { @MainActor in
+            self.login.close()
+            if await self.campus.clear() { call.resolve(["ok": true]) } else { self.fail(call, .logout) }
+        }
+    }
+
+    // MARK: - Открытые страницы
+
+    @objc func httpRequest(_ call: CAPPluginCall) {
+        let headers = call.getObject("headers") ?? [:]
+        let texts = headers.compactMapValues { $0 as? String }
+        guard let id = call.getString("id"), !id.isEmpty, texts.count == headers.count,
+              let input = HttpInput(
+                url: call.getString("url") ?? "",
+                method: call.getString("method") ?? "",
+                headers: texts,
+                body: call.getString("body"),
+                timeoutMs: call.getInt("timeoutMs") ?? 0
+              )
+        else { return call.reject("Неверный запрос") }
+        Task { @MainActor in
+            guard self.requests[id] == nil else { return call.reject("Запрос с таким id уже идёт") }
+            self.requests[id] = Task {
+                let result = await HttpClient.request(input)
+                self.requests[id] = nil
+                switch result {
+                case .failure(let problem): self.fail(call, problem)
+                case .success(let answer):
+                    call.resolve([
+                        "ok": true,
+                        "status": answer.status,
+                        "finalUrl": answer.finalURL.absoluteString,
+                        "contentType": answer.contentType,
+                        "body": answer.body.base64EncodedString(),
+                    ])
+                }
+            }
+        }
+    }
+
+    @objc func httpCancel(_ call: CAPPluginCall) {
+        let id = call.getString("id") ?? ""
+        Task { @MainActor in
+            self.requests[id]?.cancel()
+            call.resolve()
+        }
+    }
+}

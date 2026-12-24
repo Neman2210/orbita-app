@@ -1,0 +1,84 @@
+# Неподписанный IPA для установки по проводу. Подписывает его владелец у себя, поэтому секретов здесь нет.
+# Минута macOS в приватном репозитории стоит как десять обычных: всё, что можно, делает Linux, и Mac
+# включается, только если проверки прошли.
+name: iPhone
+
+on:
+  workflow_dispatch:
+    inputs:
+      probe:
+        description: Пробная сборка с виджетом, который проверяет App Group
+        type: boolean
+        default: false
+  push:
+    # Ветка ios-build/probe... собирает пробный вариант, остальные обычный.
+    branches: ['ios-build/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    name: Страница и проект
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Правила на TypeScript и устройство проекта
+        run: npx vitest run src/platform
+      - name: Те же правила на Swift
+        run: swift test --package-path ios/App/Rules
+      - run: npx vite build
+      - run: node ios/sync.mjs
+      - name: Версия
+        id: version
+        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+      # Mac не ставит зависимости заново: нужны только проект и исходники Capacitor. Архив сохраняет ссылки.
+      - name: Упаковать для Mac
+        run: tar -czf project.tgz --exclude=ios/App/Rules/.build ios node_modules/@capacitor/ios node_modules/@capacitor/app
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-project
+          path: project.tgz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  ipa:
+    name: IPA без подписи
+    needs: web
+    runs-on: xcode-27
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ needs.web.outputs.version }}
+      BUILD: ${{ github.run_number }}
+      VARIANT: ${{ (inputs.probe || startsWith(github.ref_name, 'ios-build/probe')) && 'probe' || 'app' }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ios-project
+      - run: tar -xzf project.tgz
+      - run: bash ios/build-ipa.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: orbita-${{ env.VARIANT }}-${{ env.VERSION }}-${{ env.BUILD }}
+          path: out/*.ipa
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14

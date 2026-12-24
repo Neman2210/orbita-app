@@ -1,0 +1,41 @@
+import { registerPlugin } from '@capacitor/core';
+import type { HttpRequest } from '../types';
+import type { ProblemCode } from './messages';
+
+/** Ожидаемая неудача нативной части. `site`: куда вёл запрещённый переход, без пути и параметров. */
+export interface NativeFailure {
+  ok: false;
+  code: ProblemCode;
+  site?: string;
+}
+
+export interface NativePage {
+  ok: true;
+  status: number;
+  finalUrl: string;
+  contentType: string;
+  body: string;
+}
+
+export type NativeResult = { ok: true } | NativeFailure;
+
+/**
+ * Свой плагин приложения, `ios/App/App/Orbita/OrbitaPlugin.swift`. Все запреты проверяет он: странице здесь
+ * верить нельзя, как и в Electron. Каждый метод принимает и возвращает один объект, так устроен мост Capacitor.
+ */
+export interface OrbitaNative {
+  open: (options: { url: string }) => Promise<NativeResult>;
+  secretsAvailable: () => Promise<{ value: boolean }>;
+  secretGet: (options: { key: string }) => Promise<{ value: string | null }>;
+  secretSet: (options: { key: string; value: string }) => Promise<void>;
+  secretDelete: (options: { key: string }) => Promise<void>;
+  campusLogin: () => Promise<NativeResult>;
+  /** `body` уже текст. */
+  campusGet: (options: { path: string }) => Promise<NativePage | NativeFailure>;
+  campusLogout: () => Promise<NativeResult>;
+  /** `body` это байты в base64: кодировку страницы разбирает `text.ts`. */
+  httpRequest: (options: Omit<HttpRequest, 'signal'> & { id: string }) => Promise<NativePage | NativeFailure>;
+  httpCancel: (options: { id: string }) => Promise<void>;
+}
+
+export const native = registerPlugin<OrbitaNative>('Orbita');

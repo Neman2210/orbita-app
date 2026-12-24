@@ -13,6 +13,7 @@ export const campusCache = createCache(store.db.campusCache);
 export const contestCache = createCache(store.db.contestCache);
 export const { externalEvents, useExternalEvents } = createExternalEvents(store.db);
 
+export { withoutErasedText } from './erase';
 export type { ExternalEventQuery } from './externalEvents';
 export { contestMarkId, deriveId, habitLogId, metricSnapshotId, newId, taskOccurrenceId } from './ids';
 export { useLive } from './live';

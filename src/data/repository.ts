@@ -119,6 +119,8 @@ export interface RepositoryOptions<K extends SyncedTable> {
    * Верни поля, чтобы сохранить её отдельной записью, или `null`.
    */
   keepLosingVersion?: (lost: RecordOf<K>, won: RecordOf<K>) => { id: string; input: InputOf<K> } | null;
+  /** Что записать, когда версия сервера победила здешнюю. Версию записи менять нельзя. */
+  adoptRemote?: (remote: RecordOf<K>, local: RecordOf<K>) => RecordOf<K>;
 }
 
 export function createRepository<K extends SyncedTable>(
@@ -222,15 +224,16 @@ export function createRepository<K extends SyncedTable>(
       pending !== undefined &&
       order !== 0 &&
       !(pending.base && compareVersions(remote, pending.base) <= 0) &&
-      // Своя же более ранняя версия, вернувшаяся с сервера.
-      !(remote.deviceId === local.deviceId && order < 0) &&
+      // Обе версии с одного устройства: его правки идут друг за другом. Своя прежняя версия вернулась
+      // с сервера, или здесь лежит старая версия из резервной копии.
+      remote.deviceId !== local.deviceId &&
       // Правка сделана поверх нашей версии: сервер её принял, потерялось только подтверждение.
       !(base && compareVersions(base, local) === 0);
     const winner: Item = order > 0 ? remote : local;
     const lost: Item = order > 0 ? local : remote;
 
     if (order > 0) {
-      await table.put(remote);
+      await table.put(options.adoptRemote?.(remote, local) ?? remote);
       if (pending) await db.outbox.delete(pending.key);
       result.applied.push(remote);
     } else {

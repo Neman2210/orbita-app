@@ -27,7 +27,7 @@
     "electron:start": "vite build && node scripts/build-electron.mjs && electron .",
     "electron:e2e": "vite build && node scripts/build-electron.mjs && playwright test -c playwright.electron.config.ts",
     "electron:dist": "vite build && node scripts/build-electron.mjs && electron-builder --win",
-    "cap:sync": "vite build && cap sync ios"
+    "cap:sync": "vite build && node ios/sync.mjs"
   },
   "dependencies": {
     "@capacitor/app": "^9.0.3",
@@ -59,6 +59,7 @@
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
     "@capacitor/cli": "^9.2.1",
+    "@electric-sql/pglite": "^0.6.4",
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.66.1",
     "@testing-library/jest-dom": "^8.0.0",
