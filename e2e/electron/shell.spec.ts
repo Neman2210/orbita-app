@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
-import { expect, launch, test } from './helpers.ts';
+import { describeLaunched, expect, launch, test } from './helpers.ts';
 
 const electronPath = createRequire(import.meta.url)('electron') as unknown as string;
 
@@ -189,4 +189,17 @@ test('http: до местного сервера запрос не доходи�
   server.close();
   expect(results).toEqual(['denied', 'denied', 'denied', 'denied', 'denied', 'отклонено']);
   expect(hits).toBe(0);
+});
+
+test('исчезнувшее приложение оставляет в отчёте код выхода и stderr', async ({ userData }) => {
+  const app = await launch(userData);
+  await app.firstWindow();
+  await app.evaluate(({ app: main }) => {
+    console.error('последние слова');
+    setTimeout(() => main.exit(7), 300);
+  });
+  await app.waitForEvent('close');
+  const text = describeLaunched();
+  expect(text).toMatch(/закрылось в .+, само\nКод выхода: 7 \(0x7\), сигнал: нет\nstderr главного процесса:\n/);
+  expect(text).toContain('последние слова');
 });

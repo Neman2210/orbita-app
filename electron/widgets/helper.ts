@@ -90,14 +90,16 @@ public static class OrbitaLayer {
 
   static bool IsTopmost(IntPtr window) { return (GetWindowLong(window, -20) & 8) != 0; }
 
-  /** Есть ли под виджетом чужое видимое окно, кроме рабочего стола. */
-  static bool CoversSomething(IntPtr window) {
-    for (int left = 20000; left > 0 && (window = GetWindow(window, Below)) != IntPtr.Zero && window != desktop; left--)
+  /** Под виджетом есть чужое видимое окно или нет рабочего стола. */
+  static bool IsMisplaced(IntPtr window) {
+    for (int left = 20000; left > 0 && (window = GetWindow(window, Below)) != IntPtr.Zero; left--) {
+      if (window == desktop) return false;
       if (IsSeen(window)) return true;
-    return false;
+    }
+    return true;
   }
 
-  /** Самое нижнее обычное окно над поднятым рабочим столом: его открыли уже после. */
+  /** Самое нижнее обычное окно над рабочим столом. Если стол поднят, это окно открыли уже после. */
   static IntPtr LowestOverDesktop() {
     IntPtr window = desktop;
     for (int left = 20000; left > 0 && (window = GetWindow(window, Over)) != IntPtr.Zero && !IsTopmost(window); left--)
@@ -122,6 +124,21 @@ public static class OrbitaLayer {
     if (!IsOver(window, desktop)) Put(window, Topmost);
   }
 
+  static void Lower(IntPtr window) {
+    Put(window, Bottom);
+    // Ниже своего окна оболочки Windows ничего не ставит, а соседнее окно со значками могло остаться выше.
+    if (!IsOver(window, desktop)) Lift(window);
+  }
+
+  /** Место ищется для первого виджета, остальные встают под него по порядку: свои окна соседями быть могут всегда. */
+  static void Arrange() {
+    for (int index = 0; index < widgets.Length; index++) {
+      if (index > 0) Put(widgets[index], widgets[index - 1]);
+      else if (raised) Lift(widgets[0]);
+      else Lower(widgets[0]);
+    }
+  }
+
   static bool IsRaised() {
     if (IsOver(mark, desktop)) return false;
     // Рабочий стол мог появиться заново вместе с Проводником: тогда метка встаёт над ним, и он не поднят.
@@ -139,12 +156,8 @@ public static class OrbitaLayer {
       bool before = raised;
       raised = IsRaised();
       if (before && !raised) renew = true;
-      if (raised) {
-        for (int index = widgets.Length - 1; index >= 0; index--) if (!IsOver(widgets[index], desktop)) Lift(widgets[index]);
-      } else {
-        // Поверх всех окон виджеты ставит правка. Её не трогаем, пока «Орбита» не пришлёт список заново.
-        foreach (IntPtr window in widgets) if (renew || !IsTopmost(window) && CoversSomething(window)) Put(window, Bottom);
-      }
+      // Поверх всех окон виджеты ставит правка. Её не трогаем, пока «Орбита» не пришлёт список заново.
+      if (renew || Array.Exists(widgets, delegate(IntPtr one) { return raised ? !IsOver(one, desktop) : !IsTopmost(one) && IsMisplaced(one); })) Arrange();
     }
     Pace();
   }

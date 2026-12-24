@@ -6,6 +6,8 @@ import { noCampus } from '../noCampus.ts';
 /**
  * Отдельный рабочий стол Windows, который на экран не выводится: на нём окна настоящие и видимые, а владелец
  * ничего не видит. Своё окно вместо рабочего стола Проводника («стол») и два обычных окна: «первое» и «второе».
+ * Поднять само окно оболочки Windows даёт только Проводнику, поэтому «стол» это соседнее окно со значками,
+ * как в Windows 10 и 11 до 24H2.
  * Приложение, запущенное отсюда, и все его помощники живут там же.
  */
 const source = String.raw`
@@ -27,6 +29,7 @@ public static class Spare {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern ushort RegisterClass(ref Kind kind);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr DefWindowProc(IntPtr window, uint id, IntPtr a, IntPtr b);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateWindowEx(int extra, string kind, string title, int style, int x, int y, int w, int h, IntPtr p, IntPtr m, IntPtr i, IntPtr d);
+  [DllImport("user32.dll")] static extern IntPtr GetShellWindow();
   [DllImport("user32.dll")] static extern bool SetShellWindow(IntPtr window);
   [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int w, int h, uint flags);
   [DllImport("user32.dll")] static extern IntPtr GetTopWindow(IntPtr window);
@@ -45,16 +48,22 @@ public static class Spare {
   static IntPtr shell;
   static Dictionary<string, IntPtr> windows = new Dictionary<string, IntPtr>();
 
-  static void Order(IntPtr window, IntPtr after) { SetWindowPos(window, after, 0, 0, 0, 0, 0x13); }
-  static IntPtr Create(string title) {
-    IntPtr window = CreateWindowEx(0x08000000, "OrbitaSpare", title, unchecked((int)0x90000000), 0, 0, 3000, 2000, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+  static void Order(IntPtr window, IntPtr after) {
+    // Просто наверх Windows пускает только активную программу, а через «поверх всех» всякую.
+    if (after == Top) { SetWindowPos(window, Topmost, 0, 0, 0, 0, 0x13); after = new IntPtr(-2); }
+    SetWindowPos(window, after, 0, 0, 0, 0, 0x13);
+  }
+  static IntPtr Create(string title, string kind = "OrbitaSpare") {
+    IntPtr window = CreateWindowEx(0x08000000, kind, title, unchecked((int)0x90000000), 0, 0, 3000, 2000, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
     windows[title] = window;
     return window;
   }
   static void MakeShell() {
-    shell = Create("стол");
+    IntPtr program = CreateWindowEx(0x08000000, "OrbitaSpare", "", unchecked((int)0x80000000), 0, 0, 9, 9, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+    if (!SetShellWindow(program)) throw new Exception("SetShellWindow");
+    shell = Create("стол", "WorkerW");
+    CreateWindowEx(0, "SHELLDLL_DefView", "", 0x50000000, 0, 0, 9, 9, shell, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
     Order(shell, Bottom);
-    if (!SetShellWindow(shell)) throw new Exception("SetShellWindow");
   }
   /** Видимые окна сверху вниз. Звёздочка: поверх всех. */
   static string Look() {
@@ -77,23 +86,23 @@ public static class Spare {
     if (parts[0] == "front") { Order(windows[name], Top); NotifyWinEvent(3, windows[name], 0, 0); }
     if (parts[0] == "topmost") Order(Create(name), Topmost);
     if (parts[0] == "open") { Order(Create(name), Top); NotifyWinEvent(3, windows[name], 0, 0); }
-    if (parts[0] == "restart") { DestroyWindow(shell); MakeShell(); }
+    if (parts[0] == "restart") { DestroyWindow(GetShellWindow()); DestroyWindow(shell); MakeShell(); }
     return Look();
   }
 
   public static void Run(string command, string folder) {
-    string name = "OrbitaTest" + System.Diagnostics.Process.GetCurrentProcess().Id;
-    IntPtr desktop = CreateDesktop(name, IntPtr.Zero, IntPtr.Zero, 0, 0x10000000, IntPtr.Zero);
+    string place = "OrbitaTest" + System.Diagnostics.Process.GetCurrentProcess().Id;
+    IntPtr desktop = CreateDesktop(place, IntPtr.Zero, IntPtr.Zero, 0, 0x10000000, IntPtr.Zero);
     if (desktop == IntPtr.Zero) throw new Exception("CreateDesktop " + Marshal.GetLastWin32Error());
     BlockingCollection<string> commands = new BlockingCollection<string>();
     Exception failure = null;
     Thread thread = new Thread(delegate() {
       try {
         if (!SetThreadDesktop(desktop)) throw new Exception("SetThreadDesktop " + Marshal.GetLastWin32Error());
-        Kind kind = new Kind(); kind.handler = handler; kind.name = "OrbitaSpare";
-        RegisterClass(ref kind);
+        Kind kind = new Kind(); kind.handler = handler; 
+        foreach (string one in new[] { "OrbitaSpare", "WorkerW", "SHELLDLL_DefView" }) { kind.name = one; RegisterClass(ref kind); }
         MakeShell(); Create("второе"); Create("первое");
-        Startup startup = new Startup(); startup.size = Marshal.SizeOf(typeof(Startup)); startup.desktop = "WinSta0\\" + name;
+        Startup startup = new Startup(); startup.size = Marshal.SizeOf(typeof(Startup)); startup.desktop = "WinSta0\\" + place;
         Started started;
         if (!CreateProcess(null, new StringBuilder(command), IntPtr.Zero, IntPtr.Zero, false, 0x08000000, IntPtr.Zero, folder, ref startup, out started))
           throw new Exception("CreateProcess " + Marshal.GetLastWin32Error());
