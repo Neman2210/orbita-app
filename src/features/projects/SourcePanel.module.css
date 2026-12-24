@@ -1,0 +1,279 @@
+.panel {
+  padding-top: var(--s-4);
+  border-top: 1px solid var(--line);
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--s-2);
+  margin-bottom: var(--s-3);
+}
+
+.head > svg {
+  flex: none;
+  color: var(--accent);
+}
+
+.name {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.name:hover,
+.items a:hover .itemTitle {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.updated {
+  margin-left: auto;
+  font-size: var(--t-sm);
+  color: var(--text-2);
+}
+
+.problem {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  margin-bottom: var(--s-3);
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-md);
+  font-size: var(--t-sm);
+  color: var(--text-2);
+  background: var(--field);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.problem > svg {
+  flex: none;
+  color: var(--warning);
+}
+
+.problem p {
+  flex: 1;
+  min-width: 0;
+}
+
+.problem strong {
+  color: var(--text);
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: var(--s-4) var(--s-6);
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  min-width: 0;
+}
+
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s-2);
+}
+
+.metric {
+  position: relative;
+  display: grid;
+  cursor: pointer;
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  padding: 10px var(--s-3);
+  border-radius: var(--r-md);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.tile:hover {
+  background: var(--hover);
+}
+
+.metric input:checked + .tile {
+  background: var(--pressed);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+.metric input:focus-visible + .tile {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.metricTitle,
+.change {
+  font-size: 0.75rem;
+  line-height: 1.25;
+  color: var(--text-2);
+}
+
+.tile strong {
+  /* Соседние подписи бывают в две строки: цифры остаются на одной линии. */
+  margin-top: auto;
+  font: 700 var(--t-xl) / 1 var(--font);
+  white-space: nowrap;
+}
+
+.tile .none {
+  font-size: var(--t-lg);
+  line-height: 1.625rem;
+  color: var(--text-3);
+}
+
+.items a {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: 34px;
+  border-top: 1px solid var(--line);
+  font-size: var(--t-sm);
+}
+
+.items li:first-child a {
+  border-top: 0;
+}
+
+.kind {
+  flex: none;
+  color: var(--text-2);
+}
+
+.items svg {
+  flex: none;
+  color: var(--text-3);
+}
+
+.itemTitle {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.items time {
+  flex: none;
+  color: var(--text-2);
+}
+
+.chart {
+  min-width: 0;
+}
+
+.chartTitle {
+  margin-bottom: var(--s-1);
+  font-size: var(--t-sm);
+  font-weight: 600;
+}
+
+.chartTitle span {
+  font-weight: 400;
+  color: var(--text-2);
+}
+
+.note,
+.noChart {
+  font-size: var(--t-sm);
+  color: var(--text-2);
+}
+
+.note {
+  margin-top: var(--s-2);
+}
+
+.noChart {
+  display: grid;
+  place-items: center;
+  min-height: 120px;
+  padding: var(--s-4);
+  border-radius: var(--r-md);
+  text-align: center;
+  background: var(--field);
+}
+
+.table {
+  margin-top: var(--s-1);
+  font-size: var(--t-sm);
+}
+
+.table summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+  color: var(--text-2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.table > div {
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.table table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.table th,
+.table td {
+  padding: 6px var(--s-2) 6px 0;
+  border-top: 1px solid var(--line);
+  text-align: left;
+  font-weight: 400;
+}
+
+.table th {
+  color: var(--text-2);
+}
+
+.table :is(th, td):last-child {
+  text-align: right;
+}
+
+@media (max-width: 1023px) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 767px) {
+  .updated {
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+  .name {
+    display: flex;
+    align-items: center;
+    flex: 1;
+    min-height: 44px;
+  }
+  .problem {
+    flex-wrap: wrap;
+  }
+  .problem button {
+    flex-basis: 100%;
+    min-height: 44px;
+  }
+  .tile {
+    padding: 10px;
+  }
+  .tile strong {
+    font-size: 1.25rem;
+  }
+  .items a,
+  .table summary {
+    min-height: 44px;
+  }
+}
