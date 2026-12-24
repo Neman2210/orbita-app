@@ -32,6 +32,9 @@ async function request({ signal, ...input }: HttpRequest) {
   }
 }
 
+/** Сборный виджет «Мой день», `kind` в ios/App/Widgets/BoardWidget.swift. Заметки показывает только он. */
+export const boardWidget = 'app.orbita.board';
+
 const loginResult = (result: NativeResult) => (result.ok ? result : failureOf(result, loginMessages));
 
 export const iosPlatform: Platform = {
@@ -68,6 +71,11 @@ export const iosPlatform: Platform = {
     async publish(snapshot) {
       const result = await native.widgetsPublish({ snapshot });
       return result.ok ? result : failureOf(result);
+    },
+    async showsNotes() {
+      const result = await native.widgetsInstalled();
+      if (!result.ok) throw new Error(result.code);
+      return result.kinds.includes(boardWidget);
     },
   },
   // Окно одно, открывать раздел «в главном окне» некому.

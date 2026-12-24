@@ -172,8 +172,17 @@ function OpenNote({ texts, ...props }: NoteEditorProps & { texts: NonNullable<Re
     if (editor.isEditable === locked) editor.setEditable(!locked, false);
   }, [editor, locked]);
 
+  // Пока iPhone открывает приложение по нажатию в виджете, страница ещё скрыта и клавиатура не появилась бы.
   useEffect(() => {
-    if (fresh) titleField.current?.focus();
+    if (!fresh) return;
+    const focus = () => {
+      if (document.visibilityState === 'hidden') return;
+      document.removeEventListener('visibilitychange', focus);
+      titleField.current?.focus();
+    };
+    document.addEventListener('visibilitychange', focus);
+    focus();
+    return () => document.removeEventListener('visibilitychange', focus);
   }, [fresh]);
 
   /** Действие с записью. Новая сначала попадает в базу. */

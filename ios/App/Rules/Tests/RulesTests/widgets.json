@@ -228,12 +228,34 @@
   ],
   "notDays": ["", "2026-02-30", "2026-13-01", "2026-00-10", "2026-1-01", "24.12.2026", "2026-12-24T00:00", "٢٠٢٦-12-24"],
   "links": {
-    "sections": ["orbita://open/today", "orbita://open/campus", "orbita://open/campus/assignments", "orbita://open/contests", "orbita://open/launcher"],
+    "sections": ["orbita://open/today", "orbita://open/campus", "orbita://open/campus/assignments", "orbita://open/contests", "orbita://open/launcher", "orbita://open/notes", "orbita://open/notes/new"],
     "launch": ["orbita://launch/claude", "orbita://launch/chatgpt", "orbita://launch/telegram", "orbita://launch/browser"],
     "foreign": [
       "orbita://open", "orbita://open/", "orbita://open/settings", "orbita://open/today?x=1", "orbita://open/today/", "orbita://open//evil.test",
       "orbita://open/../settings", "orbita://user@open/today", "orbita://open/today#x", "orbita://launch/", "orbita://launch/https://evil.test",
-      "orbita://launch/claude?url=https://evil.test", "https://open/today", "javascript:alert(1)"
+      "orbita://launch/claude?url=https://evil.test", "https://open/today", "javascript:alert(1)",
+      "orbita://open/notes/", "orbita://open/notes/new/", "orbita://open/notes/new?text=Привет", "orbita://open/notes/folders",
+      "orbita://open/notes/00000000-0000-4000-8000-00000000000a?folder=trash", "orbita://open/notes/00000000-0000-4000-8000-00000000000a/delete",
+      "orbita://open/notes/00000000-0000-4000-8000-00000000000a#x", "orbita://open/notes/00000000-0000-4000-8000-00000000000a\n",
+      "orbita://open/notes/00000000-0000-4000-8000-00000000000A", "orbita://open/notes/00000000-0000-4000-8000-0000000000",
+      "orbita://open/notes/../settings", "orbita://launch/notes"
+    ],
+    "note": { "id": "00000000-0000-4000-8000-00000000000a", "url": "orbita://open/notes/00000000-0000-4000-8000-00000000000a" },
+    "notNoteIds": [
+      "", "new", "folders", "00000000-0000-4000-8000-00000000000A", "00000000-0000-4000-8000-00000000000", "00000000-0000-4000-8000-00000000000aa",
+      "00000000000040008000000000000000000a", "00000000-0000-4000-8000-00000000000g", "00000000-0000-4000-8000-0000000000/a",
+      "00000000-0000-4000-8000-00000000000a?folder=trash", "0000000-00000-4000-8000-00000000000a", "٠0000000-0000-4000-8000-00000000000a"
+    ]
+  },
+  "notes": {
+    "total": 9,
+    "cards": [
+      { "id": "00000000-0000-4000-8000-00000000000a", "title": "Список на неделю", "text": "Чай, хлеб, лампочки", "pinned": true, "color": "violet" },
+      { "id": "00000000-0000-4000-8000-00000000000b", "title": "Идея для эссе", "text": "", "pinned": false, "color": null }
+    ],
+    "snapshot": [
+      { "id": "00000000-0000-4000-8000-00000000000a", "title": "Список на неделю", "text": "Чай, хлеб, лампочки", "pinned": true, "color": "violet" },
+      { "id": "00000000-0000-4000-8000-00000000000b", "title": "Идея для эссе" }
     ]
   },
   "broken": [
@@ -250,6 +272,7 @@
       { "day": "2026-12-24", "start": "09:00", "kind": "lecture", "source": "campus", "title": "Годная", "unknown": 1 },
       7
     ],
-    "tasks": [{ "day": "вчера", "title": "Негодный день" }, { "day": "2026-12-24", "title": "Годное" }, null]
+    "tasks": [{ "day": "вчера", "title": "Негодный день" }, { "day": "2026-12-24", "title": "Годное" }, null],
+    "notes": [{ "id": "../settings", "title": "Чужой адрес" }, { "id": "00000000-0000-4000-8000-00000000000a", "title": "Годная заметка" }, 5]
   }
 }

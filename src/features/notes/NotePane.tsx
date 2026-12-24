@@ -1,8 +1,8 @@
 import { ChevronLeft, DatabaseZap, FileQuestion } from 'lucide-react';
-import { lazy, Suspense, useEffect, useState } from 'react';
-import { Link } from 'react-router';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router';
 import { repos, useLive, type Folder, type Note } from '@/data';
-import { Button, Card, EmptyState } from '@/design';
+import { Button, Card, EmptyState, showToast } from '@/design';
 import { useIsPhone } from '@/lib/useMediaQuery';
 import { loadEditor } from './editor/load';
 import { prepareNote } from './model/journal';
@@ -29,6 +29,7 @@ export function NotePane({
 }) {
   const [opened, setOpened] = useState<{ record: Note | null } | 'failed' | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const isPhone = useIsPhone();
   // Ошибку чтения показывает `opened`: из живого запроса она закрыла бы весь раздел.
   const live = useLive(() => repos.notes.get(id).catch(() => undefined), [id]);
 
@@ -76,6 +77,7 @@ export function NotePane({
   // Новая запись, которую начали и стёрли, продолжается с чистого листа.
   const fresh = draft && (record === null || isBlank(record));
   const missing = !fresh && !unsaved.find(id) && (record === null || record.deletedAt !== null);
+  if (missing && isPhone) return <LeaveMissing place={place} />;
   if (missing) {
     return (
       <Card className={styles.pane}>
@@ -98,6 +100,19 @@ export function NotePane({
       />
     </Suspense>
   );
+}
+
+/** На телефоне список и запись это разные экраны: устаревшая ссылка (например, из виджета) ведёт к списку. */
+function LeaveMissing({ place }: { place: Place }) {
+  const navigate = useNavigate();
+  const isTold = useRef(false);
+  useEffect(() => {
+    if (isTold.current) return;
+    isTold.current = true;
+    showToast({ text: 'Такой записи нет: её удалили навсегда или ссылка устарела.' });
+    void navigate(placePath(place), { replace: true });
+  }, [navigate, place]);
+  return null;
 }
 
 function BackLink({ place, folders }: { place: Place; folders: readonly Folder[] }) {

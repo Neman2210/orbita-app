@@ -20,6 +20,7 @@ final class OrbitaPlugin: CAPInstancePlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "httpRequest", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "httpCancel", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "widgetsPublish", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "widgetsInstalled", returnType: CAPPluginReturnPromise),
     ]
 
     @MainActor private lazy var campus = CampusSession()
@@ -185,5 +186,15 @@ final class OrbitaPlugin: CAPInstancePlugin, CAPBridgedPlugin {
         guard SnapshotStore.write(Data(snapshot.utf8)) else { return fail(call, .failed) }
         WidgetCenter.shared.reloadAllTimelines()
         call.resolve(["ok": true])
+    }
+
+    /// Какие виджеты стоят на телефоне: лишнего в снимок страница не кладёт.
+    @objc func widgetsInstalled(_ call: CAPPluginCall) {
+        WidgetCenter.shared.getCurrentConfigurations { result in
+            switch result {
+            case .success(let widgets): call.resolve(["ok": true, "kinds": widgets.map { $0.kind }])
+            case .failure: self.fail(call, .failed)
+            }
+        }
     }
 }

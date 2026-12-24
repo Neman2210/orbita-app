@@ -4,13 +4,20 @@ import { readContent, snapshotDays, type Snapshot, type SnapshotContent } from '
 
 /** Правки подряд сливаются в одну запись. Первая после тишины уходит сразу. */
 const defaultPause = 2_000;
+/** Дольше ответа о стоящих виджетах не ждём: снимок нужен и без него. */
+const askLimit = 1_000;
 
 /**
  * Держит снимок для виджетов iPhone свежим: при запуске, при любом изменении прочитанных записей (в том числе
  * после синхронизации, выхода и восстановления копии) и при уходе в фон. Не изменилось: записи нет.
+ *
+ * Текст заметок уходит в снимок, только пока на телефоне стоит виджет, который их показывает: запись видят и
+ * другие приложения, подписанные тем же Apple ID. Стоит ли он, спрашиваем при запуске и при каждом возвращении.
  */
 export function startPublishing(api: PhoneWidgetsApi, pause = defaultPause): () => void {
-  let days = '';
+  let watched = '';
+  let withNotes = false;
+  let stopped = false;
   let stopWatching = () => {};
   let latest: SnapshotContent | null = null;
   let sent = '';
@@ -67,7 +74,7 @@ export function startPublishing(api: PhoneWidgetsApi, pause = defaultPause): () 
     cancelRetry();
     stopWatching();
     stopWatching = watch(
-      () => readContent(),
+      () => readContent(new Date(), withNotes),
       (content) => {
         cancelRetry();
         failures = 0;
@@ -83,23 +90,35 @@ export function startPublishing(api: PhoneWidgetsApi, pause = defaultPause): () 
     );
   }
 
+  /** Не ответила система: верим прошлому ответу, иначе заметки пропали бы с виджета из-за случайной ошибки. */
+  async function askNotes(): Promise<void> {
+    let limit: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<boolean>((done) => {
+      limit = setTimeout(() => done(withNotes), askLimit);
+    });
+    withNotes = await Promise.race([api.showsNotes(), late]).catch(() => withNotes);
+    clearTimeout(limit);
+  }
+
   /** Окно в семь дней сдвигается вместе с датой. `retry`: прошлое чтение не удалось. */
-  function follow(): void {
-    const next = JSON.stringify(snapshotDays(new Date()));
-    if (next === days && retry === undefined) return;
-    days = next;
+  async function follow(): Promise<void> {
+    await askNotes();
+    const next = JSON.stringify([snapshotDays(new Date()), withNotes]);
+    if (stopped || (next === watched && retry === undefined)) return;
+    watched = next;
     read();
   }
 
   const onVisibility = () => {
     if (document.visibilityState === 'hidden') return void send();
-    follow();
+    void follow();
     schedule();
   };
 
-  follow();
+  void follow();
   document.addEventListener('visibilitychange', onVisibility);
   return () => {
+    stopped = true;
     stopWatching();
     cancelRetry();
     clearTimeout(timer);
