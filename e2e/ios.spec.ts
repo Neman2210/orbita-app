@@ -89,8 +89,9 @@ test('безопасные зоны: содержимое не под вырез
   expect(await page.evaluate(() => document.documentElement.dataset.platform)).toBe('ios');
   for (const { title, path } of sections) {
     if (path !== '/today') await goTo(page, title);
-    const heading = await page.locator('main h1').boundingBox();
-    expect(heading?.y, title).toBeGreaterThanOrEqual(insets.top);
+    const heading = page.locator('main').getByRole('heading', { level: 1, name: path === '/today' ? /./ : title });
+    // Заголовок вкладки меняется раньше, чем рисуется раздел: в этот миг измерять ещё нечего.
+    await expect.poll(async () => (await heading.boundingBox())?.y ?? 0, title).toBeGreaterThanOrEqual(insets.top);
     const menu = await page.getByRole('button', { name: 'Ещё' }).boundingBox();
     expect((menu?.y ?? 0) + (menu?.height ?? 0), title).toBeLessThanOrEqual((page.viewportSize()?.height ?? 0) - insets.bottom);
     await expectNoSideScroll(page);
