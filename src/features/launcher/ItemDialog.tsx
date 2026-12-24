@@ -39,12 +39,14 @@ export function ItemDialog({ item, removed, program, onClose, onProgramsChanged 
   const [draft] = useState(newId);
   const [pending, setPending] = useState<'draft' | 'search' | null>(null);
   const closed = useRef(false);
+  /** Пока идёт поиск, прежняя программа лежит только под черновым id: стереть его значит её потерять. */
+  const searching = useRef(false);
 
   useEffect(() => {
     closed.current = false;
     return () => {
       closed.current = true;
-      void getPlatform().desktop?.forgetProgram(draft).catch(() => undefined);
+      if (!searching.current) void getPlatform().desktop?.forgetProgram(draft).catch(() => undefined);
     };
   }, [draft]);
 
@@ -77,6 +79,7 @@ export function ItemDialog({ item, removed, program, onClose, onProgramsChanged 
   const searchAgain = async () => {
     if (!desktop) return;
     setBusy(true);
+    searching.current = true;
     try {
       const nameOf = async () => (await desktop.listPrograms()).find(({ itemId }) => itemId === id)?.name;
       const before = await nameOf();
@@ -99,6 +102,8 @@ export function ItemDialog({ item, removed, program, onClose, onProgramsChanged 
     } catch {
       setErrors({ program: 'Поиск не удался. Выбери программу вручную.' });
     } finally {
+      searching.current = false;
+      if (closed.current) void desktop.forgetProgram(draft).catch(() => undefined);
       setBusy(false);
     }
   };

@@ -233,7 +233,7 @@ describe('автозапуск и трей', () => {
     const menu = trayMenu(show, vi.fn());
     const labels = menu.flatMap(({ label }) => label ?? []);
     expect(labels).toEqual([
-      'Открыть «Орбиту»', 'Оставаться в трее при закрытии окна', 'Запускать вместе с Windows', 'Выйти',
+      'Открыть «Орбиту»', 'Виджеты на рабочем столе', 'Оставаться в трее при закрытии окна', 'Запускать вместе с Windows', 'Выйти',
     ]);
     expect(menu.find(({ label }) => label === 'Запускать вместе с Windows')?.checked).toBe(false);
     const press = (label: string) => (menu.find((item) => item.label === label)?.click as (() => void) | undefined)?.();

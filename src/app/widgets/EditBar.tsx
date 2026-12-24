@@ -1,6 +1,6 @@
 import { Plus } from 'lucide-react';
 import type { LayoutDevice } from '@/app/feature';
-import { widgets } from '@/app/registry';
+import { gridWidgets } from '@/app/registry';
 import { Button, Menu } from '@/design';
 import styles from './WidgetGrid.module.css';
 
@@ -28,7 +28,7 @@ export function EditBar({
       </p>
       <Menu
         label="Скрытые виджеты"
-        items={widgets
+        items={gridWidgets
           .filter((widget) => hidden.includes(widget.id))
           .map(({ id, title }) => ({ label: title, icon: Plus, onSelect: () => onShow(id) }))}
         trigger={(props) => (

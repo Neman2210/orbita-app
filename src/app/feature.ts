@@ -48,6 +48,8 @@ export interface WidgetDefinition {
   load: Lazy<WidgetProps>;
   /** Нельзя скрыть с экрана «Сегодня». */
   required?: boolean;
+  /** Только отдельное окно на рабочем столе Windows. На «Сегодня» то же самое уже показывает другой виджет. */
+  windowOnly?: boolean;
 }
 
 export interface SettingsSectionDefinition {

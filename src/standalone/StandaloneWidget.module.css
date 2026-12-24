@@ -20,3 +20,89 @@
 :global(html[data-transparent] body) {
   background: transparent;
 }
+
+/* Размытые обои под подложкой. Лежат неподвижно относительно рабочего стола. */
+.glass {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  contain: strict;
+  border-radius: var(--r-card);
+}
+
+.glass > div {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.glass canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.editor {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-nav);
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-card);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  background: color-mix(in srgb, var(--bg) var(--veil), transparent);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.editor:active {
+  cursor: grabbing;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  padding: var(--s-1);
+  border-radius: var(--r-pill);
+  background: var(--solid);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+.grip,
+.size,
+.corner {
+  display: grid;
+  place-items: center;
+  min-width: 34px;
+  height: 34px;
+  border-radius: var(--r-pill);
+  color: var(--text-2);
+}
+
+.grip {
+  cursor: grab;
+}
+
+.size {
+  font-weight: 700;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.corner {
+  position: absolute;
+  right: var(--s-2);
+  bottom: var(--s-2);
+  background: var(--solid);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  cursor: nwse-resize;
+}
+
+.grip:hover,
+.size:hover,
+.corner:hover {
+  background: var(--pressed);
+}

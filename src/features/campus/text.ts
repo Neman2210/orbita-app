@@ -11,6 +11,9 @@ export const kindTitles: Record<ExternalEventKind, string> = {
   other: 'Событие',
 };
 
+/** Всё, кроме сроков сдачи. */
+export const lessonKinds: readonly ExternalEventKind[] = ['lecture', 'practice', 'exam', 'other'];
+
 export const stateTitles: Record<AssignmentState, string> = {
   open: 'Не сдано',
   submitted: 'Сдано',

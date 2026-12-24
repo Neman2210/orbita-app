@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { widgetSizes, type WidgetDefinition } from '../feature';
-import { widgets as registered } from '../registry';
+import { gridWidgets, widgets as registered } from '../registry';
 import { moveBy, moveTo, patchItem, reconcile, visibleWidgets, type LayoutItem } from './layout';
 
 const widget = (id: string, extra: Partial<WidgetDefinition> = {}): WidgetDefinition => ({
@@ -58,6 +58,11 @@ it('moveTo сдвигает соседей в обе стороны и не те
   expect(ids(moveTo(items, 'd', 'b'))).toBe('adbc');
   expect(ids(moveTo(items, 'b', 'b'))).toBe('abcd');
   expect(ids(moveTo(items, 'x', 'b'))).toBe('abcd');
+});
+
+it('виджеты только для рабочего стола на «Сегодня» не попадают', () => {
+  const windowOnly = registered.filter((widget) => !gridWidgets.includes(widget)).map(({ id }) => id);
+  expect(windowOnly).toEqual(['campus-lesson', 'campus-schedule']);
 });
 
 it('виджеты в реестре описаны верно', () => {

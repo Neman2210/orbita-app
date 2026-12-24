@@ -34,6 +34,8 @@ const byOrder = (a: { order: number }, b: { order: number }) => a.order - b.orde
 export const widgets: readonly WidgetDefinition[] = features
   .flatMap((feature) => feature.widgets ?? [])
   .sort(byOrder);
+/** Виджеты экрана «Сегодня». */
+export const gridWidgets = widgets.filter(({ windowOnly }) => !windowOnly);
 
 export const settingsSections: readonly SettingsSectionDefinition[] = [
   ...features.flatMap((feature) => feature.settingsSections ?? []),
