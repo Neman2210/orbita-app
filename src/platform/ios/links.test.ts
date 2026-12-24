@@ -2,9 +2,10 @@ import { readFileSync } from 'node:fs';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { linkOf, titleOf, withBuiltins } from '@/features/launcher/model';
 
-const opened = vi.hoisted(() => ({ deliver: (_event: { url: string }) => {} }));
+type Listener = (event: { url: string }) => void;
+const opened = vi.hoisted((): { deliver: Listener } => ({ deliver: () => undefined }));
 const addListener = vi.hoisted(() =>
-  vi.fn((_name: string, listener: (event: { url: string }) => void) => {
+  vi.fn((_name: string, listener: Listener) => {
     opened.deliver = listener;
     return Promise.resolve({ remove: () => Promise.resolve() });
   }),
@@ -43,8 +44,8 @@ it('переподписка не теряет ссылку: она ждёт с�
 
 it('«Запуск» в виджете открывает то же, что готовые ярлыки приложения', () => {
   const swift = readFileSync('ios/App/Rules/Sources/Rules/Widgets/WidgetLink.swift', 'utf8');
-  const links = Object.fromEntries([...swift.matchAll(/case \.(\w+): URL\(string: "([^"]+)"\)/g)].map(([, name, url]) => [name, url]));
-  const titles = Object.fromEntries([...swift.matchAll(/case \.(\w+): "([^"]+)"/g)].map(([, name, title]) => [name, title]));
+  const links = Object.fromEntries([...swift.matchAll(/case \.(\w+): URL\(string: "([^"]+)"\)/g)].map(([, name = '', url]) => [name, url] as const));
+  const titles = Object.fromEntries([...swift.matchAll(/case \.(\w+): "([^"]+)"/g)].map(([, name = '', title]) => [name, title] as const));
   const { items } = withBuiltins([]);
   expect(links).toEqual(Object.fromEntries(items.map((item) => [item.builtinId, linkOf(item)])));
   expect(titles).toEqual(Object.fromEntries(items.map((item) => [item.builtinId, titleOf(item, false)])));
