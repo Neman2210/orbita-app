@@ -29,6 +29,18 @@ export async function createBackup(store: DataStore, appVersion: string, now = D
   return JSON.stringify({ format, version, createdAt: now, appVersion, tables });
 }
 
+/**
+ * 2100 год. Позже это не сбитые часы, а повреждённый файл: такую дату не показать, а запись с `updatedAt`
+ * у края целых чисел потом не поправить. Граница не зависит от здешних часов, они тоже могут врать.
+ */
+const latestTime = Date.UTC(2100, 0, 1);
+const timeFields = ['createdAt', 'updatedAt', 'deletedAt', 'trashedAt', 'doneAt', 'archivedAt'];
+const isImplausible = (value: unknown) => typeof value === 'number' && value > latestTime;
+const implausibleTime: ReadResult = {
+  ok: false,
+  message: 'В копии есть даты позже 2100 года: файл повреждён или изменён. Ничего не восстановлено.',
+};
+
 const envelope = z.object({
   format: z.literal(format),
   version: z.number().int().positive(),
@@ -52,6 +64,7 @@ export function readBackup(text: string): ReadResult {
   if (!parsed.success) return { ok: false, message: 'Это не копия «Орбиты», или файл повреждён.' };
 
   const { createdAt, tables } = parsed.data;
+  if (isImplausible(createdAt)) return implausibleTime;
   const records: Backup['records'] = [];
   const seen = new Set<string>();
   const total = Object.values(tables).reduce((sum, rows) => sum + rows.length, 0);
@@ -59,6 +72,7 @@ export function readBackup(text: string): ReadResult {
     for (const value of tables[table] ?? []) {
       const base = baseRecordSchema.safeParse(value);
       if (!base.success || !entities[table].fields.safeParse(value).success) continue;
+      if (timeFields.some((field) => isImplausible((value as Record<string, unknown>)[field]))) return implausibleTime;
       const key = `${table}:${base.data.id}`;
       if (seen.has(key)) continue;
       seen.add(key);

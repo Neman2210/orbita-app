@@ -117,3 +117,32 @@ it('чужой, повреждённый и слишком новый файл �
   file.tables.moods = [{ id: good.id }];
   expect(read(JSON.stringify(file))).toMatchObject({ unknown: 4, records: [{ table: 'tasks' }] });
 });
+
+it('неправдоподобное время: понятный отказ, ничего не восстанавливается', async () => {
+  const store = await open();
+  const note = await store.repos.notes.create({ title: 'Н' });
+  const text = await createBackup(store, '1');
+  const file = (change: object, createdAt?: number) => {
+    const copy = JSON.parse(text) as { createdAt: number; tables: { notes: object[] } };
+    copy.createdAt = createdAt ?? copy.createdAt;
+    copy.tables.notes = [{ ...note, ...change }];
+    return JSON.stringify(copy);
+  };
+  const message = expect.stringContaining('позже 2100 года') as string;
+  const bad = [
+    file({}, 9e15),
+    ...['createdAt', 'updatedAt', 'deletedAt', 'trashedAt'].map((field) => file({ [field]: Number.MAX_SAFE_INTEGER })),
+  ];
+  for (const item of bad) expect(readBackup(item)).toEqual({ ok: false, message });
+});
+
+it('часы другого устройства впереди: копия проходит, и заметку потом можно править', async () => {
+  const [a, b] = [await open(), await open()];
+  // Часы ушли на три года вперёд.
+  clock = Date.UTC(2029, 11, 24);
+  const note = await a.repos.notes.create({ title: 'Из будущего' });
+  const backup = read(await createBackup(a, '1', clock));
+  clock = 1_000;
+  await importBackup(b, backup, { reviveDeleted: false });
+  expect(await b.repos.notes.update(note.id, { title: 'Правка' })).toMatchObject({ updatedAt: note.updatedAt + 1 });
+});
