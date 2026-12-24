@@ -128,6 +128,23 @@ it('проба App Group не входит в обычную сборку', () =
   }
 });
 
+it('проба включается своей переменной: настройки пакетов SPM из командной строки не меняются', () => {
+  const settingsOf = (id: string) => objects[id]?.buildSettings as OldObject;
+  const listOf = (target: OldObject) => objects[target.buildConfigurationList as string]?.buildConfigurations as string[];
+  const main = ofKind('PBXNativeTarget').find(([, { name }]) => name === 'App')?.[1] ?? {};
+  expect(listOf(main).map((id) => settingsOf(id).SWIFT_ACTIVE_COMPILATION_CONDITIONS)).toEqual([
+    '$(inherited) $(ORBITA_CONDITIONS)',
+    '$(inherited) $(ORBITA_CONDITIONS)',
+  ]);
+  const reading = ofKind('XCBuildConfiguration').filter(([, object]) => JSON.stringify(object).includes('ORBITA_CONDITIONS'));
+  expect(reading.map(([id]) => id)).toEqual(listOf(main));
+
+  const script = read('ios/build-ipa.sh').replace(/^\s*#.*$/gm, '');
+  expect(script).toContain('compile App ORBITA_CONDITIONS=ORBITA_PROBE');
+  expect(script).not.toMatch(/SWIFT_ACTIVE_COMPILATION_CONDITIONS|OTHER_SWIFT_FLAGS/);
+  expect(read(`${app}/App/Orbita/OrbitaPlugin.swift`)).toContain('#if ORBITA_PROBE');
+});
+
 it('настройки сборки: iOS 17, только iPhone, id виджета внутри id приложения', () => {
   const settings = ofKind('XCBuildConfiguration').map(([, { buildSettings }]) => buildSettings as OldObject);
   const values = (key: string) => [...new Set(settings.flatMap((item) => (key in item ? [item[key]] : [])))];

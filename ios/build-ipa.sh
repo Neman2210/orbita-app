@@ -32,7 +32,9 @@ rm -rf build out
 mkdir -p out/Payload
 
 if [[ "$VARIANT" == probe ]]; then
-  compile App SWIFT_ACTIVE_COMPILATION_CONDITIONS=ORBITA_PROBE
+  # Своя переменная: её читает только цель App. SWIFT_ACTIVE_COMPILATION_CONDITIONS из командной строки заменила бы
+  # значение и у пакетов SPM, они остались бы без SWIFT_PACKAGE, и Capacitor не скомпилировался бы.
+  compile App ORBITA_CONDITIONS=ORBITA_PROBE
   compile OrbitaProbe
 else
   compile App
