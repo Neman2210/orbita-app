@@ -82,7 +82,10 @@ const breakDatabase = (page: Page) =>
   });
 const repairDatabase = (page: Page) => page.evaluate(() => (window as { repairDatabase?: () => void }).repairDatabase?.());
 /** Ошибки, о которых приложение само пишет в консоль, пока база не отвечает. */
-const databaseErrors = [/не сохранён в базе|пока не перенесён|действие не выполнено|запись не прочитана/];
+// Последнее пишет фоновая уборка удалённых заметок (`src/sync/app.ts`): она тоже натыкается на сломанную базу и позже повторит.
+const databaseErrors = [
+  /не сохранён в базе|пока не перенесён|действие не выполнено|запись не прочитана|Не получилось стереть текст удалённых заметок/,
+];
 
 const body = (page: Page) => page.getByRole('textbox', { name: 'Текст записи' });
 const title = (page: Page) => page.getByRole('textbox', { name: 'Название записи' });
