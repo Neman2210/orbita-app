@@ -1,3 +1,4 @@
+import { liveQuery } from 'dexie';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { DependencyList } from 'react';
 
@@ -9,4 +10,10 @@ import type { DependencyList } from 'react';
  */
 export function useLive<T>(query: () => Promise<T>, deps: DependencyList): T | undefined {
   return useLiveQuery(query, [...deps]);
+}
+
+/** То же без React: `onValue` приходит после первого чтения и после каждого изменения прочитанного. Возвращает отписку. */
+export function watch<T>(query: () => Promise<T>, onValue: (value: T) => void, onError: (error: unknown) => void): () => void {
+  const subscription = liveQuery(query).subscribe({ next: onValue, error: onError });
+  return () => subscription.unsubscribe();
 }

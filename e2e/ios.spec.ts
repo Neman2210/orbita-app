@@ -9,14 +9,21 @@ import { expect, expectNoSideScroll, goTo, isPhone, openApp, sections, test } fr
 const insets = { top: 59, bottom: 34 };
 const methods = [
   'open', 'secretsAvailable', 'secretGet', 'secretSet', 'secretDelete',
-  'campusLogin', 'campusGet', 'campusLogout', 'httpRequest', 'httpCancel',
+  'campusLogin', 'campusGet', 'campusLogout', 'httpRequest', 'httpCancel', 'widgetsPublish',
 ];
+
+/** Снимок для виджетов, только нужное тесту. Весь формат: src/features/today/phoneWidgets/snapshot.ts. */
+interface Snapshot {
+  campus: boolean;
+  events: { title: string; kind: string }[];
+}
 
 class FakePhone {
   readonly campus = new FakeCampus();
   readonly keychain = new Map<string, string>();
   readonly opened: string[] = [];
   readonly requests: string[] = [];
+  readonly snapshots: Snapshot[] = [];
   hasTelegram = false;
 
   async call(plugin: string, method: string, options: Record<string, string> = {}): Promise<unknown> {
@@ -45,6 +52,9 @@ class FakePhone {
         const answer = (await this.campus.call('get', path)) as { ok: boolean; reason?: string };
         return answer.ok ? answer : { ok: false, code: answer.reason };
       }
+      case 'widgetsPublish':
+        this.snapshots.push(JSON.parse(options.snapshot ?? '') as Snapshot);
+        return { ok: true };
       case 'httpRequest':
         this.requests.push(url);
         return { ok: false, code: 'offline' };
@@ -62,14 +72,20 @@ async function usePhone(page: Page): Promise<FakePhone> {
   );
   await page.addInitScript((names) => {
     const promise = (names: string[]) => names.map((name) => ({ name, rtype: 'promise' }));
+    const listeners: ((event: unknown) => void)[] = [];
     Object.assign(window, {
+      openWidgetLink: (url: string) => listeners.forEach((listener) => listener({ url })),
       CapacitorCustomPlatform: { name: 'ios' },
       Capacitor: {
         isNativePlatform: () => true,
         PluginHeaders: [
           { name: 'Orbita', methods: promise(names) },
-          { name: 'App', methods: promise(['getInfo']) },
+          { name: 'App', methods: [...promise(['getInfo']), { name: 'addListener', rtype: 'callback' }, { name: 'removeListener', rtype: 'callback' }] },
         ],
+        nativeCallback: (_plugin: string, _method: string, _options: unknown, listener: (event: unknown) => void) => {
+          listeners.push(listener);
+          return Promise.resolve(String(listeners.length));
+        },
         nativePromise: (window as unknown as { demoPhone: unknown }).demoPhone,
       },
     });
@@ -131,4 +147,37 @@ test('настройки: версия приложения и платформ�
   await openApp(page, '/settings');
   await expect(page.getByText('1.2.3')).toBeVisible();
   await expect(page.getByText('iPhone', { exact: true })).toBeVisible();
+});
+
+test('виджеты: снимок уходит при запуске и после изменений, после выхода из кампуса его данных там нет', async ({ page }) => {
+  const phone = await usePhone(page);
+  const last = () => phone.snapshots.at(-1);
+  await openApp(page);
+  await expect.poll(last).toMatchObject({ version: 1, from: '2026-12-23', to: '2026-12-29', campus: false, events: [], tasks: [] });
+
+  await goTo(page, 'Кампус');
+  await page.getByRole('button', { name: 'Войти' }).click();
+  await expect.poll(() => last()?.events.some(({ title }) => title.startsWith('Введение в телескопы'))).toBe(true);
+  await expect.poll(() => last()?.events.some(({ kind }) => kind === 'deadline')).toBe(true);
+  expect(last()?.campus).toBe(true);
+  expect(Buffer.byteLength(JSON.stringify(last()))).toBeLessThan(32 * 1024);
+
+  await goTo(page, 'Настройки');
+  await page.getByRole('button', { name: 'Выйти из кампуса' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Выйти' }).click();
+  await expect.poll(last).toMatchObject({ campus: false, events: [] });
+});
+
+test('виджеты: нажатие открывает раздел, чужой адрес нет', async ({ page }) => {
+  await usePhone(page);
+  await openApp(page);
+  const open = (url: string) => page.evaluate((link) => (window as unknown as { openWidgetLink: (url: string) => void }).openWidgetLink(link), url);
+  await open('orbita://open/settings');
+  await open('orbita://open/https://evil.test');
+  await expect(page).toHaveURL(/\/today$/);
+  await open('orbita://open/campus/assignments');
+  await expect(page).toHaveURL(/\/campus\/assignments$/);
+  await expect(page).toHaveTitle('Кампус · Орбита');
+  await open('orbita://open/today');
+  await expect(page).toHaveTitle('Сегодня · Орбита');
 });

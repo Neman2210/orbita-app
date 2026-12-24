@@ -16,7 +16,7 @@ export const { externalEvents, useExternalEvents } = createExternalEvents(store.
 export { withoutErasedText } from './erase';
 export type { ExternalEventQuery } from './externalEvents';
 export { contestMarkId, deriveId, habitLogId, metricSnapshotId, newId, taskOccurrenceId } from './ids';
-export { useLive } from './live';
+export { useLive, watch } from './live';
 export { byOrder, orderBetween } from './order';
 export { RecordDeletedError, RecordNotFoundError, RecordOutdatedError, type ListQuery } from './repository';
 export * from './schema';

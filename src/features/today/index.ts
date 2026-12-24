@@ -1,5 +1,6 @@
 import { Sun } from 'lucide-react';
 import type { FeatureModule } from '@/app/feature';
+import { getPlatform } from '@/platform';
 
 export const todayFeature: FeatureModule = {
   id: 'today',
@@ -46,4 +47,9 @@ export const todayFeature: FeatureModule = {
       load: () => import('./InboxWidget'),
     },
   ],
+  /** Виджеты экрана «Домой» есть только на iPhone: в других местах этот код не загружается. */
+  onAppStart: async () => {
+    const { phoneWidgets } = getPlatform();
+    if (phoneWidgets) (await import('./phoneWidgets/publish')).startPublishing(phoneWidgets);
+  },
 };

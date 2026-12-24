@@ -36,6 +36,8 @@ export interface OrbitaNative {
   /** `body` это байты в base64: кодировку страницы разбирает `text.ts`. */
   httpRequest: (options: Omit<HttpRequest, 'signal'> & { id: string }) => Promise<NativePage | NativeFailure>;
   httpCancel: (options: { id: string }) => Promise<void>;
+  /** Снимок для виджетов: кладёт в общий Keychain и просит WidgetKit перерисовать. */
+  widgetsPublish: (options: { snapshot: string }) => Promise<NativeResult>;
 }
 
 export const native = registerPlugin<OrbitaNative>('Orbita');

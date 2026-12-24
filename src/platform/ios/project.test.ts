@@ -112,37 +112,78 @@ it('проект Xcode: файлы лежат на месте и ни один �
   };
   const swift = (folder: string) =>
     readdirSync(`${app}/${folder}`).filter((name) => name.endsWith('.swift')).map((name) => `${app}/${folder}/${name}`);
-  expect(compiled('App')).toEqual([...swift('App'), ...swift('App/Orbita'), ...swift('Rules/Sources/Rules')].sort());
-  expect(compiled('OrbitaProbe')).toEqual([`${app}/App/Orbita/AppGroup.swift`, `${app}/Probe/ProbeWidget.swift`]);
+  const rules = 'Rules/Sources/Rules';
+  // Приложению из правил виджетов нужны только ссылки, виджетам из правил приложения ничего.
+  const links = `${app}/${rules}/Widgets/WidgetLink.swift`;
+  expect(compiled('App')).toEqual([...swift('App'), ...swift('App/Orbita'), ...swift('Shared'), ...swift(rules), links].sort());
+  expect(compiled('OrbitaWidgets')).toEqual([...swift('Widgets'), ...swift('Shared'), ...swift(`${rules}/Widgets`)].sort());
 });
 
-it('проба App Group не входит в обычную сборку', () => {
-  const main = ofKind('PBXNativeTarget').find(([, { name }]) => name === 'App')?.[1];
-  expect(main?.dependencies).toEqual([]);
-  expect((main?.buildPhases as string[]).map((id) => objects[id]?.isa)).not.toContain('PBXCopyFilesBuildPhase');
-  for (const [name, title] of [['App', 'App.app'], ['OrbitaProbe', 'OrbitaProbe.appex']] as const) {
-    const scheme = read(`${app}/App.xcodeproj/xcshareddata/xcschemes/${name}.xcscheme`);
-    const id = /BlueprintIdentifier = "(\w+)"/.exec(scheme)?.[1] ?? '';
-    expect(objects[id]?.name).toBe(name);
-    expect(scheme).toContain(`BuildableName = "${title}"`);
+const targetNamed = (name: string) => ofKind('PBXNativeTarget').find(([, object]) => object.name === name) ?? ['', {}];
+const phaseOf = (target: OldObject, isa: string) =>
+  (target.buildPhases as string[]).map((id) => objects[id] ?? {}).filter((phase) => phase.isa === isa);
+const filesOf = (phase: OldObject | undefined) =>
+  ((phase?.files ?? []) as string[]).map((id) => objects[objects[id]?.fileRef as string] ?? {});
+
+it('виджеты собираются и вкладываются вместе с приложением', () => {
+  const [, main] = targetNamed('App');
+  const [widgetsId, widgets] = targetNamed('OrbitaWidgets');
+  expect((main.dependencies as string[]).map((id) => objects[id]?.target)).toEqual([widgetsId]);
+  const proxies = ofKind('PBXContainerItemProxy').map(([, object]) => [object.containerPortal, object.remoteGlobalIDString]);
+  expect(proxies).toEqual([[project.rootObject, widgetsId]]);
+  // 13 это папка PlugIns: только там система ищет расширения.
+  const [embed] = phaseOf(main, 'PBXCopyFilesBuildPhase');
+  expect(embed?.dstSubfolderSpec).toBe('13');
+  expect(filesOf(embed).map(({ path }) => path)).toEqual(['OrbitaWidgets.appex']);
+  expect(widgets.productType).toBe('com.apple.product-type.app-extension');
+
+  const scheme = read(`${app}/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme`);
+  expect(objects[/BlueprintIdentifier = "(\w+)"/.exec(scheme)?.[1] ?? '']?.name).toBe('App');
+  expect(readdirSync(`${app}/App.xcodeproj/xcshareddata/xcschemes`)).toEqual(['App.xcscheme']);
+});
+
+it('виджеты: шрифт приложения вложен вместе с лицензией и назван так, как его ищет Swift', () => {
+  const [, widgets] = targetNamed('OrbitaWidgets');
+  const [resources] = phaseOf(widgets, 'PBXResourcesBuildPhase');
+  const fonts = plist(`${app}/Widgets/Info.plist`).UIAppFonts as string[];
+  expect(filesOf(resources).map(({ path }) => path).sort()).toEqual([...fonts, 'OFL.txt'].sort());
+  const used = [...read(`${app}/Widgets/Theme.swift`).matchAll(/"(Commissioner-\w+)"/g)].map(([, name]) => `${name}.ttf`);
+  expect(used).toEqual(fonts);
+  for (const name of fonts) {
+    const font = readFileSync(`${app}/Widgets/Fonts/${name}`);
+    expect(font.readUInt32BE(0), name).toBe(0x00010000);
+    // Имя PostScript в таблице name записано в UTF-16.
+    const title = Buffer.from(name.replace('.ttf', ''), 'utf16le').swap16();
+    expect(font.includes(title), name).toBe(true);
   }
+  expect(read(`${app}/Widgets/Fonts/OFL.txt`)).toBe(read('node_modules/@fontsource-variable/commissioner/LICENSE').replaceAll('\r\n', '\n'));
 });
 
-it('проба включается своей переменной: настройки пакетов SPM из командной строки не меняются', () => {
-  const settingsOf = (id: string) => objects[id]?.buildSettings as OldObject;
-  const listOf = (target: OldObject) => objects[target.buildConfigurationList as string]?.buildConfigurations as string[];
-  const main = ofKind('PBXNativeTarget').find(([, { name }]) => name === 'App')?.[1] ?? {};
-  expect(listOf(main).map((id) => settingsOf(id).SWIFT_ACTIVE_COMPILATION_CONDITIONS)).toEqual([
-    '$(inherited) $(ORBITA_CONDITIONS)',
-    '$(inherited) $(ORBITA_CONDITIONS)',
-  ]);
-  const reading = ofKind('XCBuildConfiguration').filter(([, object]) => JSON.stringify(object).includes('ORBITA_CONDITIONS'));
-  expect(reading.map(([id]) => id)).toEqual(listOf(main));
+it('виджеты: права App Group не просим, следов пробы нет', () => {
+  const sources = [
+    'ios/build-ipa.sh', '.github/workflows/ios.yml', `${app}/App.xcodeproj/project.pbxproj`, `${app}/App/Orbita/OrbitaPlugin.swift`,
+    `${app}/Shared/SnapshotStore.swift`,
+  ];
+  for (const path of sources) expect(read(path), path).not.toMatch(/probe|ORBITA_|application-groups|\.entitlements|OTHER_SWIFT_FLAGS/i);
+  expect(existsSync(`${app}/Probe`)).toBe(false);
+  const store = read(`${app}/Shared/SnapshotStore.swift`);
+  expect(store).toContain('kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly');
+  expect(store).not.toMatch(/kSecAttrAccessGroup|SecItemDelete/);
+});
 
-  const script = read('ios/build-ipa.sh').replace(/^\s*#.*$/gm, '');
-  expect(script).toContain('compile App ORBITA_CONDITIONS=ORBITA_PROBE');
-  expect(script).not.toMatch(/SWIFT_ACTIVE_COMPILATION_CONDITIONS|OTHER_SWIFT_FLAGS/);
-  expect(read(`${app}/App/Orbita/OrbitaPlugin.swift`)).toContain('#if ORBITA_PROBE');
+it('виджеты: у каждой настройки свой набор значений, и правила его понимают', () => {
+  const options = read(`${app}/Widgets/Options.swift`);
+  const rules = ['WidgetReader', 'WidgetLink'].map((name) => read(`${app}/Rules/Sources/Rules/Widgets/${name}.swift`)).join('\n');
+  const casesOf = (text: string, name: string) =>
+    new RegExp(`enum ${name}: String[^{]*\\{\\s*case ([\\w, ]+)`).exec(text)?.[1]?.split(', ');
+  for (const [option, rule] of [
+    ['ScheduleOption', 'ScheduleDay'], ['PlanOption', 'PlanChoice'], ['DeadlineOption', 'DeadlineChoice'], ['LaunchOption', 'Launch'],
+  ] as const) {
+    expect(casesOf(options, option), option).toBeDefined();
+    expect(casesOf(options, option), option).toEqual(casesOf(rules, rule));
+  }
+  const script = read('ios/build-ipa.sh');
+  for (const [, name = ''] of options.matchAll(/struct (\w+): WidgetConfigurationIntent/g)) expect(script).toContain(name);
 });
 
 it('настройки сборки: iOS 17, только iPhone, id виджета внутри id приложения', () => {
@@ -150,9 +191,9 @@ it('настройки сборки: iOS 17, только iPhone, id видже�
   const values = (key: string) => [...new Set(settings.flatMap((item) => (key in item ? [item[key]] : [])))];
   expect(values('IPHONEOS_DEPLOYMENT_TARGET')).toEqual(['17.0']);
   expect(values('TARGETED_DEVICE_FAMILY')).toEqual(['1']);
-  expect(values('PRODUCT_BUNDLE_IDENTIFIER')).toEqual([config.appId, `${config.appId}.probe`]);
+  expect(values('PRODUCT_BUNDLE_IDENTIFIER')).toEqual([config.appId, `${config.appId}.widgets`]);
   expect(read(`${app}/CapApp-SPM/Package.swift`)).toContain('.iOS(.v17)');
-  expect(values('INFOPLIST_FILE')).toEqual(['App/Info.plist', 'Probe/Info.plist']);
+  expect(values('INFOPLIST_FILE')).toEqual(['App/Info.plist', 'Widgets/Info.plist']);
 });
 
 it('Info.plist: русский язык, Telegram, экран запуска из готовых картинок', () => {
@@ -164,14 +205,13 @@ it('Info.plist: русский язык, Telegram, экран запуска и�
     LSApplicationQueriesSchemes: ['tg'],
     UILaunchScreen: { UIColorName: 'LaunchBackground', UIImageName: 'LaunchLogo' },
     UIUserInterfaceStyle: 'Dark',
+    CFBundleURLTypes: [{ CFBundleURLName: config.appId, CFBundleURLSchemes: ['orbita'] }],
   });
   // Обычный http и местная сеть остаются закрыты системой.
   expect(info).not.toHaveProperty('NSAppTransportSecurity');
-  const probe = plist(`${app}/Probe/Info.plist`);
-  expect(probe.NSExtension).toEqual({ NSExtensionPointIdentifier: 'com.apple.widgetkit-extension' });
-  expect(plist(`${app}/Probe/Probe.entitlements`)).toEqual({
-    'com.apple.security.application-groups': [`group.${config.appId}`],
-  });
+  const widgets = plist(`${app}/Widgets/Info.plist`);
+  expect(widgets.NSExtension).toEqual({ NSExtensionPointIdentifier: 'com.apple.widgetkit-extension' });
+  expect(widgets).toMatchObject({ CFBundleDevelopmentRegion: 'ru', CFBundleLocalizations: ['ru'], CFBundlePackageType: 'XPC!' });
 });
 
 it('картинки: описания верны, у иконки нет прозрачности', () => {
@@ -198,8 +238,11 @@ it('Swift: у каждой причины отказа есть русский �
   const source = read(`${app}/Rules/Sources/Rules/Problem.swift`);
   const codes = [...source.matchAll(/case (\w+)(?: = "([\w-]+)")?/g)].map(([, name, raw]) => raw ?? name);
   expect(codes.sort()).toEqual([...problemCodes].sort());
-  for (const name of readdirSync(`${app}/App/Orbita`)) {
-    expect(read(`${app}/App/Orbita/${name}`), name).not.toMatch(/\b(?:print|NSLog|os_log|Logger|CAPLog)\b/);
+  const paths = ['App/Orbita', 'Shared', 'Widgets', 'Rules/Sources/Rules/Widgets'].flatMap((folder) =>
+    readdirSync(`${app}/${folder}`).filter((name) => name.endsWith('.swift')).map((name) => `${app}/${folder}/${name}`),
+  );
+  for (const path of paths) {
+    expect(read(path), path).not.toMatch(/\b(?:print|NSLog|os_log|Logger|CAPLog)\b/);
   }
 });
 
