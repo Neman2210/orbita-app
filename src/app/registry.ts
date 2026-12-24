@@ -51,7 +51,7 @@ export function runStartHooks(): void {
   for (const start of [retryQuarantine, ...features.map((feature) => feature.onAppStart), syncModule.onAppStart]) {
     if (!start) continue;
     void Promise.resolve()
-      .then(start)
+      .then(() => start({ whenFresh: syncModule.whenFresh }))
       .catch((error: unknown) => console.error('Ошибка запуска раздела', error));
   }
 }

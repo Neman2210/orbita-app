@@ -48,9 +48,10 @@ it('снимок из общих примеров ровно такой, как�
   expect(plain(snapshot)).toEqual(cases.snapshot);
 });
 
-it('в снимке нет описаний, преподавателей, ссылок и id', () => {
+it('в снимке нет описаний, преподавателей и ссылок, id есть только у дел', () => {
   const text = JSON.stringify(build());
-  expect(text).not.toMatch(/Этого текста|Лунина|example\.com|00000000|campus:a|Скрытый/);
+  expect(text).not.toMatch(/Этого текста|Лунина|example\.com|campus:a|Скрытый/);
+  expect(JSON.stringify(build().events)).not.toMatch(/00000000|"id"/);
 });
 
 it('следующая пара та же, что в разделе «Кампус»', () => {
@@ -88,6 +89,21 @@ it('в поездке снимок накрывает и день телефон
   const content = build();
   expect(content.from <= toIsoDate(now) && content.from <= campusNow(now).date).toBe(true);
   expect(content.to).toBe('2026-12-30');
+});
+
+it('сделанное сегодня дело прошлого дня в снимке до полуночи, как в «Плане дня»', () => {
+  const old = (id: string, date: string, doneAt: string | null, fields: Partial<Task> = {}) =>
+    ({ ...blankTask, id, title: id, date, done: doneAt !== null, doneAt: doneAt && Date.parse(doneAt), ...fields }) as Task;
+  const list = [
+    old('сделано сегодня', '2026-12-20', '2026-12-24T07:00:00+05:00'),
+    old('сделано вчера', '2026-12-20', '2026-12-23T07:00:00+05:00'),
+    old('ждёт', '2026-12-19', null),
+    old('повтор', '2026-12-20', '2026-12-24T07:00:00+05:00', { seriesId: 'x' }),
+  ];
+  expect(plain(build({ tasks: list, marks: [] }).tasks)).toEqual([
+    { id: 'ждёт', day: '2026-12-19', title: 'ждёт', carries: true },
+    { id: 'сделано сегодня', day: '2026-12-20', title: 'сделано сегодня', done: true, carries: true, doneOn: '2026-12-24' },
+  ]);
 });
 
 it('слишком большой: уходят дальние сроки, потом дальние дни, и конец снимка сдвигается', () => {

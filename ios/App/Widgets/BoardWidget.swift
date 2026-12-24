@@ -103,6 +103,15 @@ private struct BlockView: View {
         switch block.slot {
         case .launch: tiles
         case .notes: notes
+        // Кнопка внутри ссылки не работает. Нажатие мимо галочек ведёт туда же, куда весь виджет: в «Сегодня».
+        case .plan, .top3:
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 6) {
+                    header
+                    if block.slot == .plan { AddErrand() }
+                }
+                content
+            }
         default:
             Link(destination: block.url) {
                 VStack(alignment: .leading, spacing: 0) {
@@ -200,8 +209,10 @@ private struct BlockView: View {
         }
     }
 
+    private var hasBoxes: Bool { block.groups.contains { $0.rows.contains { $0.errand != nil } } }
+
     private func line(_ row: BoardRow, notes: Int) -> some View {
-        BoardLine(row: row, notes: notes, isRoomy: place.isRoomy, isExcerpt: block.slot == .notes)
+        BoardLine(row: row, notes: notes, isRoomy: place.isRoomy, isExcerpt: block.slot == .notes, isBesideBoxes: hasBoxes)
     }
 }
 
@@ -213,6 +224,8 @@ private struct BoardLine: View {
     let isRoomy: Bool
     /// Подпись это начало текста, а не время и место: название важнее неё.
     let isExcerpt: Bool
+    /// В блоке есть галочки: названия стоят на одной линии.
+    let isBesideBoxes: Bool
 
     @Environment(\.ink) private var ink
 
@@ -225,12 +238,17 @@ private struct BoardLine: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 6) {
-            Capsule()
-                .fill(mark)
-                .frame(width: 3)
-                .padding(.vertical, 1)
-                .widgetAccentable()
+        HStack(alignment: .top, spacing: Fit.boxGap) {
+            if row.errand == nil {
+                Capsule()
+                    .fill(mark)
+                    .frame(width: 3)
+                    .padding(.vertical, 1)
+                    .widgetAccentable()
+                    .frame(width: isBesideBoxes ? Fit.box : 3)
+            } else {
+                Color.clear.frame(width: Fit.box)
+            }
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     title
@@ -242,6 +260,11 @@ private struct BoardLine: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: BoardSize.title + BoardSize.note * Double(notes))
+        .overlay(alignment: .leading) {
+            if let errand = row.errand {
+                ErrandBox(errand: errand, title: row.title, isDone: row.isDone, color: mark, gap: BoardSize.rowGap)
+            }
+        }
         .opacity(row.isDone || row.isDim ? 0.6 : 1)
     }
 

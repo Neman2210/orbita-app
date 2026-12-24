@@ -1,6 +1,8 @@
 import { watch } from '@/data';
+import type { AppServices } from '@/app/feature';
 import type { PhoneWidgetsApi } from '@/platform';
-import { readContent, snapshotDays, type Snapshot, type SnapshotContent } from './snapshot';
+import { settleMarks } from './marks';
+import { readContent, snapshotDays, type Snapshot } from './snapshot';
 
 /** Правки подряд сливаются в одну запись. Первая после тишины уходит сразу. */
 const defaultPause = 2_000;
@@ -11,21 +13,32 @@ const askLimit = 1_000;
  * Держит снимок для виджетов iPhone свежим: при запуске, при любом изменении прочитанных записей (в том числе
  * после синхронизации, выхода и восстановления копии) и при уходе в фон. Не изменилось: записи нет.
  *
+ * При запуске и при каждом возвращении забирает галочки из виджетов. Порядок такой: прочитать отметки, дождаться
+ * правок с других устройств, отметки в базу, снимок уже с ними, и только вместе со снимком отметки убираются. До этого
+ * виджет накладывает их сам, поэтому галочка не отскакивает, а закрытое посреди приложение просто повторит то же самое.
+ *
  * Текст заметок уходит в снимок, только пока на телефоне стоит виджет, который их показывает: запись видят и
  * другие приложения, подписанные тем же Apple ID. Стоит ли он, спрашиваем при запуске и при каждом возвращении.
  */
-export function startPublishing(api: PhoneWidgetsApi, pause = defaultPause): () => void {
+export function startPublishing(api: PhoneWidgetsApi, whenFresh: AppServices['whenFresh'], pause = defaultPause): () => void {
   let watched = '';
   let withNotes = false;
   /** Номер последнего вопроса о стоящих виджетах. */
   let asked = 0;
   let stopped = false;
   let stopWatching = () => {};
-  let latest: SnapshotContent | null = null;
+  /** База прочиталась хоть раз. */
+  let isReady = false;
   let sent = '';
   let lastAt = -Infinity;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let running = false;
+  /** Что-то изменилось, пока шла запись. */
+  let again = false;
+  /** Отметки, которые база уже учла: уйдут со следующим снимком. */
+  let handled: string[] = [];
+  /** Ожидание правок для отметок, прочитанных в последний раз. */
+  let waiting = new AbortController();
   /** Повтор после ошибки чтения: живой запрос после неё сам может и не ожить. */
   let retry: ReturnType<typeof setTimeout> | undefined;
   let failures = 0;
@@ -37,27 +50,58 @@ export function startPublishing(api: PhoneWidgetsApi, pause = defaultPause): () 
   async function send(): Promise<void> {
     clearTimeout(timer);
     timer = undefined;
-    // Изменения, которые придут во время записи, подберёт цикл.
-    if (running) return;
+    again = true;
+    if (running || !isReady) return;
     running = true;
     try {
-      while (latest) {
-        const key = JSON.stringify(latest);
-        if (key === sent) break;
+      while (again) {
+        again = false;
+        // Сначала список, потом содержимое: снимок знает обо всех отметках, которые вместе с ним уберут.
+        const settled = handled;
+        const content = await readContent(new Date(), withNotes);
+        const key = JSON.stringify(content);
+        if (key === sent && settled.length === 0) continue;
         lastAt = Date.now();
-        const snapshot: Snapshot = { ...latest, createdAt: lastAt };
-        const result = await api.publish(JSON.stringify(snapshot));
+        const snapshot: Snapshot = { ...content, createdAt: lastAt };
+        const result = await api.publish(JSON.stringify(snapshot), settled);
         // Следующая попытка при новом изменении или возвращении в приложение.
         if (!result.ok) {
           report(null);
           break;
         }
         sent = key;
+        handled = handled.filter((text) => !settled.includes(text));
       }
+      failures = 0;
     } catch (error) {
       report(error);
+      readLater();
     } finally {
       running = false;
+    }
+  }
+
+  /**
+   * Правка с ПК могла быть раньше нажатия, а дойти позже. Примени отметку к старой копии, и копия победила бы целиком:
+   * переименованное вернулось бы, удалённое ожило. Поэтому применяются только отметки, прочитанные до приёма.
+   */
+  async function collect(): Promise<void> {
+    waiting.abort();
+    const { signal } = (waiting = new AbortController());
+    const settle = async (texts: readonly string[], isFresh: boolean) => {
+      const settled = await settleMarks(texts, isFresh, report);
+      if (settled.length > 0) {
+        handled = [...new Set([...handled, ...settled])];
+        void send();
+      }
+      return texts.filter((text) => !settled.includes(text));
+    };
+    try {
+      const left = await settle(await api.marks(), false);
+      if (left.length > 0 && !signal.aborted && (await whenFresh(signal)) !== 'stopped') await settle(left, true);
+    } catch (error) {
+      // Отметки на месте: виджет показывает их сам, следующая попытка при возвращении.
+      report(error);
     }
   }
 
@@ -72,22 +116,25 @@ export function startPublishing(api: PhoneWidgetsApi, pause = defaultPause): () 
     retry = undefined;
   };
 
+  /** Пауза растёт: база, которая не читается долго, не должна занимать телефон. */
+  const readLater = () => {
+    cancelRetry();
+    if (!stopped) retry = setTimeout(read, Math.min(pause * 5 * 2 ** failures++, pause * 150));
+  };
+
   function read(): void {
     cancelRetry();
     stopWatching();
     stopWatching = watch(
       () => readContent(new Date(), withNotes),
-      (content) => {
+      () => {
         cancelRetry();
-        failures = 0;
-        latest = content;
+        isReady = true;
         schedule();
       },
       (error) => {
         report(error);
-        cancelRetry();
-        // Пауза растёт: база, которая не читается долго, не должна занимать телефон.
-        retry = setTimeout(read, Math.min(pause * 5 * 2 ** failures++, pause * 150));
+        readLater();
       },
     );
   }
@@ -135,13 +182,16 @@ export function startPublishing(api: PhoneWidgetsApi, pause = defaultPause): () 
   const onVisibility = () => {
     if (document.visibilityState === 'hidden') return void send();
     void follow();
+    void collect();
     schedule();
   };
 
   void follow();
+  void collect();
   document.addEventListener('visibilitychange', onVisibility);
   return () => {
     stopped = true;
+    waiting.abort();
     stopWatching();
     cancelRetry();
     clearTimeout(timer);

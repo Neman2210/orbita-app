@@ -34,8 +34,12 @@ struct WidgetSnapshot: Equatable {
         /// Место в топ-3 своего дня.
         var top: Int?
         var color: String?
-        /// Несделанное переходит на следующий день.
+        /// Несделанным переходит на следующий день.
         var carries: Bool
+        /// По нему ставится галочка. `nil`: снимок прежней версии, такое дело показывается без неё.
+        var id: String?
+        /// День, когда отметили дело прошлого дня: до полуночи его ещё видно.
+        var doneOn: Day?
     }
 
     struct Note: Equatable {
@@ -161,6 +165,8 @@ private struct RawErrand: Decodable {
     let top: Int?
     let color: String?
     let carries: Bool?
+    let id: String?
+    let doneOn: String?
 
     var errand: WidgetSnapshot.Errand? {
         guard let day = Day(self.day), let start = readTime(self.start), let end = readTime(self.end) else { return nil }
@@ -172,7 +178,9 @@ private struct RawErrand: Decodable {
             isDone: done ?? false,
             top: top,
             color: color,
-            carries: carries ?? false
+            carries: carries ?? false,
+            id: id.flatMap { WidgetLink.isRecordId($0) ? $0 : nil },
+            doneOn: doneOn.flatMap { Day($0) }
         )
     }
 }

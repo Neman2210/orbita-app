@@ -43,8 +43,15 @@ enum Fit {
     static let compactNote: CGFloat = 10
     static let rowGap: CGFloat = 5
     static let compactRowGap: CGFloat = 3
+    /// Между делами топ-3 в большом.
+    static let topGap: CGFloat = 7
     static let listGap: CGFloat = 4
     static let columnGap: CGFloat = 14
+    /// Галочка у дела и зазор после неё. Рядом с галочками по той же ширине стоят и полоски пар.
+    static let box: CGFloat = 15
+    static let boxGap: CGFloat = 6
+    /// «+» в шапке плана.
+    static let add: CGFloat = 15
     /// До какой доли кегля ужимается строка, прежде чем обрезаться.
     static let scale: CGFloat = 0.8
 }

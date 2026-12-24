@@ -33,7 +33,11 @@ export function Shell() {
     return () => observer.disconnect();
   }, []);
 
-  useEffect(() => getPlatform().onOpenSection((path) => void navigate(path)), [navigate]);
+  useEffect(
+    // Тот же адрес второй раз не копится в истории: после закрытия окна «назад» не открыло бы его снова.
+    () => getPlatform().onOpenSection((path) => void navigate(path, { replace: path === window.location.pathname })),
+    [navigate],
+  );
 
   useEffect(() => {
     document.title = title ? `${title} · Орбита` : 'Орбита';

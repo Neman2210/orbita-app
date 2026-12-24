@@ -12,7 +12,7 @@ import { readCampusFreshness, type CampusFreshness } from '@/features/campus';
 import { readNoteCards, type NoteCards } from '@/features/notes';
 import { addDays, campusNow, toIsoDate, type IsoDate } from '@/lib/date';
 import { top3Of, top3Slots } from '../../planner/actions';
-import { byStart, eventItem, isUnclear, taskItems, type TaskItem } from '../../planner/items';
+import { byStart, eventItem, isCarried, isUnclear, taskItems, type TaskItem } from '../../planner/items';
 
 /**
  * Снимок для виджетов iPhone. Читает его Swift: ios/App/Rules/Sources/Rules/Widgets/WidgetSnapshot.swift.
@@ -39,6 +39,8 @@ export interface SnapshotEvent {
 }
 
 export interface SnapshotTask {
+  /** По нему виджет ставит галочку. У повторов одного дела он общий, их различает день. */
+  id: string;
   /** День по часам телефона. */
   day: IsoDate;
   start?: string;
@@ -47,8 +49,10 @@ export interface SnapshotTask {
   done?: true;
   top?: 1 | 2 | 3;
   color?: SwatchName;
-  /** Несделанное перейдёт на следующий день с пометкой «вчера». */
+  /** Несделанным перейдёт на следующий день с пометкой «вчера». */
   carries?: true;
+  /** День, когда отметили дело прошлого дня: до полуночи его ещё видно, и отметку можно снять. */
+  doneOn?: IsoDate;
 }
 
 export interface SnapshotNote {
@@ -123,9 +127,15 @@ function snapshotEvent(event: ExternalEvent): SnapshotEvent {
   };
 }
 
-const canCarry = ({ done, recurrence, seriesId }: Task) => !done && recurrence === null && seriesId === null;
+const canCarry = ({ recurrence, seriesId }: Task) => recurrence === null && seriesId === null;
+
+function doneOn(task: Task): IsoDate | undefined {
+  const day = canCarry(task) && task.done && task.doneAt !== null ? toIsoDate(new Date(task.doneAt)) : '';
+  return day > (task.date ?? '') ? day : undefined;
+}
 
 const snapshotTask = ({ task, date, title, done }: TaskItem, top?: 1 | 2 | 3): SnapshotTask => ({
+  id: task.id,
   day: date,
   start: task.startTime ?? undefined,
   end: task.endTime ?? undefined,
@@ -134,6 +144,7 @@ const snapshotTask = ({ task, date, title, done }: TaskItem, top?: 1 | 2 | 3): S
   top,
   color: task.color ?? undefined,
   carries: flag(canCarry(task)),
+  doneOn: doneOn(task),
 });
 
 const snapshotNote = ({ id, title, text, pinned, color }: NoteCards['cards'][number]): SnapshotNote => ({
@@ -179,14 +190,17 @@ export function buildContent({ now, tasks, marks, events, campus, notes = null }
     return [...chosen, ...rest].slice(0, maxPerDay).map((item) => snapshotTask(item, topOf(item)));
   });
   const carried = tasks
-    .filter((task) => task.date !== null && task.date < from && canCarry(task))
-    .sort((a, b) => (b.date ?? '').localeCompare(a.date ?? '') || a.title.localeCompare(b.title, 'ru'))
+    .filter((task) => (task.date ?? '') < from && isCarried(task, toIsoDate(now)))
+    .sort((a, b) => Number(a.done) - Number(b.done) || (b.date ?? '').localeCompare(a.date ?? '') || a.title.localeCompare(b.title, 'ru'))
     .slice(0, maxCarried)
-    .map((task) => ({
+    .map((task): SnapshotTask => ({
+      id: task.id,
       day: task.date ?? '',
       title: cut(task.title),
+      done: flag(task.done),
       color: task.color ?? undefined,
-      carries: true as const,
+      carries: true,
+      doneOn: doneOn(task),
     }));
 
   const perDay = new Map<IsoDate, number>();
@@ -248,7 +262,7 @@ export async function readContent(now = new Date(), withNotes = false): Promise<
   const [tasks, marks, events, campus, notes] = await Promise.all([
     repos.tasks.list({
       range: { field: 'date', from: '', to },
-      filter: (task) => task.recurrence !== null || (task.date ?? '') >= from || canCarry(task),
+      filter: (task) => task.recurrence !== null || (task.date ?? '') >= from || isCarried(task, toIsoDate(now)),
     }),
     repos.taskOccurrences.list({ range: { field: 'date', from, to } }),
     externalEvents.list({ from: addDays(from, -1), to: addDays(from, farDaysAhead) }),

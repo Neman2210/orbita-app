@@ -305,8 +305,13 @@ export interface DesktopApi {
 
 /** Есть только на iPhone. Виджеты живут отдельно от приложения и видят только этот снимок. */
 export interface PhoneWidgetsApi {
-  /** Заменяет прежний снимок целиком и просит систему перерисовать виджеты. Формат: JSON из `features/today/phoneWidgets`. */
-  publish(snapshot: string): Promise<ActionResult>;
+  /**
+   * Заменяет прежний снимок целиком, убирает отметки `settled` и просит систему перерисовать виджеты.
+   * Формат: JSON из `features/today/phoneWidgets`. `settled`: строки из `marks()`, которые снимок уже учитывает.
+   */
+  publish(snapshot: string, settled: readonly string[]): Promise<ActionResult>;
+  /** Галочки, которые владелец поставил в виджетах. Запись видят чужие приложения: содержимому не верить. */
+  marks(): Promise<string[]>;
   /** Стоит ли на телефоне виджет, который показывает заметки. Без него их текст в снимок не кладут. */
   showsNotes(): Promise<boolean>;
 }
