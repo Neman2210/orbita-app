@@ -139,6 +139,12 @@
   color: var(--text-2);
 }
 
+.voice {
+  padding: 0 var(--s-5) var(--s-2);
+  font-size: var(--t-sm);
+  color: var(--text-2);
+}
+
 .form {
   display: flex;
   flex: none;

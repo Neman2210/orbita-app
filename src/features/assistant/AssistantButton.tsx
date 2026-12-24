@@ -1,5 +1,6 @@
 import { MessageCircle } from 'lucide-react';
 import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { showToast } from '@/design';
 
 /** Окно с правилами грузится при первом открытии: в стартовом JS только кнопка. */
@@ -50,7 +51,8 @@ export function AssistantButton({ className, caption }: { className?: string; ca
         <MessageCircle size={caption ? 21 : 19} strokeWidth={2} aria-hidden />
         {caption && <span>{caption}</span>}
       </button>
-      {open && (
+      {/* Кнопка стоит в шапке или меню, а окно частью их быть не должно. */}
+      {open && createPortal(
         <Guard
           onFail={() => {
             setOpen(false);
@@ -60,7 +62,8 @@ export function AssistantButton({ className, caption }: { className?: string; ca
           <Suspense fallback={null}>
             <Window onClose={() => setOpen(false)} />
           </Suspense>
-        </Guard>
+        </Guard>,
+        document.body,
       )}
     </>
   );

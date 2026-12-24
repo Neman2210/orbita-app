@@ -8,10 +8,13 @@ interface Options {
   onProblem: (text: string) => void;
 }
 
+/** `opening`: Windows открывает голосовой ввод, до 4 секунд. `finishing`: владелец закончил, итог ещё в пути. */
+export type SpeechState = 'idle' | 'opening' | 'listening' | 'finishing';
+
 /** Голос только набирает текст: отправляет его владелец. `null`: голоса на этой платформе нет. */
-export function useSpeech({ field, text, setText, onProblem }: Options): { isListening: boolean; toggle: () => void; finish: () => void } | null {
+export function useSpeech({ field, text, setText, onProblem }: Options): { state: SpeechState; toggle: () => void; finish: () => void } | null {
   const { speech } = getPlatform();
-  const [isListening, setListening] = useState(false);
+  const [state, setState] = useState<SpeechState>('idle');
   /** Текущее прослушивание. Чужие и запоздалые события сверяются с ним. */
   const current = useRef<{ stop: () => void } | null>(null);
 
@@ -27,10 +30,20 @@ export function useSpeech({ field, text, setText, onProblem }: Options): { isLis
 
   const listen = () => {
     if (speech.kind === 'system') {
+      // Windows печатает туда, где курсор, а нажатие увело его на кнопку.
       field.current?.focus();
+      const opening = { stop: () => undefined as void };
+      current.current = opening;
+      setState('opening');
+      const settle = (problem: string | null) => {
+        if (current.current !== opening) return;
+        current.current = null;
+        setState('idle');
+        if (problem) onProblem(problem);
+      };
       speech.openTyping().then(
-        (result) => void (result.ok || onProblem(result.message)),
-        () => onProblem('Не удалось открыть голосовой ввод.'),
+        (result) => settle(result.ok ? null : result.message),
+        () => settle('Не удалось открыть голосовой ввод.'),
       );
       return;
     }
@@ -40,16 +53,17 @@ export function useSpeech({ field, text, setText, onProblem }: Options): { isLis
     const show = (heard: string) => setText([before, heard.trim()].filter(Boolean).join(' '));
     const end = () => {
       current.current = null;
-      setListening(false);
+      setState('idle');
     };
     current.current = session;
-    setListening(true);
+    setState('listening');
     try {
       const stop = speech.listen({
         onText: (heard) => void (isCurrent() && show(heard)),
         onEnd: (heard) => {
           if (!isCurrent()) return;
           if (heard.trim()) show(heard);
+          else onProblem('Ничего не услышал. Нажми на микрофон и скажи ещё раз.');
           end();
           field.current?.focus();
         },
@@ -69,13 +83,19 @@ export function useSpeech({ field, text, setText, onProblem }: Options): { isLis
   };
 
   return {
-    isListening,
+    state,
     // «Закончить»: итог ещё придёт в `onEnd`.
-    toggle: () => (current.current ? current.current.stop() : listen()),
+    toggle: () => {
+      if (state === 'idle') listen();
+      else if (state === 'listening' && current.current) {
+        setState('finishing');
+        current.current.stop();
+      }
+    },
     /** Отправляют, не дождавшись конца: микрофон отпускается сразу. */
     finish: () => {
       drop();
-      setListening(false);
+      setState('idle');
     },
   };
 }

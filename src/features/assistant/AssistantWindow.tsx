@@ -6,9 +6,16 @@ import { cx } from '@/lib/cx';
 import { useIsPhone } from '@/lib/useMediaQuery';
 import styles from './AssistantWindow.module.css';
 import { useAssistant, type Message } from './useAssistant';
-import { useSpeech } from './useSpeech';
+import { useSpeech, type SpeechState } from './useSpeech';
 
 const examples = ['Встреча в понедельник в 9 утра', 'Заметка: идея для ролика', 'Привычка зарядка по будням'];
+
+const voiceText: Record<SpeechState, string> = {
+  idle: '',
+  opening: 'Открываю голосовой ввод Windows, пара секунд…',
+  listening: 'Слушаю…',
+  finishing: 'Дописываю сказанное…',
+};
 
 /** На iPhone клавиатура лежит поверх страницы и не меняет её высоту: место под неё считаем сами. */
 function useKeyboardSpace() {
@@ -107,6 +114,9 @@ export default function AssistantWindow({ onClose }: { onClose: () => void }) {
           ))}
           {isBusy && <p className={styles.thinking}>Думаю…</p>}
         </div>
+        <p role="status" className={cx(styles.voice, (!speech || speech.state === 'idle') && 'visually-hidden')}>
+          {speech ? voiceText[speech.state] : ''}
+        </p>
         <form className={styles.form} onSubmit={submit}>
           <Textarea
             label="Что записать"
@@ -127,9 +137,10 @@ export default function AssistantWindow({ onClose }: { onClose: () => void }) {
           />
           {speech && (
             <IconButton
-              icon={speech.isListening ? Square : Mic}
-              label={speech.isListening ? 'Закончить диктовку' : 'Сказать голосом'}
-              active={speech.isListening}
+              icon={speech.state === 'listening' ? Square : Mic}
+              label={speech.state === 'listening' ? 'Закончить диктовку' : 'Сказать голосом'}
+              active={speech.state !== 'idle'}
+              aria-disabled={speech.state === 'opening' || speech.state === 'finishing'}
               onClick={speech.toggle}
             />
           )}
