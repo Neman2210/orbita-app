@@ -2,7 +2,7 @@ import { choose, readAnswer } from './answers';
 import type { AskClaude, ClaudeAnswer, Turn } from './claude';
 import { finish, nextQuestion, settle, titleOf, type Clock, type Context, type Draft, type FolderName, type Question } from './draft';
 import { draftsFromModel } from './fromModel';
-import { isUnsure } from './guard';
+import { isTimeOnly, isUnsure } from './guard';
 import { readPhrase } from './rules';
 import type { Action } from './schema';
 import { word } from './speech';
@@ -167,7 +167,8 @@ export async function say(session: Session, input: string, services: Services): 
 
   const context = await contextOf(services);
   const reading = readPhrase(text, context);
-  const isOwn = reading.type === 'drafts' && reading.own && reading.drafts.every((draft) => titleOf(draft) !== '');
+  // «сегодня вечером» новой записью не бывает, о чём бы мы ни спрашивали.
+  const isOwn = !isTimeOnly(text) && reading.type === 'drafts' && reading.own && reading.drafts.every((draft) => titleOf(draft) !== '');
   const draft = top.drafts[top.index];
 
   // «Не забыть купить хлеб» без дня это само название, а не новая фраза.

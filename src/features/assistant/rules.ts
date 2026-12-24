@@ -1,8 +1,8 @@
 import { parseLine, type ParsedLine } from '@/features/planner';
-import { parseIsoDate, toIsoDate, weekdayOf, type IsoDate } from '@/lib/date';
+import { addDays, parseIsoDate, toIsoDate, weekdayOf, type IsoDate } from '@/lib/date';
 import { capital, findFolders, todayWeekday, weekdayChoice, type Clock, type Context, type Draft, type Open } from './draft';
 import { maxActions, type TaskProposal } from './schema';
-import { dayPart, eventNoun, hasLeftover, isChange, isQuestion, isRemark, isUnsure, isVagueTime, looseHour, meeting } from './guard';
+import { dayPart, eventNoun, hasLeftover, isChange, isQuestion, isRemark, isTimeOnly, isUnsure, isVagueTime, looseHour, meeting } from './guard';
 import { allHours, normalizeSpeech, word } from './speech';
 
 /**
@@ -63,6 +63,11 @@ const taskOf = (title: string, parsed?: ParsedLine): TaskProposal => ({
   recurrence: parsed?.recurrence ?? null,
 });
 
+/** «врач и купить хлеб»: дел два, а час один. */
+const hasSecondDeed = (title: string) => /\s(?:и|а)\s+\p{L}+(?:ть|ти|чь|ться|тись)(?![\p{L}\p{N}])/iu.test(title);
+/** «создай проект и добавь задачу»: вторая просьба внутри первой. */
+const secondCommand = word(String.raw`(?:и|а)\s+(?:запиши|добавь|создай|сделай|заведи|поставь|внеси|запланируй|напомни|сохрани)`);
+
 /** Дело или встреча. Строка: почему нельзя. `null`: понято не всё. */
 export function readTask(input: string, clock: Clock): Draft | string | null {
   const speech = normalizeSpeech(input);
@@ -98,6 +103,7 @@ export function readTask(input: string, clock: Clock): Draft | string | null {
 
   const { said, startTime } = parsed;
   const title = cleanTitle(parsed.title);
+  if (startTime !== null && hasSecondDeed(title)) return null;
   if (hasLeftover(title) || word('привычк[а-я]*').test(title)) return null;
   const loose = looseHour.exec(title);
   // «в 9 утра и в 18:00 таблетки»: времени два, а записали бы одно.
@@ -137,7 +143,20 @@ export function readTask(input: string, clock: Clock): Draft | string | null {
       action.date = null;
     }
   }
-  return { action, open };
+  // «раз в неделю убираться»: planner взял бы сегодняшний день недели.
+  if (parsed.recurrence?.freq === 'weekly' && !word('(?:пн|вт|ср|чт|пт|сб|вс)|(?:понедельник|вторник|сред|четверг|пятниц|суббот|воскресень|будн|выходн)[а-я]*').test(text)) {
+    action.recurrence = { ...parsed.recurrence, weekdays: [] };
+    action.date = null;
+    open.day = 'weekly';
+  }
+  return word('ночью').test(input) ? askNight({ action, open }) : { action, open };
+}
+
+/** «завтра ночью в 2»: это ночь на завтра или на послезавтра. */
+export function askNight(draft: Draft): Draft {
+  const { action, open } = draft;
+  if (action.kind !== 'task' || action.date === null || action.startTime === null || action.startTime >= '06:00' || action.recurrence !== null || open.bareHour) return draft;
+  return { action: { ...action, date: null }, open: { ...open, which: { isNight: true, near: action.date, next: addDays(action.date, 1) } } };
 }
 
 /** «23 декабря», сказанное 24-го: planner берёт следующий год, но вчера ближе. Год назван: спрашивать не о чем. */
@@ -263,6 +282,7 @@ function readOne(input: string, context: Context): Reading {
   }
   const isLabel = (marker: RegExp) => marker.test(rest) && (isCommand || isNew || after(marker).startsWith(':'));
 
+  if (!isQuoted && secondCommand.test(cleaned)) return unclear;
   if (markers.note.test(rest)) return own(readNote(after(markers.note).replace(/^[\s:,–—-]+/, ''), context));
   if (/^(?:в|во)\s+папк[уе]\s/iu.test(rest)) return own(readNote(rest, context));
   if (!isQuoted && [markers.goal, markers.habit, markers.project].some((marker) => marker.test(rest)) && isRemark(rest)) return unclear;
@@ -283,6 +303,16 @@ function readOne(input: string, context: Context): Reading {
   const task = readTask(body, context.clock);
   if (typeof task === 'string') return { type: 'say', text: `${task}. Поправь фразу и отправь ещё раз.`, again: true };
   if (task === null) return unclear;
+  // «завтра вечером» без дела: «вечером» это не название.
+  if (task.action.kind === 'task' && task.action.title && isTimeOnly(task.action.title)) {
+    const part = dayPart.exec(task.action.title)?.[0].toLowerCase();
+    if (!part || part !== task.action.title.toLowerCase()) return unclear;
+    task.action.title = '';
+    task.open.part = part;
+    task.open.time = true;
+  }
+  const deed = task.action.kind === 'task' ? task.action.title : '';
+  if (hasSecondDeed(deed) && !infinitive.test(deed)) return unclear;
   const length = body.split(/\s+/).length;
   // Рассуждение, а не запись: название из него вышло бы нелепым.
   if (length > 12 || chatty.test(body)) return unclear;

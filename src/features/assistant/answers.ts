@@ -1,9 +1,9 @@
 import { weekdayOf } from '@/lib/date';
 import { capital, findFolders, toEvening, type Clock, type Context, type Draft, type Question } from './draft';
-import { dayPart, isUnsure } from './guard';
-import { cleanTitle, readPhrase, readTask, siteOf } from './rules';
+import { dayPart, isTimeOnly, isUnsure } from './guard';
+import { askNight, cleanTitle, readPhrase, readTask, siteOf } from './rules';
 import type { TaskProposal } from './schema';
-import { word } from './speech';
+import { allHours, word } from './speech';
 
 /** Слова вокруг ответа: «давай лучше в пятницу». */
 const around = /(?<![\p{L}\p{N}])(?:давай(?:те)?|лучше|наверное|ну|пусть|будет|можно|да|нет|тогда|это|на|в|во|думаю|хорошо|ок|именно|скорее|а|запиши|как|пожалуйста)(?![\p{L}\p{N}])/giu;
@@ -13,7 +13,7 @@ const only = (text: string, pattern: string) => {
   return rest.includes('*') && !/[\p{L}\p{N}]/u.test(rest.replace(around, ' '));
 };
 const no = 'нет|неа|не\\s+надо|не\\s+нужно|ничего|никакой|никак';
-const isOnlyWhen = (title: string) => title.replace(around, '').replace(/[\s,.!–—-]/g, '') === '';
+const isOnlyWhen = (title: string) => title.replace(dayPart, ' ').replace(around, '').replace(/[\s,.!–—-]/g, '') === '';
 
 const withTask = (draft: Draft, change: Partial<TaskProposal>, open: Draft['open'] = {}): Draft =>
   draft.action.kind === 'task' ? { action: { ...draft.action, ...change }, open: { ...draft.open, ...open } } : draft;
@@ -24,18 +24,35 @@ const without = (draft: Draft, ...keys: (keyof Draft['open'])[]): Draft => {
   return { ...draft, open };
 };
 
+/** «семь вечера», «часов в 5», «15 30» на вопрос о часе: предлога и порядка слов от ответа не ждём. */
+function asClock(text: string, { id }: Question): string {
+  const line = text.replace(word('часов\\s+(?=в\\s)|(?:где-то|примерно)\\s+(?=в\\s)', 'iu'), '').replace(/^\s*часов\s+/iu, '').trim();
+  const isHour = id !== 'day' && new RegExp(`^(?:\\d{1,2}|${Object.keys(allHours).join('|')}|пол\\p{L}{4,}|половин[уае]|час)(?![\\p{L}\\p{N}])`, 'iu').test(line.replaceAll('ё', 'е'));
+  return isHour ? `в ${line}` : line;
+}
+
+/** Час, названный без «утра» и «вечера», после «вечером» или «утром». `null`: так не говорят, спросим. */
+function hourOfPart(part: string, hour: number): 'am' | 'pm' | null {
+  if (/утр/.test(part)) return hour >= 4 ? 'am' : null;
+  if (/вечер/.test(part)) return hour >= 4 ? 'pm' : null;
+  if (/ноч/.test(part)) return hour <= 5 ? 'am' : hour >= 10 ? 'pm' : null;
+  return hour <= 6 ? 'pm' : hour >= 10 ? 'am' : null;
+}
+const partRange = (part: string): [string, string] => (/утр/.test(part) ? ['04:00', '12:00'] : /вечер/.test(part) ? ['16:00', '24:00'] : /ноч/.test(part) ? ['00:00', '06:00'] : ['10:00', '18:00']);
+
 /** Ответ со своим днём или временем: «в пятницу в 10 утра». `null`: это не ответ о времени. */
 function mergeWhen(draft: Draft, question: Question, said: string, clock: Clock): Draft | null {
   if (draft.action.kind !== 'task') return null;
   // «нет, в 5»: ответ после «нет». Остальные отрицания это не выбор.
   const text = said.replace(/^\s*нет\s*[,.\s]\s*/iu, '');
   if (isUnsure(text)) return null;
-  const number = /^\d{1,2}$/.test(text.trim());
-  const answer = readTask(number ? (question.id === 'day' ? `${text} числа` : `в ${text}`) : text, clock);
+  const line = question.id === 'day' && /^\d{1,2}$/.test(text.trim()) ? `${text} числа` : asClock(text, question);
+  const answer = readTask(line, clock);
   if (answer === null || typeof answer === 'string' || answer.action.kind !== 'task' || !isOnlyWhen(answer.action.title)) return null;
   const { date, startTime, endTime, recurrence } = answer.action;
   const { which, bareHour, day, note, time } = answer.open;
   const hasDay = date !== null || which !== undefined || (day !== undefined && day !== 'any') || (day === 'any' && note !== undefined);
+  const part = dayPart.exec(answer.action.title)?.[0].toLowerCase();
   if (!hasDay && startTime === null && !time) return null;
 
   let next = without(draft, 'note');
@@ -47,18 +64,36 @@ function mergeWhen(draft: Draft, question: Question, said: string, clock: Clock)
     next = withTask(next, { date: offered?.value ?? date, recurrence: recurrence ?? (next.action as TaskProposal).recurrence }, offered ? {} : { ...(which && { which }), ...(day && { day }), ...(note && { note }) });
   }
   if (startTime !== null) {
-    next = without(next, 'time', 'maybeTime', 'bareHour', 'pastOk');
-    // «завтра утром пробежка» → «в 7»: слово из названия решает, утро ли это.
     const { title } = next.action as TaskProposal;
-    const part = dayPart.exec(title)?.[0].toLowerCase() ?? '';
-    const cleaned = capital(title.replace(dayPart, ' ').replace(/\s+/g, ' ').trim()) || title;
-    next = withTask(next, { startTime, endTime, title: cleaned }, bareHour ? { bareHour: true } : {});
-    const isMorning = /утр/.test(part);
-    if (bareHour && (isMorning || /вечер/.test(part)) && next.action.kind === 'task') {
-      next = { action: isMorning ? next.action : toEvening(next.action, clock), open: { ...next.open, bareHour: false } };
+    const { maybeTime } = next.open;
+    // «завтра утром пробежка» → «в 7»: слово из названия решает, утро ли это. «в 9» это время? → «в 16»: и то и другое час.
+    const known = next.open.part ?? dayPart.exec(title)?.[0].toLowerCase() ?? '';
+    const bare = title.replace(maybeTime?.text ?? '', ' ').replace(dayPart, ' ').replace(/\s+/g, ' ').trim();
+    next = without(next, 'time', 'maybeTime', 'bareHour', 'pastOk', 'part');
+    next = withTask(next, { startTime, endTime, title: capital(bare) || title }, bareHour ? { bareHour: true } : {});
+    const half = bareHour && known ? hourOfPart(known, Number(startTime.slice(0, 2))) : null;
+    if (half && next.action.kind === 'task') next = { action: half === 'am' ? next.action : toEvening(next.action, clock), open: { ...next.open, bareHour: false } };
+    return /ноч/.test(known) ? askNight(next) : next;
+  }
+  if (part) return withPart(next, part, clock);
+  // У встречи без часа и так есть свой вопрос, а названное несуществующее время спрашиваем заново.
+  return time && note ? withTask(next, {}, { time: true, note }) : next;
+}
+
+/** «сегодня вечером»: часть дня остаётся в том же черновике, дальше спросим час. */
+function withPart(draft: Draft, part: string, clock: Clock): Draft {
+  if (draft.action.kind !== 'task') return draft;
+  const { startTime } = draft.action;
+  if (startTime !== null && draft.open.bareHour) {
+    const half = hourOfPart(part, Number(startTime.slice(0, 2)));
+    if (half) {
+      const next: Draft = { action: half === 'am' ? draft.action : toEvening(draft.action, clock), open: { ...draft.open, bareHour: false } };
+      return /ноч/.test(part) ? askNight(next) : next;
     }
-  } else if (time) next = withTask(next, {}, { time: true, ...(note && { note }) });
-  return next;
+  }
+  const [from, to] = partRange(part);
+  if (startTime !== null && !draft.open.bareHour && startTime >= from && startTime < to) return draft;
+  return withTask(without(draft, 'bareHour', 'maybeTime', 'pastOk'), { startTime: null, endTime: null }, { time: true, part });
 }
 
 /** Выбор кнопкой. `cancel`: не записывать. */
@@ -85,8 +120,11 @@ export function choose(draft: Draft, question: Question, value: string, { clock,
       const title = cleanTitle(action.title.replace(text, ' '));
       return withTask(rest, { title, startTime: start, endTime: null }, hour >= 1 && hour <= 11 ? { bareHour: true } : {});
     }
-    case 'time':
-      return withTask(without(clean, 'time'), { startTime: null, endTime: null });
+    case 'time': {
+      // Часа нет, но «вечером» владелец сказал: слово не теряем.
+      const title = action.kind === 'task' ? action.title : '';
+      return withTask(without(clean, 'time', 'part'), { startTime: null, endTime: null, title: open.part ? `${title} ${open.part}` : title });
+    }
     case 'day':
       return withTask(value === 'none' ? without(clean, 'day', 'time') : without(clean, 'day'), { date: value === 'none' ? null : value });
     case 'which': {
@@ -146,6 +184,7 @@ export function readAnswer(draft: Draft, question: Question, text: string, conte
     }
     case 'title': {
       if (only(text, no)) return 'cancel';
+      if (isTimeOnly(text)) return null;
       if (only(text, 'не\\s+знаю|не\\s+помню|потом|неважно|что-нибудь')) return null;
       const reading = readPhrase(text, context);
       if (reading.type === 'say') return null;
@@ -167,7 +206,8 @@ export function readAnswer(draft: Draft, question: Question, text: string, conte
     }
     case 'isTime':
       if (only(text, 'нет|не\\s+время|(?:часть\\s+)?названи[а-я]*')) return pick('no');
-      return only(text, 'да|время|ага|верно') ? pick('yes') : null;
+      if (only(text, 'да|время|ага|верно')) return pick('yes');
+      return /^\s*нет/iu.test(text) ? null : mergeWhen(draft, question, text, clock);
     case 'time':
       if (only(text, 'без\\s+времени|неважно|не\\s+важно|не\\s+знаю|весь\\s+день|нет')) return pick('none');
       return mergeWhen(draft, question, text, clock);
@@ -177,6 +217,13 @@ export function readAnswer(draft: Draft, question: Question, text: string, conte
       return mergeWhen(draft, question, text, clock);
     }
     case 'which': {
+      if (open.which?.isNight) {
+        const { near, next } = open.which;
+        const day = /^\D*(\d{1,2})\D*$/.exec(text)?.[1];
+        const found = [near, next].findIndex((date) => day !== undefined && Number(date.slice(8)) === Number(day));
+        if (found >= 0 && isTimeOnly(text) && !isUnsure(text)) return pick(found === 0 ? 'near' : 'next');
+        return either(['near', 'перв[а-я]+'], ['next', 'втор[а-я]+|следующ[а-я]*'], 'ночь');
+      }
       if (open.which?.weekday === undefined) {
         return either(['near', 'прошедш[а-я]*|эт(?:от|о|а)'], ['next', 'следующ[а-я]*|будущ[а-я]*'], 'год[ау]?|дата|день') ?? mergeWhen(draft, question, text, clock);
       }
