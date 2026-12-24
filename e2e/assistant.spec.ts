@@ -176,7 +176,11 @@ test('сложная фраза через Claude: запись, негодны�
   await openChat(page);
   const phrase = 'мне кажется, хорошо бы нам в конце января всем вместе собраться';
   await send(page, phrase);
+  await expect(log(page)).toContainText('Записать так?');
   await expect(log(page)).toContainText('суббота, 30 января 2027 года');
+  expect(await taskCount(page)).toBe(0);
+  await chat(page).getByRole('button', { name: 'Записать', exact: true }).click();
+  await expect(log(page)).toContainText('Добавил');
   expect(await taskCount(page)).toBe(1);
 
   reply = { question: null, actions: [{ kind: 'deleteEverything' }] };
