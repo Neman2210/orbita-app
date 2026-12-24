@@ -72,7 +72,7 @@ function openPhone(...marks: string[]) {
       marks: () => Promise.resolve([...kept]),
       showsNotes: () => Promise.resolve(false),
     },
-    runtime.whenFresh,
+    (signal) => runtime.whenFresh(signal),
     20,
   );
   void runtime.start();
