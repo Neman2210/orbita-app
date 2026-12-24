@@ -22,6 +22,7 @@ export const createElectronPlatform = (bridge: OrbitaBridge): Platform => ({
   campus: { available: true, ...bridge.campus },
   http: { available: true, request: (input) => request(bridge.http, input) },
   desktop: bridge.desktop,
+  speech: { kind: 'system', openTyping: () => bridge.speech.openTyping() },
   openTarget: (target) =>
     target.kind === 'url' ? bridge.launcher.openUrl(target.url) : bridge.launcher.openItem(target.id),
   getAppVersion: bridge.getAppVersion,

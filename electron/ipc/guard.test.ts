@@ -33,6 +33,7 @@ it('виджету открыты только ярлык, ссылка и ра�
   handle('campus:get', [z.string()], run);
   handle('campus:open-login', [], run);
   handle('background:get', [], run);
+  handle('speech:open-typing', [], run);
   handle('widgets:remove', [z.string()], run);
   handle('launcher:pick-program', [z.string()], run);
   handle('desktop:set-close-to-tray', [z.boolean()], run);

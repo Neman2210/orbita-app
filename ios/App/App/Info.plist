@@ -41,6 +41,10 @@
 	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Чтобы записать твою просьбу голосом. Микрофон включается только по кнопке.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Чтобы превратить сказанное в текст. Если iPhone не умеет распознавать русский сам, звук обработает Apple.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

@@ -31,6 +31,7 @@ export interface OrbitaBridge {
     request(id: string, request: Omit<HttpRequest, 'signal'>): Promise<HttpResponse | Failure>;
     cancel(id: string): Promise<void>;
   };
+  speech: { openTyping(): Promise<ActionResult> };
   desktop: DesktopApi;
   getAppVersion: () => Promise<string>;
   openSection: (path: string) => Promise<void>;
@@ -91,6 +92,7 @@ export interface Channels {
   'campus:logout': { args: []; result: ActionResult };
   'http:request': { args: [id: string, request: Omit<HttpRequest, 'signal'>]; result: HttpResponse | Failure };
   'http:cancel': { args: [id: string]; result: void };
+  'speech:open-typing': { args: []; result: ActionResult };
 }
 
 export type Channel = keyof Channels;

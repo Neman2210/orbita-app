@@ -245,6 +245,8 @@ it('Info.plist: русский язык, Telegram, экран запуска и�
     UIUserInterfaceStyle: 'Dark',
     CFBundleURLTypes: [{ CFBundleURLName: config.appId, CFBundleURLSchemes: ['orbita'] }],
   });
+  // Без этих строк система закрывает приложение при первом обращении к микрофону.
+  for (const key of ['NSMicrophoneUsageDescription', 'NSSpeechRecognitionUsageDescription']) expect(info[key], key).toMatch(/[а-я]/);
   // Обычный http и местная сеть остаются закрыты системой.
   expect(info).not.toHaveProperty('NSAppTransportSecurity');
   const widgets = plist(`${app}/Widgets/Info.plist`);

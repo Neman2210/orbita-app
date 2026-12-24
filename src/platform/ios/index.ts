@@ -1,7 +1,7 @@
 import { App } from '@capacitor/app';
-import type { ActionResult, HttpRequest, OpenTarget, Platform } from '../types';
+import type { ActionResult, HttpRequest, OpenTarget, Platform, SpeechEvents } from '../types';
 import { onWidgetLink } from './links';
-import { campusMessages, failureOf, loginMessages, openMessages } from './messages';
+import { campusMessages, failureOf, loginMessages, openMessages, speechMessages, type ProblemCode } from './messages';
 import { native, type NativeResult } from './native';
 import { decodePage } from './text';
 
@@ -30,6 +30,31 @@ async function request({ signal, ...input }: HttpRequest) {
   } finally {
     signal?.removeEventListener('abort', cancel);
   }
+}
+
+/** Итог приходит один раз, что бы ни ответил телефон. */
+function listen(events: SpeechEvents): () => void {
+  const id = crypto.randomUUID();
+  let isDone = false;
+  const finish = (report: () => void) => {
+    if (isDone) return;
+    isDone = true;
+    report();
+  };
+  const fail = (code: ProblemCode) => finish(() => events.onFail(failureOf({ code }, speechMessages)));
+  native
+    .speechStart({ id }, (event) => {
+      if (isDone) return;
+      // Без события приходит только ошибка самого моста.
+      if (!event) fail('failed');
+      else if (event.type === 'text') events.onText(event.text);
+      else if (event.type === 'end') finish(() => events.onEnd(event.text));
+      else fail(event.code);
+    })
+    .catch(() => fail('failed'));
+  return () => {
+    if (!isDone) native.speechStop({ id }).catch(() => fail('failed'));
+  };
 }
 
 /** Сборный виджет «Мой день», `kind` в ios/App/Widgets/BoardWidget.swift. Заметки показывает только он. */
@@ -66,6 +91,7 @@ export const iosPlatform: Platform = {
     logout: async () => loginResult(await native.campusLogout()),
   },
   http: { available: true, request },
+  speech: { kind: 'listen', listen },
   openTarget: open,
   phoneWidgets: {
     async publish(snapshot, settled) {
