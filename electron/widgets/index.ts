@@ -4,10 +4,11 @@ import { app, BrowserWindow, screen, type Rectangle, type WebContents } from 'el
 import { z } from 'zod';
 import {
   todayPage,
-  widgetOpacity,
+  type ActionResult,
   type DesktopWidgetsState,
   type TypingTile,
   type WidgetShift,
+  type WidgetLook,
   type WidgetWindowState,
 } from '../../src/platform/types.ts';
 import { hidden } from '../desktop/env.ts';
@@ -16,11 +17,31 @@ import { appUrl } from '../origin.ts';
 import { widgetsEvent, widgetStateEvent } from '../shared/bridge.ts';
 import { glassFor, useGlass } from './glass.ts';
 import { allowFocus, createLayer, letGo } from './layer.ts';
-import { freeSpot, homeScreen, isPage, moveToScreen, onWholeScreen, put, resolve, shifted, withSize, type Screen } from './places.ts';
-import { maxWidgets, opacity, openStore, widgetName, widgetSize, type Item } from './store.ts';
+import {
+  dragged,
+  homeScreen,
+  isPage,
+  landing,
+  layoutOf,
+  moveToScreen,
+  nudge,
+  put,
+  tidied,
+  toCells,
+  withNew,
+  withSize,
+  type Screen,
+} from './places.ts';
+import { background, initialLook, keepOldFile, maxWidgets, opacity, openStore, widgetName, widgetSize, type Item, type Saved } from './store.ts';
+import { createEditTools } from './tools.ts';
 
 const distance = z.number().min(-20_000).max(20_000);
-const shiftSchema: z.ZodType<WidgetShift> = z.strictObject({ mode: z.enum(['move', 'resize', 'left']), dx: distance, dy: distance });
+const shiftSchema: z.ZodType<WidgetShift> = z.strictObject({
+  mode: z.enum(['move', 'resize', 'left']),
+  dx: distance,
+  dy: distance,
+  cells: z.boolean().optional(),
+});
 const tileSchema: z.ZodType<TypingTile> = z.strictObject({
   widget: widgetName,
   size: widgetSize,
@@ -30,6 +51,10 @@ const tileSchema: z.ZodType<TypingTile> = z.strictObject({
   height: distance,
 });
 const itemId = z.uuid();
+
+const done: ActionResult = { ok: true };
+const noRoom = (message: string): ActionResult => ({ ok: false, reason: 'no-room', message });
+const crowded = 'Все виджеты не помещаются. Убери лишний или выбери размер меньше.';
 
 interface Live {
   window: BrowserWindow;
@@ -53,7 +78,7 @@ const screensNow = (): Screen[] => {
   return screen.getAllDisplays().map(({ id, label, workArea }) => ({ id: String(id), label, workArea, primary: id === primary }));
 };
 
-const urlOf = ({ widget, size, opacity: density }: Pick<Item, 'widget' | 'size' | 'opacity'>) =>
+const urlOf = ({ widget, size }: Pick<Item, 'widget' | 'size'>, { opacity: density }: WidgetLook) =>
   appUrl(`/widget/${widget}?${new URLSearchParams({ size, transparent: '1', opacity: String(density) }).toString()}`);
 
 /** Виджеты на рабочем столе: по окну на каждый. Показывает сохранённые и принимает команды из настроек и самих окон. */
@@ -61,6 +86,8 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
   const file = openStore();
   const live = new Map<string, Live>();
   let items: Item[] = [];
+  let look = initialLook;
+  let before: Saved['before'] = null;
   let typing: Typing | null = null;
   let editing = false;
   let quitting = false;
@@ -79,27 +106,40 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
     return [...all.filter((one) => !isPage(one)), ...all.filter(isPage)].map(({ window }) => window);
   }
 
+  const spotsNow = () => layoutOf(items, screensNow());
+  /** Своё у виджета важнее общего. */
+  const lookOf = (item: Item): WidgetLook => ({ background: item.background ?? look.background, opacity: item.opacity ?? look.opacity });
+
   const stateOf = (item: Item, bounds: Rectangle): WidgetWindowState => ({
     placed: live.get(item.id)?.placed ?? false,
     typing: false,
     size: item.size,
-    opacity: item.opacity,
+    look: lookOf(item),
     editing,
+    canRestore: before !== null,
     background: glassFor(bounds),
   });
+  const pageLook = () => {
+    const page = items.find(isPage);
+    return page ? lookOf(page) : look;
+  };
   const typingState = ({ window, size }: Typing): WidgetWindowState => ({
     placed: true,
     typing: true,
     size,
-    opacity: items.find(isPage)?.opacity ?? widgetOpacity.initial,
+    look: pageLook(),
     editing: false,
+    canRestore: false,
     background: glassFor(window.getBounds()),
   });
 
   const listState = (): DesktopWidgetsState => {
     const screens = screensNow();
+    const spots = layoutOf(items, screens);
     return {
       editing,
+      look,
+      canRestore: before !== null,
       blocked: layer.blocked(),
       screens: screens.map(({ id, label, primary }, index) => ({
         id,
@@ -110,7 +150,9 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
         widget: item.widget,
         size: item.size,
         opacity: item.opacity,
-        screen: resolve(item, screens)?.screen.id ?? '',
+        background: item.background,
+        screen: spots.get(item.id)?.screen.id ?? '',
+        noRoom: spots.get(item.id)?.bounds === null,
         away: !homeScreen(item, screens),
       })),
     };
@@ -183,7 +225,7 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
     const page = isPage(item);
     const window = createFrame(bounds, false, () => {
       const current = items.find(({ id }) => id === item.id);
-      return current ? urlOf(current) : null;
+      return current ? urlOf(current, lookOf(current)) : null;
     });
     const opened: Live = { window, widget: item.widget, start: null, placed: hidden };
     window.on('closed', () => {
@@ -195,7 +237,11 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
       letGo(window);
       layer.sink();
     });
-    window.on('focus', () => layer.sink());
+    window.on('focus', () => {
+      layer.sink();
+      // Нажатие в правке поднимает виджет, а панель с «Готово» должна остаться выше.
+      if (editing) tools.raise();
+    });
     const ready = () => {
       if (!hidden) void layer.ready().then(show);
     };
@@ -206,7 +252,7 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
       if (window.isDestroyed()) return;
       window.showInactive();
       const now = items.find(({ id }) => id === item.id);
-      placeWindow(window, (now && boundsOf(now)) ?? bounds);
+      placeWindow(window, (now && spotsNow().get(now.id)?.bounds) ?? bounds);
       if (editing) putOnTop();
       layer.sink();
       void layer.placed().then(() => {
@@ -215,7 +261,7 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
       });
     };
     if (editing && !page) allowFocus(window);
-    void window.loadURL(urlOf(item)).catch(() => undefined);
+    void window.loadURL(urlOf(item, lookOf(item))).catch(() => undefined);
     return opened;
   }
 
@@ -225,6 +271,22 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
       window.setAlwaysOnTop(true);
       window.moveTop();
     }
+    tools.raise();
+  }
+
+  const tools = createEditTools(createFrame, placeWindow);
+  /** Монитор, где только что нажали «Править»: его панель сразу получает фокус, и работает Escape. */
+  let startedOn: string | null = null;
+
+  /** Панель правки стоит на каждом мониторе, где есть виджеты. */
+  function showTools(): void {
+    if (!editing) {
+      tools.show([], null);
+      return;
+    }
+    const used = new Set([...spotsNow().values()].map(({ screen: { id } }) => id));
+    tools.show(screensNow().filter(({ id }) => used.has(id)), startedOn);
+    startedOn = null;
   }
 
   /** Поле ввода со страницы «Сегодня»: то же самое, но в окне, которому можно отдать фокус. */
@@ -247,7 +309,7 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
       if (!hidden) typing.window.show();
       return;
     }
-    const url = () => urlOf({ widget, size: opened.size, opacity: typingState(opened).opacity });
+    const url = () => urlOf({ widget, size: opened.size }, pageLook());
     const window = createFrame(bounds, true, url);
     const opened: Typing = { window, widget, size };
     typing = opened;
@@ -285,21 +347,27 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
     if (items.length === 0) editing = false;
     if (!items.some(isPage)) closeTyping();
     useGlass(items.length > 0, pushStates);
-    const screens = screensNow();
+    const spots = spotsNow();
     for (const item of items) {
-      const place = resolve(item, screens);
-      if (!place) continue;
+      const bounds = spots.get(item.id)?.bounds;
       const current = live.get(item.id);
-      if (!current) {
-        live.set(item.id, open(item, place.bounds));
+      if (!bounds) {
+        // На этом мониторе места нет. Освободится, и окно откроется снова.
+        live.delete(item.id);
+        current?.window.destroy();
         continue;
       }
-      if (!current.start) placeWindow(current.window, place.bounds);
+      if (!current) {
+        live.set(item.id, open(item, bounds));
+        continue;
+      }
+      if (!current.start) placeWindow(current.window, bounds);
       if (current.widget !== item.widget) {
         current.widget = item.widget;
-        void current.window.loadURL(urlOf(item)).catch(() => undefined);
+        void current.window.loadURL(urlOf(item, lookOf(item))).catch(() => undefined);
       }
     }
+    showTools();
     pushStates();
     layer.sink();
   }
@@ -310,24 +378,45 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
       if (window) window.webContents.send(widgetStateEvent, stateOf(item, window.getBounds()));
     }
     typing?.window.webContents.send(widgetStateEvent, typingState(typing));
+    for (const panel of tools.panels()) panel.webContents.send(widgetStateEvent, panelState());
     const main = getMainWindow();
     if (main && !main.isDestroyed()) main.webContents.send(widgetsEvent, listState());
   }
 
-  async function save(edit: (current: Item[]) => Item[]): Promise<void> {
+  const panelState = (): WidgetWindowState => ({
+    placed: true,
+    typing: false,
+    size: 'S',
+    look,
+    editing,
+    canRestore: before !== null,
+    background: null,
+  });
+
+  async function save(edit: (current: Saved) => Saved): Promise<void> {
     try {
-      ({ items } = await file.update((current) => ({ items: edit(current.items) })));
+      ({ items, look, before } = await file.update((current) => ({ ...edit(current), version: 2 })));
     } finally {
       // Не сохранилось: окна возвращаются туда, где стояли.
       if (!quitting) render();
     }
   }
-  const change = (id: string, edit: (item: Item) => Item) =>
-    save((current) => current.map((item) => (item.id === id ? edit(item) : item)));
+  /** Правка мест. После неё прежняя раскладка уже ни к чему. `null`: места нет, ничего не меняется. */
+  async function rearrange(edit: (current: Item[], screens: Screen[]) => Item[] | null, message: string): Promise<ActionResult> {
+    let fits = true;
+    await save((current) => {
+      const next = edit(current.items, screensNow());
+      fits = next !== null;
+      return next ? { ...current, items: next, before: null } : current;
+    });
+    return fits ? done : noRoom(message);
+  }
 
   function setEditing(next: boolean): void {
     if (editing === next || (next && items.length === 0)) return;
     editing = next;
+    const main = getMainWindow();
+    startedOn = next && main?.isVisible() ? String(screen.getDisplayMatching(main.getBounds()).id) : null;
     typing?.window.hide();
     for (const current of live.values()) current.start = null;
     if (!hidden && next) putOnTop();
@@ -342,45 +431,77 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
     if (!next) active?.setFocusable(false);
   }
 
-  const boundsOf = (item: Item) => resolve(item, screensNow())?.bounds;
-  const shift = (id: string, by: WidgetShift) =>
-    change(id, (item) => {
-      const bounds = boundsOf(item);
-      return bounds ? put(item, shifted(item, bounds, by, screensNow()), screensNow()) : item;
+  const shift = async (id: string, by: WidgetShift) => void (await rearrange((current, screens) => nudge(current, id, by, screens), ''));
+  const resize = (id: string, size: Item['size']) =>
+    rearrange((current, screens) => withSize(current, id, size, screens), 'Для этого размера не хватает места.');
+  const remove = (id: string) =>
+    save((current) => ({ ...current, items: toCells(current.items, screensNow()).filter((item) => item.id !== id), before: null }));
+
+  async function tidy(): Promise<ActionResult> {
+    let fits = true;
+    await save((current) => {
+      const next = tidied(current.items, screensNow());
+      fits = next !== null;
+      // Уже ровно: прежняя раскладка, если её ещё можно вернуть, остаётся.
+      if (!next || JSON.stringify(next) === JSON.stringify(toCells(current.items, screensNow()))) return current;
+      return { ...current, items: next, before: current.items.map(({ id, home, places }) => ({ id, home, places })) };
     });
-  const remove = (id: string) => save((current) => current.filter((item) => item.id !== id));
+    return fits ? done : noRoom(crowded);
+  }
+  const restore = () =>
+    save((current) => ({
+      ...current,
+      items: current.items.map((item) => ({ ...item, ...current.before?.find(({ id }) => id === item.id) })),
+      before: null,
+    }));
 
   handle('widgets:get', [], listState);
-  handle('widgets:add', [widgetName, widgetSize], async (widget, size) => {
+  handle('widgets:add', [widgetName, widgetSize, z.boolean()], (widget, size, everything) => {
     if (items.length >= maxWidgets) throw new Error('Виджетов слишком много');
-    const page = widget === todayPage;
-    const screens = screensNow();
     const main = getMainWindow();
     const near = main && String(screen.getDisplayMatching(main.getBounds()).id);
-    const target = screens.find(({ id }) => id === near) ?? screens[0];
-    if (!target) throw new Error('Монитор не найден');
-    await save((current) => {
-      if (page && current.some(isPage)) return current;
-      // Виджеты лежат поверх страницы «Сегодня», места она не занимает.
-      const taken = current.filter((item) => !isPage(item)).flatMap((item) => resolve(item, screens)?.bounds ?? []);
-      const blank: Item = { id: randomUUID(), widget, size, opacity: widgetOpacity.initial, home: target.id, places: {} };
-      return [...current, page ? onWholeScreen(blank, target) : put(blank, freeSpot(size, target, taken), screens)];
-    });
+    return rearrange((current, screens) => {
+      const target = screens.find(({ id }) => id === near) ?? screens[0];
+      if (!target) throw new Error('Монитор не найден');
+      if (widget === todayPage && current.some(isPage)) return current;
+      const blank: Item = { id: randomUUID(), widget, size, opacity: null, background: null, home: target.id, places: {} };
+      return withNew(current, blank, target, screens) ?? (everything ? tidied(current, screens, blank) : null);
+    }, everything ? crowded : 'На рабочем столе нет свободного места.');
   });
   handle(
     'widgets:update',
-    [itemId, z.strictObject({ widget: widgetName, size: widgetSize, opacity, screen: z.string().max(40) }).partial()],
-    (id, { screen: target, size, ...look }) =>
-      change(id, (item) => {
-        if ((look.widget !== undefined || size !== undefined) && (isPage(item) || look.widget === todayPage)) {
-          throw new Error('Страницу «Сегодня» на виджет не меняют');
-        }
-        const sized = withSize({ ...item, ...look }, size ?? item.size);
-        return target === undefined ? sized : moveToScreen(sized, target, screensNow());
-      }),
+    [
+      itemId,
+      z
+        .strictObject({ widget: widgetName, size: widgetSize, opacity: opacity.nullable(), background: background.nullable(), screen: z.string().max(40) })
+        .partial(),
+    ],
+    async (id, { screen: target, size, ...change }) => {
+      const page = items.some((item) => item.id === id && isPage(item));
+      if ((change.widget !== undefined || size !== undefined) && (page || change.widget === todayPage)) {
+        throw new Error('Страницу «Сегодня» на виджет не меняют');
+      }
+      if (size !== undefined) {
+        const result = await resize(id, size);
+        if (!result.ok) return result;
+      }
+      if (target !== undefined) {
+        const result = await rearrange((current, screens) => moveToScreen(current, id, target, screens), 'На том мониторе нет свободного места.');
+        if (!result.ok) return result;
+      }
+      if (Object.keys(change).length > 0) {
+        await save((current) => ({ ...current, items: current.items.map((item) => (item.id === id ? { ...item, ...change } : item)) }));
+      }
+      return done;
+    },
+  );
+  handle('widgets:set-look', [z.strictObject({ background, opacity }).partial()], (change) =>
+    save((current) => ({ ...current, look: { ...current.look, ...change } })),
   );
   handle('widgets:shift', [itemId, shiftSchema], shift);
   handle('widgets:remove', [itemId], remove);
+  handle('widgets:arrange', [], tidy);
+  handle('widgets:restore', [], restore);
   handle('widgets:set-editing', [z.boolean()], setEditing);
 
   const own = (sender: WebContents): { item: Item; current: Live } => {
@@ -397,24 +518,49 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
   };
   handleWidget('widget:get', [], (sender) => {
     if (typing?.window.webContents === sender) return typingState(typing);
+    if (tools.isPanel(sender)) return panelState();
     const { item, current } = own(sender);
     return stateOf(item, current.window.getBounds());
   });
-  handleWidget('widget:drag', [shiftSchema, z.boolean()], async (sender, by, done) => {
+  handleWidget('widget:drag', [shiftSchema, z.boolean()], async (sender, by, finished) => {
+    if (tools.isPanel(sender)) {
+      tools.drag(sender, by, finished);
+      return;
+    }
     const { item, current } = edited(sender);
-    current.start ??= boundsOf(item) ?? current.window.getBounds();
-    const bounds = shifted(item, current.start, by, screensNow());
-    if (!done) {
+    if (by.cells) {
+      await shift(item.id, by);
+      return;
+    }
+    const screens = screensNow();
+    const spot = layoutOf(items, screens).get(item.id);
+    if (!spot?.bounds) return;
+    const isStart = current.start === null;
+    current.start ??= spot.bounds;
+    const bounds = dragged(item, spot, current.start, by);
+    if (!finished) {
+      if (isStart && !hidden) current.window.moveTop();
       placeWindow(current.window, bounds);
+      if (!isPage(item)) tools.shadow(landing(items, item.id, bounds, by.mode, screens)?.bounds ?? null, current.window);
+      if (isStart) tools.raise();
       sender.send(widgetStateEvent, stateOf(item, bounds));
       return;
     }
+    tools.shadow(null);
     current.start = null;
-    await change(item.id, (saved) => put(saved, bounds, screensNow()));
+    // Перенос отменили или не сдвинули: раскладка до «Разложить ровно» остаётся.
+    if (by.dx === 0 && by.dy === 0) render();
+    else await rearrange((all, now) => put(all, item.id, bounds, by.mode, now), '');
   });
-  handleWidget('widget:resize', [widgetSize], (sender, size) => change(edited(sender).item.id, (item) => withSize(item, size)));
+  handleWidget('widget:resize', [widgetSize], (sender, size) => resize(edited(sender).item.id, size));
   handleWidget('widget:remove', [], (sender) => remove(edited(sender).item.id));
   handleWidget('widget:finish-editing', [], () => setEditing(false));
+  /** Раскладывает все виджеты только панель, и только пока идёт правка. */
+  const onPanel = (sender: WebContents) => {
+    if (!editing || !tools.isPanel(sender)) throw new Error('Это делает панель правки');
+  };
+  handleWidget('widget:arrange', [], (sender) => (onPanel(sender), tidy()));
+  handleWidget('widget:restore', [], (sender) => (onPanel(sender), restore()));
   handleWidget('widget:focus', [], (sender) => {
     // Окно для ввода активно и так.
     if (typing?.window.webContents === sender) return;
@@ -456,9 +602,17 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
   screen.on('display-metrics-changed', relayout);
 
   try {
-    ({ items } = await file.read());
+    const saved = await file.read();
+    ({ items, look, before } = saved);
+    if (saved.version === 1 && items.length > 0) await adopt();
   } catch {
     console.error('Не удалось прочитать виджеты рабочего стола');
   }
   render();
+
+  /** Первый запуск с сеткой: прежний файл откладывается, места переходят в клетки. */
+  async function adopt(): Promise<void> {
+    await keepOldFile();
+    ({ items, look, before } = await file.update((current) => ({ ...current, version: 2, items: toCells(current.items, screensNow()) })));
+  }
 }

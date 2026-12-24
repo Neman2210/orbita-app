@@ -138,9 +138,10 @@ test('правка поднимает виджеты над окнами, «Го
     const view = browser.contexts()[0]?.pages().find((page) => !page.url().includes('/widget/'));
     if (!view) throw new Error('Нет главного окна');
     const run = (action: 'edit' | 'done' | 'add') =>
-      view.evaluate((what) => {
+      view.evaluate(async (what) => {
         const widgets = window.orbita?.desktop.widgets;
-        return what === 'add' ? widgets?.add('today-plan', 'S') : widgets?.setEditing(what === 'edit');
+        if (what === 'add') await widgets?.add('today-plan', 'S', false);
+        else await widgets?.setEditing(what === 'edit');
       }, action);
     for (const start of ['lower', 'raise'] as const) {
       const resting = start === 'lower' ? under : [first, second, 'стол', 'первое', 'второе'];

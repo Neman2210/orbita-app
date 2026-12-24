@@ -46,10 +46,13 @@ const bridge: OrbitaBridge = {
     // Чужие каналы main отклоняет сам: окно виджета и главное окно получают один и тот же мост.
     widgets: {
       get: () => call('widgets:get'),
-      add: (widget, size) => call('widgets:add', widget, size),
+      add: (widget, size, rearrange) => call('widgets:add', widget, size, rearrange),
       update: (id, change) => call('widgets:update', id, change),
       shift: (id, shift) => call('widgets:shift', id, shift),
       remove: (id) => call('widgets:remove', id),
+      setLook: (change) => call('widgets:set-look', change),
+      arrange: () => call('widgets:arrange'),
+      restore: () => call('widgets:restore'),
       setEditing: (editing) => call('widgets:set-editing', editing),
       onChange: subscribe(widgetsEvent),
     },
@@ -59,6 +62,8 @@ const bridge: OrbitaBridge = {
       resize: (size) => call('widget:resize', size),
       remove: () => call('widget:remove'),
       finishEditing: () => call('widget:finish-editing'),
+      arrange: () => call('widget:arrange'),
+      restore: () => call('widget:restore'),
       focus: () => call('widget:focus'),
       type: (tile) => call('widget:type', tile),
       onState: subscribe(widgetStateEvent),

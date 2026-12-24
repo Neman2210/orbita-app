@@ -1,11 +1,38 @@
 import type { Rectangle } from 'electron';
 import { todayPage, type DesktopWidgetSize, type WidgetShift } from '../../src/platform/types.ts';
+import {
+  arrange,
+  boundsOf,
+  cellAt,
+  drop,
+  firstFree,
+  gridOf,
+  nearestFree,
+  settle,
+  spans,
+  step,
+  stretch,
+  type Cell,
+  type Entry,
+  type Grid,
+  type Moved,
+  type Wish,
+} from './grid.ts';
 
-/** Место от угла рабочей области монитора, без панели задач. */
-export interface Place extends Rectangle {
+/** Место в пикселях от угла рабочей области: страница «Сегодня» и файлы до появления сетки. */
+export interface PixelPlace extends Rectangle {
   /** Название монитора: после переподключения Windows может дать ему другой номер. */
   label: string;
 }
+
+/** Место виджета в клетках. */
+export interface CellPlace extends Cell {
+  /** Сколько клеток было на мониторе: при другом разрешении место считается заново. */
+  grid: Pick<Grid, 'cols' | 'rows'>;
+  label: string;
+}
+
+export type Place = PixelPlace | CellPlace;
 
 export interface Screen {
   id: string;
@@ -15,6 +42,7 @@ export interface Screen {
 }
 
 export interface Placement {
+  id: string;
   widget: string;
   size: DesktopWidgetSize;
   /** Монитор, который выбрал владелец. Не меняется, пока он отключён. */
@@ -23,42 +51,34 @@ export interface Placement {
   places: Record<string, Place>;
 }
 
-type Range = readonly [min: number, initial: number, max: number];
-interface Limits {
-  width: Range;
-  height: Range;
-}
-
-/** Пределы размера окна в пикселях экрана. */
-export const sizeLimits: Record<DesktopWidgetSize, Limits> = {
-  S: { width: [240, 320, 440], height: [180, 200, 320] },
-  M: { width: [340, 400, 620], height: [260, 300, 520] },
-  L: { width: [400, 460, 820], height: [400, 460, 800] },
-  XL: { width: [700, 860, 1300], height: [400, 440, 900] },
-};
-
 /** Больше любого монитора: при показе обрезается по рабочей области, поэтому новое разрешение страница тоже займёт целиком. */
 const whole = 20_000;
-/** Страница «Сегодня»: от узкой колонки до всего монитора. */
-export const pageLimits: Limits = { width: [390, whole, whole], height: [320, whole, whole] };
+/** Наименьшая страница «Сегодня»: узкая колонка. */
+const leastPage = { width: 390, height: 320 };
+/** Обычные размеры окон до появления сетки: по ним видно, во сколько раз владелец их растянул. */
+const oldSizes: Record<DesktopWidgetSize, { width: number; height: number }> = {
+  S: { width: 320, height: 200 },
+  M: { width: 400, height: 300 },
+  L: { width: 460, height: 460 },
+  XL: { width: 860, height: 440 },
+};
 
 export const isPage = ({ widget }: Pick<Placement, 'widget'>): boolean => widget === todayPage;
-const limitsOf = (item: Placement) => (isPage(item) ? pageLimits : sizeLimits[item.size]);
+const isCells = (place: Place): place is CellPlace => 'grid' in place;
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max));
-const within = ([min, , max]: Range, value: number) => clamp(Math.round(value), min, max);
 
 /** `home` приходит из файла: «constructor» нашёлся бы у любого объекта. */
 const placeOn = (places: Placement['places'], id: string): Place | undefined => (Object.hasOwn(places, id) ? places[id] : undefined);
 
 /** Монитор владельца: тот же номер, а если номер сменился, единственный монитор с тем же названием. */
-export function homeScreen({ home, places }: Placement, screens: readonly Screen[]): Screen | undefined {
+export function homeScreen({ home, places }: Pick<Placement, 'home' | 'places'>, screens: readonly Screen[]): Screen | undefined {
   const label = placeOn(places, home)?.label;
   const namesakes = label ? screens.filter((screen) => screen.label === label) : [];
   return screens.find(({ id }) => id === home) ?? (namesakes.length === 1 ? namesakes[0] : undefined);
 }
 
-function fit(place: Rectangle, { workArea }: Screen): Rectangle {
+function fitPage(place: Rectangle, { workArea }: Screen): Rectangle {
   const width = Math.min(place.width, workArea.width);
   const height = Math.min(place.height, workArea.height);
   return {
@@ -69,50 +89,81 @@ function fit(place: Rectangle, { workArea }: Screen): Rectangle {
   };
 }
 
+/** Где окно сейчас. */
+export interface Spot {
+  screen: Screen;
+  grid: Grid;
+  /** `null` у страницы «Сегодня» и у виджета, которому не хватило места. */
+  cell: Cell | null;
+  /** `null`: места на мониторе нет, окно не показывается. */
+  bounds: Rectangle | null;
+}
+
+function wishOf(item: Placement, screen: Screen, grid: Grid): Wish {
+  const { id, size } = item;
+  const place = placeOn(item.places, screen.id) ?? placeOn(item.places, item.home);
+  if (!place) return { id, size, cell: null, from: grid };
+  if (isCells(place)) {
+    const { col, row, cols, rows } = place;
+    return { id, size, cell: { col, row, cols, rows }, from: place.grid };
+  }
+  const old = oldSizes[size];
+  const { col, row } = cellAt(grid, { ...place, x: place.x + screen.workArea.x, y: place.y + screen.workArea.y });
+  const span = { cols: (place.width / old.width) * spans[size].cols, rows: (place.height / old.height) * spans[size].rows };
+  // Дробь нарочно остаётся и у ровного места: оно всё равно выбрано не по сетке.
+  return { id, size, cell: { col: col + 1e-6, row, ...span }, from: grid };
+}
+
 /**
- * Где виджет сейчас. Сохранённое место здесь не меняется: вернётся монитор или прежнее разрешение,
- * вернётся и место.
+ * Где стоят все окна. Сохранённые места здесь не меняются: вернётся монитор или прежнее разрешение, вернётся и раскладка.
  */
-export function resolve(item: Placement, screens: readonly Screen[]): { screen: Screen; bounds: Rectangle } | null {
-  const home = homeScreen(item, screens);
-  const screen = home ?? screens.find(({ primary }) => primary) ?? screens[0];
-  if (!screen) return null;
-  const { width, height } = limitsOf(item);
-  const place =
-    placeOn(item.places, screen.id) ??
-    // На чужом мониторе страница занимает его целиком, а не место, подобранное под свой.
-    (isPage(item) ? undefined : placeOn(item.places, item.home)) ?? { x: 0, y: 0, width: width[1], height: height[1] };
-  return { screen, bounds: fit(place, screen) };
+export function layoutOf(items: readonly Placement[], screens: readonly Screen[]): Map<string, Spot> {
+  const spots = new Map<string, Spot>();
+  const fallback = screens.find(({ primary }) => primary) ?? screens[0];
+  if (!fallback) return spots;
+  const screenOf = (item: Placement) => homeScreen(item, screens) ?? fallback;
+  for (const screen of screens) {
+    const grid = gridOf(screen.workArea);
+    const here = items.filter((item) => screenOf(item).id === screen.id);
+    for (const item of here.filter(isPage)) {
+      const place = placeOn(item.places, screen.id);
+      // На чужом мониторе страница занимает его целиком, а не место, подобранное под свой.
+      const own = place && !isCells(place) ? place : { x: 0, y: 0, width: whole, height: whole };
+      spots.set(item.id, { screen, grid, cell: null, bounds: fitPage(own, screen) });
+    }
+    const cells = settle(here.filter((item) => !isPage(item)).map((item) => wishOf(item, screen, grid)), grid);
+    for (const [id, cell] of cells) spots.set(id, { screen, grid, cell, bounds: cell && boundsOf(grid, cell) });
+  }
+  return spots;
 }
 
-const overlap = (a: Rectangle, b: Rectangle) =>
-  Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) *
-  Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
-
-/** Запоминает место там, где виджет отпустили. Пока свой монитор отключён, он остаётся своим. */
-export function put<T extends Placement>(item: T, bounds: Rectangle, screens: readonly Screen[]): T {
-  const now = resolve(item, screens);
-  if (!now) return item;
-  const screen = screens.reduce((best, next) => (overlap(next.workArea, bounds) > overlap(best.workArea, bounds) ? next : best), now.screen);
-  return putOn(item, screen, bounds, homeScreen(item, screens) !== undefined);
+/**
+ * Записывает раскладку монитора в клетках целиком: после правки одного виджета остальные остаются там, где их видно.
+ * `cells`: новые места. У виджета, чей монитор отключён, свой монитор не меняется.
+ */
+function write<T extends Placement>(items: readonly T[], screen: Screen, cells: ReadonlyMap<string, Cell | null>, spots: ReadonlyMap<string, Spot>): T[] {
+  const { cols, rows } = gridOf(screen.workArea);
+  return items.map((item) => {
+    const spot = spots.get(item.id);
+    const cell = cells.get(item.id) ?? (spot?.screen.id === screen.id ? spot.cell : null);
+    if (!cell || isPage(item)) return item;
+    return { ...item, places: { ...item.places, [screen.id]: { ...cell, grid: { cols, rows }, label: screen.label } } };
+  });
 }
 
-function putOn<T extends Placement>(item: T, screen: Screen, bounds: Rectangle, asHome: boolean): T {
-  const placed = fit({ ...bounds, x: bounds.x - screen.workArea.x, y: bounds.y - screen.workArea.y }, screen);
-  const place = { ...placed, x: placed.x - screen.workArea.x, y: placed.y - screen.workArea.y, label: screen.label };
-  return { ...item, home: asHome ? screen.id : item.home, places: { ...item.places, [screen.id]: place } };
-}
+const entriesOn = (items: readonly Placement[], screen: Screen, spots: ReadonlyMap<string, Spot>, except?: string): Entry[] =>
+  items.flatMap(({ id, size }) => {
+    const spot = spots.get(id);
+    return id !== except && spot?.cell && spot.screen.id === screen.id ? [{ id, size, cell: spot.cell }] : [];
+  });
 
-/** Владелец сам выбрал другой монитор. */
-export function moveToScreen<T extends Placement>(item: T, id: string, screens: readonly Screen[]): T {
-  const target = screens.find((screen) => screen.id === id);
-  const now = resolve(item, screens);
-  if (!target || !now) return item;
-  if (placeOn(item.places, id)) return { ...item, home: id };
-  if (isPage(item)) return onWholeScreen(item, target);
-  const { workArea } = now.screen;
-  const bounds = { ...now.bounds, x: now.bounds.x - workArea.x + target.workArea.x, y: now.bounds.y - workArea.y + target.workArea.y };
-  return putOn(item, target, bounds, true);
+/**
+ * Все виджеты в клетках подключённых мониторов, ровно там, где их видно. Так переводится файл, записанный до появления сетки,
+ * и так начинается любая правка: иначе перенос одного виджета сдвинул бы соседей, чьё место посчитано для другого разрешения.
+ */
+export function toCells<T extends Placement>(items: readonly T[], screens: readonly Screen[]): T[] {
+  const spots = layoutOf(items, screens);
+  return screens.reduce<T[]>((all, screen) => write(all, screen, new Map(), spots), [...items]);
 }
 
 /** Страница на всю рабочую область. */
@@ -122,45 +173,165 @@ export const onWholeScreen = <T extends Placement>(item: T, { id, label }: Scree
   places: { ...item.places, [id]: { x: 0, y: 0, width: whole, height: whole, label } },
 });
 
-/** Размер из списка действует на всех мониторах, угол остаётся на месте. */
-export function withSize<T extends Placement>(item: T, size: DesktopWidgetSize): T {
-  if (size === item.size || isPage(item)) return item;
-  const [width, height] = [sizeLimits[size].width[1], sizeLimits[size].height[1]];
-  const places = Object.fromEntries(Object.entries(item.places).map(([id, place]) => [id, { ...place, width, height }]));
-  return { ...item, size, places };
-}
+const overlap = (a: Rectangle, b: Rectangle) =>
+  Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) *
+  Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
 
-/** Место после сдвига от `bounds`. Страницу за край монитора не вытянуть: иначе она отъехала бы от другого края. */
-export function shifted(item: Placement, bounds: Rectangle, { mode, dx, dy }: WidgetShift, screens: readonly Screen[]): Rectangle {
-  if (mode === 'move') return { ...bounds, x: Math.round(bounds.x + dx), y: Math.round(bounds.y + dy) };
-  const { width, height } = limitsOf(item);
-  const area = isPage(item) ? resolve(item, screens)?.screen.workArea : undefined;
-  const right = bounds.x + bounds.width;
+/** Окно под мышью: едет за ней по пикселям. Место в клетках получает, когда отпустят. */
+export function dragged(item: Placement, spot: Spot, start: Rectangle, { mode, dx, dy }: WidgetShift): Rectangle {
+  if (mode === 'move') return { ...start, x: Math.round(start.x + dx), y: Math.round(start.y + dy) };
+  const { workArea: area } = spot.screen;
+  const least = isPage(item) ? leastPage : boundsOf(spot.grid, { col: 0, row: 0, ...spans[item.size] });
+  const right = start.x + start.width;
+  const within = (value: number, min: number, max: number) => Math.round(clamp(value, Math.min(min, max), max));
   if (mode === 'left') {
-    const next = Math.min(within(width, bounds.width - dx), area ? right - area.x : Infinity);
-    return { ...bounds, x: right - next, width: next };
+    const width = within(start.width - dx, least.width, right - area.x);
+    return { ...start, x: right - width, width };
   }
   return {
-    ...bounds,
-    width: Math.min(within(width, bounds.width + dx), area ? area.x + area.width - bounds.x : Infinity),
-    height: Math.min(within(height, bounds.height + dy), area ? area.y + area.height - bounds.y : Infinity),
+    ...start,
+    // За край монитора не вытянуть: иначе страница отъехала бы от другого края.
+    width: within(start.width + dx, least.width, area.x + area.width - start.x),
+    height: within(start.height + dy, least.height, area.y + area.height - start.y),
   };
 }
 
-const margin = 24;
-const gap = 14;
-const step = 20;
+export interface Landing extends Moved {
+  screen: Screen;
+  bounds: Rectangle;
+}
 
-/** Свободное место для нового виджета: сверху вниз от правого края, слева обычно лежат значки. */
-export function freeSpot(size: DesktopWidgetSize, { workArea }: Screen, taken: readonly Rectangle[]): Rectangle {
-  const width = Math.min(sizeLimits[size].width[1], workArea.width);
-  const height = Math.min(sizeLimits[size].height[1], workArea.height);
-  const corner = { x: Math.max(workArea.x, workArea.x + workArea.width - width - margin), y: workArea.y + margin, width, height };
-  for (let { x } = corner; x >= workArea.x; x -= step) {
-    for (let { y } = corner; y + height <= workArea.y + workArea.height; y += step) {
-      const around = { x: x - gap, y: y - gap, width: width + 2 * gap, height: height + 2 * gap };
-      if (taken.every((other) => overlap(around, other) === 0)) return { x, y, width, height };
-    }
+/** Куда встанет виджет, если отпустить его здесь. По этому же месту рисуется тень. `null`: стоять ему негде. */
+export function landing(items: readonly Placement[], id: string, bounds: Rectangle, mode: WidgetShift['mode'], screens: readonly Screen[]): Landing | null {
+  const spots = layoutOf(items, screens);
+  const spot = spots.get(id);
+  const item = items.find((one) => one.id === id);
+  if (!item || !spot?.cell) return null;
+  if (mode !== 'move') {
+    const cell = stretch(item.size, spot.cell, cellAt(spot.grid, bounds), entriesOn(items, spot.screen, spots, id), spot.grid);
+    return { screen: spot.screen, cell, swapped: null, bounds: boundsOf(spot.grid, cell) };
   }
-  return corner;
+  const screen = screens.reduce((best, next) => (overlap(next.workArea, bounds) > overlap(best.workArea, bounds) ? next : best), spot.screen);
+  const grid = gridOf(screen.workArea);
+  const others = entriesOn(items, screen, spots, id);
+  const wanted = cellAt(grid, bounds);
+  if (screen.id === spot.screen.id) {
+    const moved = drop(spot.cell, wanted, others, grid);
+    return { ...moved, screen, bounds: boundsOf(grid, moved.cell) };
+  }
+  const taken = others.map(({ cell }) => cell);
+  const cell = nearestFree({ ...spot.cell, col: wanted.col, row: wanted.row }, taken, grid) ?? nearestFree({ ...wanted, ...spans[item.size] }, taken, grid);
+  // На том мониторе тесно: виджет возвращается на своё место.
+  return cell ? { screen, cell, swapped: null, bounds: boundsOf(grid, cell) } : { screen: spot.screen, cell: spot.cell, swapped: null, bounds: boundsOf(spot.grid, spot.cell) };
+}
+
+function land<T extends Placement>(items: readonly T[], id: string, { screen, cell, swapped }: Omit<Landing, 'bounds'>, screens: readonly Screen[]): T[] {
+  const spots = layoutOf(items, screens);
+  const from = spots.get(id)?.cell;
+  const cells = new Map([[id, cell]]);
+  if (swapped && from) cells.set(swapped, from);
+  return write(toCells(items, screens), screen, cells, spots).map((item) =>
+    // Пока свой монитор отключён, он остаётся своим.
+    item.id === id && homeScreen(item, screens) ? { ...item, home: screen.id } : item,
+  );
+}
+
+/** Место после правки мышью: виджет встаёт в клетки, страница остаётся там, где отпустили. */
+export function put<T extends Placement>(items: readonly T[], id: string, bounds: Rectangle, mode: WidgetShift['mode'], screens: readonly Screen[]): T[] {
+  const item = items.find((one) => one.id === id);
+  if (!item) return [...items];
+  if (!isPage(item)) {
+    const place = landing(items, id, bounds, mode, screens);
+    return place ? land(items, id, place, screens) : [...items];
+  }
+  const now = layoutOf(items, screens).get(id);
+  if (!now) return [...items];
+  const screen = screens.reduce((best, next) => (overlap(next.workArea, bounds) > overlap(best.workArea, bounds) ? next : best), now.screen);
+  const { x, y } = screen.workArea;
+  const placed = fitPage({ ...bounds, x: bounds.x - x, y: bounds.y - y }, screen);
+  const place = { ...placed, x: placed.x - x, y: placed.y - y, label: screen.label };
+  const home = homeScreen(item, screens) ? screen.id : item.home;
+  return items.map((one) => (one.id === id ? { ...one, home, places: { ...one.places, [screen.id]: place } } : one));
+}
+
+/** Стрелка: виджет на клетку, страница на `dx` и `dy` пикселей. */
+export function nudge<T extends Placement>(items: readonly T[], id: string, by: WidgetShift, screens: readonly Screen[]): T[] {
+  const spots = layoutOf(items, screens);
+  const spot = spots.get(id);
+  const item = items.find((one) => one.id === id);
+  if (!item || !spot?.bounds) return [...items];
+  if (!spot.cell || !by.cells) return put(items, id, dragged(item, spot, spot.bounds, by), by.mode, screens);
+  const others = entriesOn(items, spot.screen, spots, id);
+  const moved =
+    by.mode === 'move'
+      ? step(spot.cell, { cols: Math.sign(by.dx), rows: Math.sign(by.dy) }, others, spot.grid)
+      : { cell: stretch(item.size, spot.cell, { cols: spot.cell.cols + by.dx, rows: spot.cell.rows + by.dy }, others, spot.grid), swapped: null };
+  return land(items, id, { ...moved, screen: spot.screen }, screens);
+}
+
+/** Владелец сам выбрал другой монитор. `null`: там нет места. */
+export function moveToScreen<T extends Placement>(items: readonly T[], id: string, target: string, screens: readonly Screen[]): T[] | null {
+  const screen = screens.find((one) => one.id === target);
+  const spots = layoutOf(items, screens);
+  const spot = spots.get(id);
+  const item = items.find((one) => one.id === id);
+  if (!screen || !item || !spot || spot.screen.id === target) return [...items];
+  if (isPage(item)) {
+    return items.map((one) => (one.id === id ? (placeOn(one.places, target) ? { ...one, home: target } : onWholeScreen(one, screen)) : one));
+  }
+  const grid = gridOf(screen.workArea);
+  const taken = entriesOn(items, screen, spots).map(({ cell }) => cell);
+  const known = placeOn(item.places, target);
+  const cell =
+    known && isCells(known) && known.grid.cols === grid.cols && known.grid.rows === grid.rows
+      ? nearestFree({ col: known.col, row: known.row, cols: known.cols, rows: known.rows }, taken, grid)
+      : firstFree(item.size, taken, grid);
+  if (!cell) return null;
+  return write(toCells(items, screens), screen, new Map([[id, cell]]), spots).map((one) => (one.id === id ? { ...one, home: target } : one));
+}
+
+/** Другой размер: от того же угла, а не помещается, рядом. `null`: места нет. */
+export function withSize<T extends Placement>(items: readonly T[], id: string, size: DesktopWidgetSize, screens: readonly Screen[]): T[] | null {
+  const spots = layoutOf(items, screens);
+  const spot = spots.get(id);
+  const item = items.find((one) => one.id === id);
+  if (!item || !spot || isPage(item) || item.size === size) return [...items];
+  const taken = entriesOn(items, spot.screen, spots, id).map(({ cell }) => cell);
+  const cell = nearestFree({ ...(spot.cell ?? { col: spot.grid.cols, row: 0 }), ...spans[size] }, taken, spot.grid);
+  if (!cell) return null;
+  // На остальных мониторах угол прежний, а размер уже новый.
+  const resized = toCells(items, screens).map((one) => {
+    if (one.id !== id) return one;
+    const places = Object.fromEntries(Object.entries(one.places).map(([key, place]) => [key, isCells(place) ? { ...place, ...spans[size] } : place]));
+    return { ...one, size, places };
+  });
+  return write(resized, spot.screen, new Map([[id, cell]]), spots);
+}
+
+/** Новый виджет на свободном месте. `null`: места нет. */
+export function withNew<T extends Placement>(items: readonly T[], item: T, screen: Screen, screens: readonly Screen[]): T[] | null {
+  if (isPage(item)) return [...items, onWholeScreen(item, screen)];
+  const spots = layoutOf(items, screens);
+  const cell = firstFree(item.size, entriesOn(items, screen, spots).map((one) => one.cell), gridOf(screen.workArea));
+  return cell && write([...toCells(items, screens), { ...item, home: screen.id }], screen, new Map([[item.id, cell]]), spots);
+}
+
+/** «Разложить ровно» на каждом мониторе. `extra`: новый виджет, которому не хватило места. `null`: всё не помещается. */
+export function tidied<T extends Placement>(items: readonly T[], screens: readonly Screen[], extra?: T): T[] | null {
+  const spots = layoutOf(items, screens);
+  let next = extra ? [...items, extra] : [...items];
+  for (const screen of screens) {
+    const grid = gridOf(screen.workArea);
+    const last = { col: grid.cols, row: grid.rows, cols: 0, rows: 0 };
+    const all: Entry[] = items.flatMap((item) => {
+      const spot = spots.get(item.id);
+      return spot?.screen.id === screen.id && !isPage(item) ? [{ id: item.id, size: item.size, cell: spot.cell ?? last }] : [];
+    });
+    if (extra?.home === screen.id) all.push({ id: extra.id, size: extra.size, cell: last });
+    if (all.length === 0) continue;
+    const cells = arrange(all, grid);
+    if (!cells) return null;
+    next = write(next, screen, cells, spots);
+  }
+  return next;
 }

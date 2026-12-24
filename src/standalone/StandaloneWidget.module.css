@@ -101,6 +101,56 @@
   cursor: nwse-resize;
 }
 
+/* Панель правки: одна на монитор, поверх виджетов. */
+.panelWindow {
+  display: grid;
+  place-items: center;
+  width: 100vw;
+  height: 100dvh;
+}
+
+.panel {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2);
+  max-width: 100%;
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-pill);
+  background: var(--solid);
+  box-shadow:
+    inset 0 0 0 1px var(--line-strong),
+    inset 0 1px 0 var(--shine);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.panel:active {
+  cursor: grabbing;
+}
+
+.panel > svg {
+  flex: none;
+  color: var(--text-3);
+}
+
+.panel p {
+  padding: 0 var(--s-2);
+  font-size: var(--t-sm);
+  line-height: 1.3;
+  color: var(--text-2);
+}
+
+/* Место, куда встанет виджет. */
+.shadow {
+  position: fixed;
+  inset: 0;
+  border-radius: var(--r-card);
+  background: color-mix(in srgb, var(--vivid) 26%, transparent);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
 /* Посередине страницы обычно лежат виджеты, они закрыли бы кнопки. */
 .editorPage {
   place-items: start center;

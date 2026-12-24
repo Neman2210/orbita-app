@@ -1,4 +1,4 @@
-import { Check, GripVertical, MoveHorizontal, Scaling, Trash2 } from 'lucide-react';
+import { GripVertical, MoveHorizontal, Scaling, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
 import type { WidgetSize } from '@/app/feature';
 import { sizeTitles } from '@/app/widgets/sizes';
@@ -8,12 +8,13 @@ import { openSurfaces } from '@/design/theme/theme';
 import type { WidgetShift, WidgetWindowApi } from '@/platform';
 import styles from './StandaloneWidget.module.css';
 
-const step = 20;
+/** Страница «Сегодня» двигается по пикселям, виджет по клеткам. */
+const pageStep = 20;
 const arrows: Partial<Record<string, readonly [number, number]>> = {
-  ArrowLeft: [-step, 0],
-  ArrowRight: [step, 0],
-  ArrowUp: [0, -step],
-  ArrowDown: [0, step],
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
 };
 
 /** Правка виджета прямо на рабочем столе. Мышью тащат за любое место, с клавиатуры двигают стрелками. */
@@ -95,7 +96,8 @@ export function WidgetEditor({
     const by = arrows[event.key];
     if (!by) return;
     event.preventDefault();
-    void api.drag({ mode, dx: by[0], dy: by[1] }, true).catch(report);
+    const step = page ? pageStep : 1;
+    void api.drag({ mode, dx: by[0] * step, dy: by[1] * step, cells: !page }, true).catch(report);
   };
 
   return (
@@ -123,13 +125,16 @@ export function WidgetEditor({
             className={styles.size}
             aria-label={`Размер: ${sizeTitles[size].toLowerCase()}. Сменить на ${sizeTitles[next].toLowerCase()}`}
             title={`${sizeTitles[size]}. Сменить размер`}
-            onClick={() => void api.resize(next).catch(report)}
+            onClick={() =>
+              void api.resize(next).then((result) => {
+                if (!result.ok) showToast({ text: result.message, tone: 'danger' });
+              }, report)
+            }
           >
             {size}
           </button>
         )}
         <IconButton size="sm" icon={Trash2} label={`Убрать «${title}» с рабочего стола`} onClick={() => void api.remove().catch(report)} />
-        <IconButton size="sm" icon={Check} label="Готово" onClick={() => void api.finishEditing().catch(report)} />
       </div>
       {page && (
         <button

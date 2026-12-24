@@ -14,6 +14,7 @@ import type {
   InstalledProgram,
   SecretsApi,
   TypingTile,
+  WidgetLook,
   WidgetShift,
   WidgetWindowState,
 } from '../../src/platform/types.ts';
@@ -61,19 +62,24 @@ export interface Channels {
   'desktop:get-close-to-tray': { args: []; result: boolean | null };
   'desktop:set-close-to-tray': { args: [enabled: boolean]; result: void };
   'widgets:get': { args: []; result: DesktopWidgetsState };
-  'widgets:add': { args: [widget: string, size: DesktopWidgetSize]; result: void };
+  'widgets:add': { args: [widget: string, size: DesktopWidgetSize, rearrange: boolean]; result: ActionResult };
   'widgets:update': {
-    args: [id: string, change: Partial<Pick<DesktopWidget, 'widget' | 'size' | 'opacity' | 'screen'>>];
-    result: void;
+    args: [id: string, change: Partial<Pick<DesktopWidget, 'widget' | 'size' | 'opacity' | 'background' | 'screen'>>];
+    result: ActionResult;
   };
+  'widgets:set-look': { args: [change: Partial<WidgetLook>]; result: void };
+  'widgets:arrange': { args: []; result: ActionResult };
+  'widgets:restore': { args: []; result: void };
   'widgets:shift': { args: [id: string, shift: WidgetShift]; result: void };
   'widgets:remove': { args: [id: string]; result: void };
   'widgets:set-editing': { args: [editing: boolean]; result: void };
   'widget:get': { args: []; result: WidgetWindowState };
   'widget:drag': { args: [shift: WidgetShift, done: boolean]; result: void };
-  'widget:resize': { args: [size: DesktopWidgetSize]; result: void };
+  'widget:resize': { args: [size: DesktopWidgetSize]; result: ActionResult };
   'widget:remove': { args: []; result: void };
   'widget:finish-editing': { args: []; result: void };
+  'widget:arrange': { args: []; result: ActionResult };
+  'widget:restore': { args: []; result: void };
   'widget:focus': { args: []; result: void };
   'widget:type': { args: [tile: TypingTile]; result: void };
   'secrets:is-persistent': { args: []; result: boolean };

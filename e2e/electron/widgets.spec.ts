@@ -48,33 +48,60 @@ test('добавить, перенести, растянуть, сменить �
 
   await view.getByRole('button', { name: 'Править на рабочем столе' }).click();
   await expect(widget.getByRole('group', { name: 'Правка: Топ-3' })).toBeVisible();
+  // Галочки на виджете нет, выход из правки на панели.
+  await expect(widget.getByRole('button', { name: 'Готово' })).toHaveCount(0);
 
-  const moved = await drag(app, widget, 'today-top3', 'move', -160, 120);
+  // Едет за мышью по пикселям, рядом тень будущего места. Отпустили: встал ровно в неё.
+  const place = await currentBounds(app, 'today-top3');
+  await drag(app, widget, 'today-top3', 'move', -190, 130);
+  const shadow = await currentBounds(app, 'shadow');
+  expect(shadow).not.toEqual(place);
+  expect(shadow.width).toBe(place.width);
   await widget.mouse.up();
-  await expectBounds(app, 'today-top3', moved);
+  await expectBounds(app, 'today-top3', shadow);
 
   // Escape во время переноса возвращает на место и правку не заканчивает.
-  await drag(app, widget, 'today-top3', 'move', -40, 30);
+  await drag(app, widget, 'today-top3', 'move', -240, 30);
   await widget.keyboard.press('Escape');
-  await expectBounds(app, 'today-top3', moved);
+  await expectBounds(app, 'today-top3', shadow);
   await widget.mouse.up();
   await expect(widget.getByRole('group', { name: 'Правка: Топ-3' })).toBeVisible();
 
-  const larger = await drag(app, widget, 'today-top3', 'resize', 60, 40);
+  // Размер тоже по клеткам.
+  await drag(app, widget, 'today-top3', 'resize', 90, 100);
+  const larger = await currentBounds(app, 'shadow');
+  expect(larger.width).toBeGreaterThan(shadow.width);
+  expect(larger.height).toBeGreaterThan(shadow.height);
   await widget.mouse.up();
   await expectBounds(app, 'today-top3', larger);
 
-  // То же стрелками: на самом виджете и из настроек.
+  // На занятое место не ложится: соседи не наезжают друг на друга.
+  const habits = await currentBounds(app, 'goals-habits');
+  await drag(app, widget, 'today-top3', 'move', habits.x - larger.x, habits.y - larger.y);
+  const beside = await currentBounds(app, 'shadow');
+  expect(beside.x + beside.width <= habits.x || habits.x + habits.width <= beside.x || beside.y + beside.height <= habits.y || habits.y + habits.height <= beside.y).toBe(true);
+  await widget.keyboard.press('Escape');
+  await widget.mouse.up();
+  await expectBounds(app, 'today-top3', larger);
+
+  // То же стрелками, шаг в одну клетку: на самом виджете и из настроек.
   await widget.getByRole('button', { name: /^Переместить «Топ-3»/ }).focus();
-  await widget.keyboard.press('ArrowDown');
-  await expectBounds(app, 'today-top3', { ...larger, y: larger.y + 20 });
+  await widget.keyboard.press('ArrowLeft');
+  await expect.poll(async () => (await currentBounds(app, 'today-top3')).x).toBeLessThan(larger.x - 100);
   await placed(view, 'Топ-3').getByRole('button', { name: /^Растянуть/ }).focus();
   await view.keyboard.press('ArrowLeft');
-  const final = { ...larger, y: larger.y + 20, width: larger.width - 20 };
-  await expectBounds(app, 'today-top3', final);
+  await expect.poll(async () => (await currentBounds(app, 'today-top3')).width).toBeLessThan(larger.width - 100);
+  const final = await currentBounds(app, 'today-top3');
 
+  // Своя плотность важнее общей.
+  await view.getByText('Стекло', { exact: true }).last().click();
+  const backing = () => widget.locator('main').evaluate((main) => main.style.getPropertyValue('--backing'));
+  await view.getByRole('slider', { name: 'Плотность подложки' }).fill('70');
+  await expect.poll(backing).toBe('70%');
+  await placed(view, 'Топ-3').getByRole('button', { name: 'Фон «Топ-3». Сменить' }).click();
+  await view.getByRole('menuitemcheckbox', { name: 'Стекло' }).click();
   await placed(view, 'Топ-3').getByRole('slider').fill('95');
-  await expect.poll(() => widget.locator('main').evaluate((main) => main.style.getPropertyValue('--backing'))).toBe('95%');
+  await expect.poll(backing).toBe('95%');
 
   await view.getByRole('button', { name: 'Готово' }).click();
   await expect(widget.getByRole('group', { name: 'Правка: Топ-3' })).toHaveCount(0);
@@ -91,7 +118,7 @@ test('добавить, перенести, растянуть, сменить �
   await openSettings(settings);
   await placed(settings, 'Топ-3').getByRole('radiogroup', { name: 'Размер: Топ-3' }).getByText('Большой').click();
   await expect(again.locator('main')).toHaveAttribute('data-size', 'L');
-  await expectBounds(second, 'today-top3', { ...final, width: 460, height: 460 });
+  await expect.poll(async () => (await currentBounds(second, 'today-top3')).height).toBeGreaterThanOrEqual(400);
   await placed(settings, 'Топ-3').getByRole('button', { name: 'Содержимое: Топ-3. Сменить' }).click();
   await settings.getByRole('menuitemcheckbox', { name: 'План дня' }).click();
   await findWidget(second, 'today-plan');
@@ -115,8 +142,9 @@ test('монитор отключили: виджет на видимом экр
   const start = await currentBounds(app, 'campus-next');
   await view.keyboard.press('ArrowLeft');
   await view.keyboard.press('ArrowDown');
-  const there = { ...start, x: start.x - 20, y: start.y + 20 };
-  await expectBounds(app, 'campus-next', there);
+  await expect.poll(async () => (await currentBounds(app, 'campus-next')).y).toBeGreaterThan(start.y + 90);
+  const there = await currentBounds(app, 'campus-next');
+  expect(there.x).toBeLessThan(start.x - 100);
   expect(there.x).toBeGreaterThanOrEqual(area.x);
 
   await setSecondScreen(app, false);
@@ -316,7 +344,8 @@ for (const [palette, scene] of Object.entries(palettes)) {
     // Самое прозрачное стекло и самый большой размер.
     const schedule = await findWidget(app, 'campus-schedule');
     await placed(view, 'Расписание').getByText('Огромный').click();
-    await placed(view, 'Расписание').getByRole('slider').fill('65');
+    await view.getByText('Стекло', { exact: true }).last().click();
+    await view.getByRole('slider', { name: 'Плотность подложки' }).fill('65');
     await expect(schedule.locator('main')).toHaveAttribute('data-size', 'XL');
     await expect.poll(() => schedule.locator('main').evaluate((main) => main.style.getPropertyValue('--backing'))).toBe('65%');
     await schedule.waitForTimeout(700);

@@ -77,11 +77,11 @@ try {
   await page.waitForTimeout(12_000);
   await measure('Только главное окно', 4);
   for (const [widget, size] of kinds) {
-    await page.evaluate(([id, one]) => globalThis.orbita.desktop.widgets.add(id, one), [widget, size]);
+    await page.evaluate(([id, one]) => globalThis.orbita.desktop.widgets.add(id, one, false), [widget, size]);
   }
   await page.waitForTimeout(12_000);
   await measure('И семь виджетов', 6);
-  await page.evaluate(() => globalThis.orbita.desktop.widgets.add('today', 'XL'));
+  await page.evaluate(() => globalThis.orbita.desktop.widgets.add('today', 'XL', false));
   await page.waitForTimeout(12_000);
   await measure('И страница «Сегодня»', 6);
   await typing();

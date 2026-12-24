@@ -16,7 +16,7 @@
 .transparent {
   --backing-fill:
     linear-gradient(color-mix(in srgb, var(--bg) var(--backing), transparent) 0 100%),
-    var(--glass-image, none) var(--glass-place, 0 0) no-repeat fixed;
+    var(--glass-image, none) var(--glass-place, 0 0) var(--glass-repeat, no-repeat) fixed;
   --glass: color-mix(in srgb, var(--solid) var(--glass-share), transparent);
   --glass-raised: color-mix(in srgb, var(--solid) var(--raised-share), transparent);
 }

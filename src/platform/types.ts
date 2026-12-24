@@ -20,6 +20,8 @@ export type FailReason =
   | 'not-configured'
   /** Нет такого id или приложение не установлено. */
   | 'not-found'
+  /** На рабочем столе не осталось места. */
+  | 'no-room'
   | 'denied'
   | 'offline'
   | 'timeout'
@@ -132,6 +134,17 @@ export interface BackgroundState {
 /** Подложка под карточкой виджета на рабочем столе, проценты. Ниже 65 текст поверх светлых обоев не читается. */
 export const widgetOpacity = { min: 65, max: 100, initial: 82 } as const;
 
+/** Фон карточек на рабочем столе. `app`: тот же, что у окна «Орбиты», и меняется вместе с ним. */
+export const widgetBackgrounds = ['app', 'solid', 'glass', 'clear'] as const;
+export type WidgetBackground = (typeof widgetBackgrounds)[number];
+
+/** Общий вид всех виджетов рабочего стола. */
+export interface WidgetLook {
+  background: WidgetBackground;
+  /** Плотность подложки у «Стекла», проценты из `widgetOpacity`. */
+  opacity: number;
+}
+
 /** Те же размеры, что у виджетов в сетке «Сегодня». */
 export type DesktopWidgetSize = 'S' | 'M' | 'L' | 'XL';
 
@@ -145,15 +158,22 @@ export interface DesktopWidget {
   /** Что показывает: id виджета из реестра, `campus-next`, или `todayPage`. */
   widget: string;
   size: DesktopWidgetSize;
-  opacity: number;
+  /** Свой вид. `null`: как у всех. */
+  opacity: number | null;
+  background: WidgetBackground | null;
   /** Монитор, на котором виджет стоит сейчас. */
   screen: string;
+  /** На мониторе не осталось места: виджет не показан. */
+  noRoom: boolean;
   /** Свой монитор отключён: виджет вернётся на него, когда тот появится. */
   away: boolean;
 }
 
 export interface DesktopWidgetsState {
   widgets: DesktopWidget[];
+  look: WidgetLook;
+  /** Раскладку перед «Разложить ровно» ещё можно вернуть. */
+  canRestore: boolean;
   screens: { id: string; title: string }[];
   /** Идёт правка на рабочем столе: виджеты лежат поверх окон, их можно таскать. */
   editing: boolean;
@@ -161,19 +181,27 @@ export interface DesktopWidgetsState {
   blocked: boolean;
 }
 
-/** Сдвиг или изменение размера в пикселях экрана. */
+/** Сдвиг или изменение размера: мышью в пикселях экрана, стрелкой в клетках сетки. */
 export interface WidgetShift {
   /** `resize` тянет правый нижний угол, `left` левый край. */
   mode: 'move' | 'resize' | 'left';
   dx: number;
   dy: number;
+  /** `dx` и `dy` это клетки. У страницы «Сегодня» клеток нет, её шаг 20 пикселей. */
+  cells?: boolean | undefined;
 }
 
 /** Управление виджетами рабочего стола. Доступно только главному окну. */
 export interface DesktopWidgetsApi {
   get(): Promise<DesktopWidgetsState>;
-  add(widget: string, size: DesktopWidgetSize): Promise<void>;
-  update(id: string, change: Partial<Pick<DesktopWidget, 'widget' | 'size' | 'opacity' | 'screen'>>): Promise<void>;
+  /** `no-room`: свободного места нет. С `rearrange` остальные виджеты раскладываются заново вместе с новым. */
+  add(widget: string, size: DesktopWidgetSize, rearrange: boolean): Promise<ActionResult>;
+  update(id: string, change: Partial<Pick<DesktopWidget, 'widget' | 'size' | 'opacity' | 'background' | 'screen'>>): Promise<ActionResult>;
+  setLook(change: Partial<WidgetLook>): Promise<void>;
+  /** «Разложить ровно»: все виджеты плотно, без дыр. `no-room`: столько не помещается, ничего не тронуто. */
+  arrange(): Promise<ActionResult>;
+  /** «Вернуть как было» после раскладки. */
+  restore(): Promise<void>;
   shift(id: string, shift: WidgetShift): Promise<void>;
   remove(id: string): Promise<void>;
   setEditing(editing: boolean): Promise<void>;
@@ -187,8 +215,9 @@ export interface WidgetWindowState {
   /** Окно открыла страница «Сегодня» ради поля ввода: курсор сразу в нём. */
   typing: boolean;
   size: DesktopWidgetSize;
-  opacity: number;
+  look: WidgetLook;
   editing: boolean;
+  canRestore: boolean;
   /** Обои под окном. `null`: ещё не прочитаны или в Windows выключены эффекты прозрачности. */
   background: BackgroundState | null;
 }
@@ -208,9 +237,12 @@ export interface WidgetWindowApi {
   get(): Promise<WidgetWindowState>;
   /** Сдвиг от начала перетаскивания. `done`: отпустили, место запоминается. */
   drag(shift: WidgetShift, done: boolean): Promise<void>;
-  resize(size: DesktopWidgetSize): Promise<void>;
+  resize(size: DesktopWidgetSize): Promise<ActionResult>;
   remove(): Promise<void>;
   finishEditing(): Promise<void>;
+  /** Только для панели правки. */
+  arrange(): Promise<ActionResult>;
+  restore(): Promise<void>;
   /** Окно не забирает фокус само. Просьба дать его, когда нужно печатать. */
   focus(): Promise<void>;
   /**

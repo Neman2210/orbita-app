@@ -27,3 +27,18 @@ it('копии не занимают место среди разрешённы�
   const items = [...Array<string>(maxWidgets).fill(copy), randomUUID()].map((id) => row(id));
   expect(storeSchema.parse({ items }).items).toHaveLength(2);
 });
+
+it('файл до появления сетки: места и своя плотность остаются, обычная плотность становится общей', () => {
+  const [a, b] = [randomUUID(), randomUUID()];
+  const place = { x: 40, y: 30, width: 400, height: 300, label: 'Ноутбук' };
+  const old = storeSchema.parse({ items: [{ ...row(a), opacity: 82, places: { 1: place } }, { ...row(b), opacity: 95 }] });
+  expect(old).toMatchObject({ version: 1, look: { background: 'app', opacity: 82 }, before: null });
+  expect(old.items).toMatchObject([
+    { opacity: null, background: null, places: { 1: place } },
+    { opacity: 95, background: null },
+  ]);
+  // В новом файле своя плотность 82 это уже выбор владельца.
+  const saved = storeSchema.parse({ ...old, version: 2, items: [{ ...old.items[0], opacity: 82 }] });
+  expect(saved).toMatchObject({ version: 2, items: [{ opacity: 82 }] });
+  expect(storeSchema.parse({ ...saved, look: { background: 'чужой' }, before: 'мусор' })).toMatchObject({ look: { background: 'app' }, before: null });
+});

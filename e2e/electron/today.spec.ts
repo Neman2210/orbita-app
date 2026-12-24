@@ -51,8 +51,8 @@ test('включить, отодвинуть край, перезапустит�
   const refused = await view.evaluate(async () => {
     const api = window.orbita?.desktop.widgets;
     if (!api) throw new Error('Нет моста');
-    await api.add('today', 'XL');
-    await api.add('today-top3', 'S');
+    await api.add('today', 'XL', false);
+    await api.add('today-top3', 'S', false);
     const { widgets } = await api.get();
     const change = (from: string, to: string) =>
       api.update(widgets.find(({ widget }) => widget === from)?.id ?? '', { widget: to }).then(() => 'прошло', () => 'отклонено');
@@ -92,7 +92,7 @@ test('включить, отодвинуть край, перезапустит�
 });
 
 test('отметка и раскладка общие с приложением', async ({ app, view }) => {
-  await view.evaluate(() => window.orbita?.desktop.widgets.add('today', 'XL'));
+  await view.evaluate(() => window.orbita?.desktop.widgets.add('today', 'XL', false));
   const today = await findWidget(app, 'today');
   await expect.poll(() => tilesOf(today)).toEqual(await tilesOf(view));
 
@@ -133,7 +133,7 @@ test('поле ввода: печатают в окне поверх карто�
   await tile(view, 'today-inbox').getByRole('button', { name: /^Размер «Разгрузи голову»/ }).click();
   await view.getByRole('menuitemcheckbox', { name: 'Средний' }).click();
   await view.getByRole('button', { name: 'Готово' }).click();
-  await view.evaluate(() => window.orbita?.desktop.widgets.add('today', 'XL'));
+  await view.evaluate(() => window.orbita?.desktop.widgets.add('today', 'XL', false));
   const today = await findWidget(app, 'today');
 
   const field = tile(today, 'today-inbox').getByRole('textbox', { name: 'Что сделать' });
@@ -178,8 +178,8 @@ test('прав у страницы не больше, чем у виджета, 
     if (request.url().includes('supabase')) asked.push(request.url());
   });
   await view.evaluate(async () => {
-    await window.orbita?.desktop.widgets.add('today', 'XL');
-    await window.orbita?.desktop.widgets.add('today-top3', 'S');
+    await window.orbita?.desktop.widgets.add('today', 'XL', false);
+    await window.orbita?.desktop.widgets.add('today-top3', 'S', false);
   });
   const today = await findWidget(app, 'today');
   const widget = await findWidget(app, 'today-top3');
@@ -203,7 +203,7 @@ test('прав у страницы не больше, чем у виджета, 
         трей: () => desktop.setCloseToTray(false),
         фон: () => desktop.getBackground(),
         'другие виджеты': () => desktop.widgets.get(),
-        'добавить виджет': () => desktop.widgets.add('today-plan', 'S'),
+        'добавить виджет': () => desktop.widgets.add('today-plan', 'S', false),
         'начать правку': () => desktop.widgets.setEditing(true),
         'сдвинуть себя': () => desktop.widgetWindow.drag({ mode: 'left', dx: 50, dy: 0 }, true),
         'убрать себя': () => desktop.widgetWindow.remove(),
@@ -301,7 +301,7 @@ for (const [palette, scene] of Object.entries(palettes)) {
         },
         { width, height },
       );
-      if (name === '1920') await view.evaluate(() => window.orbita?.desktop.widgets.add('today', 'XL'));
+      if (name === '1920') await view.evaluate(() => window.orbita?.desktop.widgets.add('today', 'XL', false));
       const today = await findWidget(app, 'today');
       // При масштабе Windows 125% размер округляется на пиксель.
       const near = ([w, h]: readonly [number, number]) => Math.abs(w - width) <= 1 && Math.abs(h - height) <= 1;

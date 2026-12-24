@@ -9,7 +9,9 @@ import { getPlatform, type BackgroundState, type WidgetWindowApi } from '@/platf
 import { navigator } from './navigator';
 import type { WidgetWindow } from './params';
 import { typingFields, useWidgetWindow } from './useWidgetWindow';
-import { drawGlass } from './wallpaper';
+import { useLook, type CardLook } from './useLook';
+import { drawBlurred, openPicture } from './wallpaper';
+import { placeImage } from '@/app/background/placeImage';
 import styles from './TodayWindow.module.css';
 
 const WidgetEditor = lazy(async () => ({ default: (await import('./WidgetEditor')).WidgetEditor }));
@@ -18,14 +20,15 @@ const WidgetEditor = lazy(async () => ({ default: (await import('./WidgetEditor'
 export function TodayWindow({ transparent, opacity: initialOpacity }: Pick<WidgetWindow, 'transparent' | 'opacity'>) {
   useThemeSync();
   const desktop = useWidgetWindow({ takesFocus: false });
-  const { opacity, editing, background, placed } = desktop?.state ?? {
-    opacity: initialOpacity,
+  const { look, editing, background, placed } = desktop?.state ?? {
+    look: { background: 'glass' as const, opacity: initialOpacity },
     editing: false,
     background: null,
     // В браузере порядка окон нет, показывать можно сразу.
     placed: getPlatform().desktop === null,
   };
-  const glass = useGlass(background);
+  const { mode, backing } = useLook(look, background);
+  const glass = useGlass(background, mode);
   useTypingOutside(desktop?.api);
 
   return (
@@ -35,13 +38,14 @@ export function TodayWindow({ transparent, opacity: initialOpacity }: Pick<Widge
         className={cx(styles.page, transparent && styles.transparent)}
         style={
           {
-            '--backing': `${opacity}%`,
+            '--backing': `${backing}%`,
             '--glass-share': `${openSurfaces.glass}%`,
             '--raised-share': `${openSurfaces.raised}%`,
             ...glass,
           } as CSSProperties
         }
         data-placed={placed}
+        data-look={mode}
         inert={editing}
       >
         <StaticGrid />
@@ -57,40 +61,50 @@ export function TodayWindow({ transparent, opacity: initialOpacity }: Pick<Widge
 }
 
 /**
- * Стекло под каждой карточкой: размытые обои неподвижны относительно рабочего стола, сколько ни прокручивай.
- * Одна картинка на всю страницу, поэтому карточек может быть сколько угодно.
+ * Обои под каждой карточкой неподвижны относительно рабочего стола, сколько ни прокручивай: размытые у «Стекла»,
+ * резкие у «Прозрачного». Одна картинка на всю страницу, поэтому карточек может быть сколько угодно.
  */
-function useGlass(background: BackgroundState | null): Record<string, string> {
-  const [picture, setPicture] = useState<{ from: string; url: string } | null>(null);
-  const { image, fit, color, display } = background ?? { image: null, fit: 'fill', color: null, display: null };
-  const { width = 0, height = 0 } = display ?? {};
+function useGlass(background: BackgroundState | null, mode: CardLook['mode']): Record<string, string> {
+  const [picture, setPicture] = useState<{ from: string; url: string; place: string } | null>(null);
+  const { image, fit, color, display } = background ?? { image: null, fit: 'fill' as const, color: '', display: null };
+  const { x = 0, y = 0, width = 0, height = 0 } = display ?? {};
+  const key = `${mode} ${image} ${fit} ${width} ${height}`;
 
   useEffect(() => {
-    if (!image || width === 0) return;
+    if (!image || width === 0 || mode === 'solid') return;
     const stop = new AbortController();
-    const canvas = document.createElement('canvas');
     let url: string | undefined;
-    void drawGlass(canvas, image, { fit, display: { x: 0, y: 0, width, height } }, stop.signal).then((drawn) => {
-      if (!drawn) return;
+    void openPicture(image, stop.signal).then((opened) => {
+      if (!opened) return;
+      if (mode === 'clear') {
+        // Замощение повторяет первую плитку, остальные способы кладут одну картинку.
+        const [first] = placeImage(fit, opened, { width, height }, devicePixelRatio);
+        if (first) setPicture({ from: key, url: image, place: `${first.x} ${first.y} ${first.width} ${first.height}` });
+        return;
+      }
+      const canvas = document.createElement('canvas');
+      drawBlurred(canvas, opened, { fit, color, width, height });
       canvas.toBlob((blob) => {
         canvas.width = canvas.height = 0;
         if (!blob || stop.signal.aborted) return;
         url = URL.createObjectURL(blob);
-        setPicture({ from: image, url });
+        setPicture({ from: key, url, place: `0 0 ${width} ${height}` });
       });
     });
     return () => {
       stop.abort();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [image, fit, width, height]);
+  }, [key, mode, image, fit, color, width, height]);
 
-  if (!display) return {};
+  if (!display || mode === 'solid') return {};
   if (!image) return { '--glass-image': `linear-gradient(${color}, ${color})` };
-  if (picture?.from !== image) return {};
+  if (picture?.from !== key) return {};
+  const [left = 0, top = 0, across = 0, down = 0] = picture.place.split(' ').map(Number);
   return {
     '--glass-image': `url("${picture.url}")`,
-    '--glass-place': `${display.x}px ${display.y}px / ${width}px ${height}px`,
+    '--glass-place': `${x + left}px ${y + top}px / ${across}px ${down}px`,
+    '--glass-repeat': mode === 'clear' && fit === 'tile' ? 'repeat' : 'no-repeat',
   };
 }
 

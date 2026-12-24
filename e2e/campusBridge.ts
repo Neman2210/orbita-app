@@ -50,9 +50,13 @@ export async function useFakeCampus(page: Page): Promise<FakeCampus> {
       http: { request: () => Promise.resolve({ ok: false, reason: 'offline', message: 'Нет сети.' }), cancel: nothing },
       desktop: {
         widgets: {
-          get: () => Promise.resolve({ widgets: [], screens: [], editing: false, blocked: false }),
-          add: nothing,
-          update: nothing,
+          get: () =>
+            Promise.resolve({ widgets: [], look: { background: 'app', opacity: 82 }, canRestore: false, screens: [], editing: false, blocked: false }),
+          add: () => Promise.resolve({ ok: true }),
+          update: () => Promise.resolve({ ok: true }),
+          setLook: nothing,
+          arrange: () => Promise.resolve({ ok: true }),
+          restore: nothing,
           shift: nothing,
           remove: nothing,
           setEditing: nothing,
@@ -61,9 +65,11 @@ export async function useFakeCampus(page: Page): Promise<FakeCampus> {
         widgetWindow: {
           get: () => Promise.reject(new Error('В тесте нет')),
           drag: nothing,
-          resize: nothing,
+          resize: () => Promise.resolve({ ok: true }),
           remove: nothing,
           finishEditing: nothing,
+          arrange: () => Promise.resolve({ ok: true }),
+          restore: nothing,
           focus: nothing,
           type: nothing,
           onState: () => () => undefined,
