@@ -3,7 +3,7 @@ import type { DataStore } from '@/data/store';
 import type { Connection, User } from './connection';
 import { AccountChangedError, syncOnce } from './engine';
 import type { Project } from './project';
-import { SyncError, type SyncProblem } from './protocol';
+import { SyncError, type SyncProblem, type SyncTransport } from './protocol';
 import { linkAccount, readAccount, readLastRun, writeLastRun, type Account, type LinkMode } from './state';
 
 export interface RuntimeOptions {
@@ -63,6 +63,8 @@ export function createRuntime({ store, loadProject, saveProject, connect }: Runt
   let timer: ReturnType<typeof setTimeout> | undefined;
   let timerAt = Infinity;
   let running: Promise<void> | null = null;
+  /** Выход, который ещё идёт: в конце он стирает сессию, поэтому новый вход его ждёт. */
+  let leaving: Promise<unknown> = Promise.resolve();
   let failures = 0;
   /** До этого времени само не запускается: пауза после ошибки. */
   let notBefore = 0;
@@ -93,8 +95,15 @@ export function createRuntime({ store, loadProject, saveProject, connect }: Runt
       if (connection !== current) return;
       setState({ isRunning: true });
       let problem: SyncProblem | null = null;
+      // Окно отключили посреди прохода: новых запросов он не делает, вход ждёт только уже отправленный.
+      const attached = <R>(send: () => Promise<R>) =>
+        connection === current ? send() : Promise.reject(new AccountChangedError());
+      const transport: SyncTransport = {
+        push: (items) => attached(() => current.transport.push(items)),
+        pull: (after) => attached(() => current.transport.pull(after)),
+      };
       try {
-        await syncOnce(store, current.transport, accountId);
+        await syncOnce(store, transport, accountId);
         failures = 0;
         notBefore = 0;
       } catch (error) {
@@ -202,6 +211,7 @@ export function createRuntime({ store, loadProject, saveProject, connect }: Runt
     async signIn(project: Project, email: string, password: string): Promise<SignInResult> {
       let next: Connection | undefined;
       let user: User;
+      await Promise.allSettled([leaving, running]);
       try {
         next = await connect(project, false);
         user = await next.signIn(email, password);
@@ -233,11 +243,12 @@ export function createRuntime({ store, loadProject, saveProject, connect }: Runt
     },
 
     /** Данные остаются на устройстве, сессия стирается. */
-    async signOut(): Promise<void> {
+    signOut(): Promise<void> {
       const current = connection;
       detach();
-      await running;
-      await current?.signOut();
+      const left = Promise.allSettled([leaving, running]).then(() => current?.signOut());
+      leaving = left;
+      return left;
     },
 
     /** Кнопка «Синхронизировать»: без пауз и ожидания. */

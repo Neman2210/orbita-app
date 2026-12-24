@@ -191,3 +191,42 @@ it('смена записи видна окну, даже когда отпра�
   await vi.waitFor(() => expect(first.runtime.read().session).toBe('out'), { timeout: 1_000 });
   await second.runtime.signOut();
 }, 20_000);
+
+it('выход во время медленного прохода и новый вход: новая сессия остаётся', async () => {
+  const { runtime, world, server } = setup();
+  await runtime.signIn(project, 'я', 'верный');
+  await done();
+  let release = () => undefined as void;
+  world.gate = new Promise((resolve) => (release = resolve));
+  const pulls = world.pulls;
+  const slow = runtime.syncNow();
+  await vi.waitFor(() => expect(world.pulls).toBe(pulls + 1));
+  const out = runtime.signOut();
+  const again = runtime.signIn(project, 'я', 'верный');
+  await pause(200);
+  await store.repos.tasks.create({ title: 'после выхода' });
+  release();
+  await Promise.all([slow, out, again]);
+  expect(world.saved).toBe('я');
+  expect(runtime.read().session).toBe('in');
+  await vi.waitFor(() => expect(server.dump('я')).toHaveLength(1), { timeout: 8_000 });
+  await runtime.signOut();
+  expect(world.saved).toBeNull();
+}, 20_000);
+
+it('после выхода начатый проход не делает новых запросов', async () => {
+  const { runtime, world, server } = setup();
+  await runtime.signIn(project, 'я', 'верный');
+  await done();
+  let release = () => undefined as void;
+  world.gate = new Promise((resolve) => (release = resolve));
+  const pulls = world.pulls;
+  const slow = runtime.syncNow();
+  await vi.waitFor(() => expect(world.pulls).toBe(pulls + 1));
+  await store.repos.tasks.create({ title: 'не успела' });
+  const out = runtime.signOut();
+  release();
+  await Promise.all([slow, out]);
+  expect(server.dump('я')).toEqual([]);
+  expect(await store.outbox.count()).toBe(1);
+}, 20_000);
