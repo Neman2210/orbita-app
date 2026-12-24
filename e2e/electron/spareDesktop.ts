@@ -37,6 +37,7 @@ public static class Spare {
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr window, uint id, IntPtr a, IntPtr b);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool PostMessage(IntPtr window, uint id, IntPtr a, IntPtr b);
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
   [DllImport("user32.dll")] static extern bool DestroyWindow(IntPtr window);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder text, int size);
   [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr window, int index);
@@ -118,8 +119,11 @@ public static class Spare {
     if (parts[0] == "watch") { string[] names = name.Split(','); return Watch(names[0], names[1], int.Parse(names[2])); }
     // Так Windows спрашивает окно о нажатии мышью. 3 и 4: активировать не надо, порядок окон не изменится.
     if (parts[0] == "touch") { IntPtr window = Find(name); return SendMessage(window, 0x21, window, new IntPtr(0x02010001)).ToString(); }
+    // Нажатие на окно, которое берёт фокус: Windows активирует его и ставит выше остальных своего слоя.
+    if (parts[0] == "activate") SetForegroundWindow(Find(name));
     // Escape приходит окну так же, как от клавиатуры.
     if (parts[0] == "escape") PostMessage(Find(name), 0x100, new IntPtr(27), new IntPtr(0x00010001));
+    if (parts[0] == "close") DestroyWindow(windows[name]);
     if (parts[0] == "restart") { DestroyWindow(GetShellWindow()); DestroyWindow(shell); MakeShell(); }
     return Look();
   }
@@ -174,7 +178,7 @@ export interface SpareDesktop {
   /** Номер процесса приложения. */
   pid: number;
   /** Команда и окна сверху вниз сразу после неё. */
-  send: (command: 'look' | 'raise' | 'lower' | 'press' | 'cover' | 'restart' | `${'front' | 'open' | 'topmost' | 'watch' | 'touch' | 'escape'} ${string}`) => Promise<string[]>;
+  send: (command: 'look' | 'raise' | 'lower' | 'press' | 'cover' | 'restart' | `${'front' | 'open' | 'topmost' | 'watch' | 'touch' | 'escape' | 'activate' | 'close'} ${string}`) => Promise<string[]>;
   close: () => Promise<void>;
 }
 

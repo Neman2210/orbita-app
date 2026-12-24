@@ -94,7 +94,7 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
 
   // Во время правки виджеты лежат поверх окон, а тот, где печатают, ведёт себя как обычное окно.
   const layer = createLayer(
-    () => (editing ? [] : inOrder().filter((window) => window.isVisible() && !window.isFocused())),
+    () => (editing ? [] : inOrder().filter((window) => window.isVisible() && !(window.isFocused() && window.isFocusable()))),
     () => !hidden && live.size > 0,
     // Подмена помощника нужна тестам, в собранном приложении её нет.
     { onBlocked: () => pushStates(), program: app.isPackaged ? undefined : process.env.ORBITA_WIDGET_SHELL },
@@ -428,7 +428,10 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
     if (!next) windows.filter((window) => window !== active).forEach(letGo);
     render();
     // Правку закончили в самом виджете: остальные уже внизу, фокус уходит окну, которое было под ним.
-    if (!next) active?.setFocusable(false);
+    if (next || !active) return;
+    active.setFocusable(false);
+    // Windows могла не отдать фокус дальше, а внизу виджет должен быть в любом случае.
+    layer.sink();
   }
 
   const shift = async (id: string, by: WidgetShift) => void (await rearrange((current, screens) => nudge(current, id, by, screens), ''));

@@ -9,6 +9,7 @@ test.describe.configure({ timeout: 180_000 });
 
 const first = 'Топ-3';
 const second = 'Привычки';
+const panel = 'Правка виджетов';
 /** Без главного окна «Орбиты»: оно здесь обычное активное окно. */
 const order = (windows: string[]) =>
   windows.filter((title) => !title.includes('Орбита'));
@@ -149,7 +150,21 @@ test('правка поднимает виджеты над окнами, «Го
       await run('edit');
       await new Promise((done) => setTimeout(done, 1_500));
       const edited = order(await desktop.send('look'));
-      expect(edited.slice(0, 2).sort()).toEqual([`${second}*`, `${first}*`].sort());
+      expect(edited[0]).toBe(`${panel}*`);
+      expect(edited.slice(1, 3).sort()).toEqual([`${second}*`, `${first}*`].sort());
+      // Панель выше виджетов и после нажатия на виджет, и после переноса, и когда открыли другое окно.
+      for (const command of [`activate ${first}`, `activate ${second}`, `open окно ${start}`] as const) {
+        await desktop.send(command);
+        await expect.poll(async () => order(await desktop.send('look'))[0], { message: command, timeout: 2_000 }).toBe(`${panel}*`);
+      }
+      const widget = browser.contexts()[0]?.pages().find((page) => page.url().includes('/widget/today-top3?'));
+      await widget?.evaluate(async () => {
+        const api = window.orbita?.desktop.widgetWindow;
+        await api?.drag({ mode: 'move', dx: 30, dy: 40 }, false);
+        await api?.drag({ mode: 'move', dx: 0, dy: 0 }, true);
+      });
+      expect(order(await desktop.send('look'))[0]).toBe(`${panel}*`);
+      await desktop.send(`close окно ${start}`);
       await run('done');
       await settles(desktop, 'look', resting, 1_000);
     }
@@ -208,9 +223,9 @@ test('страница «Сегодня» всегда ниже виджетов
       await new Promise((done) => setTimeout(done, 1_500));
       // В правке всё поверх окон, но страница виджеты не закрывает, и нажатие на неё этого не меняет.
       expect(['3', '4']).toContain((await desktop.send('touch Сегодня'))[0]);
-      const edited = order(await desktop.send('look')).slice(0, 3);
-      expect(edited.at(-1)).toBe('Сегодня*');
-      expect(edited.slice(0, 2).sort()).toEqual([`${second}*`, `${first}*`].sort());
+      const edited = order(await desktop.send('look')).slice(0, 4);
+      expect([edited[0], edited[3]]).toEqual([`${panel}*`, 'Сегодня*']);
+      expect(edited.slice(1, 3).sort()).toEqual([`${second}*`, `${first}*`].sort());
       await editing(false);
       await settles(desktop, 'look', resting, 1_000);
     }
