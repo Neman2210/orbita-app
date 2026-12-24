@@ -149,6 +149,11 @@ export function readTask(input: string, clock: Clock): Draft | string | null {
     action.date = null;
     open.day = 'weekly';
   }
+  if (action.recurrence !== null && action.date !== null && open.bareHour) {
+    // Разбор тех же слов в начале дня: названное начало останется, а подставленное «завтра» станет «сегодня».
+    const { date } = parseLine(text, { ...clock, minutes: 0 });
+    if (date !== null && date !== action.date) open.eveningDate = date;
+  }
   return word('ночью').test(input) ? askNight({ action, open }) : { action, open };
 }
 

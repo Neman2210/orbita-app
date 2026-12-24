@@ -57,7 +57,7 @@ function mergeWhen(draft: Draft, question: Question, said: string, clock: Clock)
 
   let next = without(draft, 'note');
   if (hasDay) {
-    next = without(next, 'day', 'which', 'pastOk');
+    next = without(next, 'day', 'which', 'pastOk', 'eveningDate');
     const spoken = date ?? which?.near;
     // «На следующей неделе» → «в среду»: среда из предложенных, а не ближайшая.
     const offered = question.id === 'day' && draft.open.day !== 'any' && spoken ? question.options.find(({ value }) => value !== 'none' && weekdayOf(value) === weekdayOf(spoken)) : undefined;
@@ -72,7 +72,7 @@ function mergeWhen(draft: Draft, question: Question, said: string, clock: Clock)
     next = without(next, 'time', 'maybeTime', 'bareHour', 'pastOk', 'part');
     next = withTask(next, { startTime, endTime, title: capital(bare) || title }, bareHour ? { bareHour: true } : {});
     const half = bareHour && known ? hourOfPart(known, Number(startTime.slice(0, 2))) : null;
-    if (half && next.action.kind === 'task') next = { action: half === 'am' ? next.action : toEvening(next.action, clock), open: { ...next.open, bareHour: false } };
+    if (half && next.action.kind === 'task') next = { action: half === 'am' ? next.action : toEvening(next.action, next.open, clock), open: { ...next.open, bareHour: false } };
     return /ноч/.test(known) ? askNight(next) : next;
   }
   if (part) return withPart(next, part, clock);
@@ -87,7 +87,7 @@ function withPart(draft: Draft, part: string, clock: Clock): Draft {
   if (startTime !== null && draft.open.bareHour) {
     const half = hourOfPart(part, Number(startTime.slice(0, 2)));
     if (half) {
-      const next: Draft = { action: half === 'am' ? draft.action : toEvening(draft.action, clock), open: { ...draft.open, bareHour: false } };
+      const next: Draft = { action: half === 'am' ? draft.action : toEvening(draft.action, draft.open, clock), open: { ...draft.open, bareHour: false } };
       return /ноч/.test(part) ? askNight(next) : next;
     }
   }
@@ -135,7 +135,7 @@ export function choose(draft: Draft, question: Question, value: string, { clock,
     }
     case 'half':
       if (action.kind !== 'task') return null;
-      return { action: value === 'pm' ? toEvening(action, clock) : action, open: { ...clean.open, bareHour: false } };
+      return { action: value === 'pm' ? toEvening(action, open, clock) : action, open: { ...clean.open, bareHour: false } };
     case 'past':
       if (value === 'cancel') return 'cancel';
       return value === 'ok' ? withTask(clean, {}, { pastOk: true }) : withTask(clean, { date: value });

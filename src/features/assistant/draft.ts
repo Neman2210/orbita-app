@@ -1,5 +1,5 @@
 import { addDays, formatDayMonth, formatWeekday, fromMinutes, parseIsoDate, startOfWeek, toIsoDate, toMinutes, weekdayOf, type IsoDate } from '@/lib/date';
-import { minutesInDay, nextOccurrence } from '@/features/planner';
+import { minutesInDay, } from '@/features/planner';
 import { actionSchema, type Action, type Proposal, type TaskProposal } from './schema';
 
 export interface Clock {
@@ -29,6 +29,8 @@ export interface Open {
   which?: { weekday?: number; isNight?: boolean; near: IsoDate; next: IsoDate };
   /** «в 9»: утра или вечера. */
   bareHour?: boolean;
+  /** Первый день повтора, если «в 9» окажется вечером. Есть, только когда он не тот, что утром. */
+  eveningDate?: IsoDate;
   /** Время нужно спросить: названо несуществующее, «утром» или у встречи его нет. */
   time?: boolean;
   /** Часть дня из ответа: «сегодня вечером». Решает, какие это «в 8». */
@@ -93,18 +95,13 @@ const isBehind = (action: TaskProposal, clock: Clock, isBare: boolean) => {
   return start !== null && start < clock.minutes;
 };
 
-/** Сдвигает «в 9» на вечер. Повтор мог начинаться завтра только потому, что утро прошло. */
-export function toEvening(action: TaskProposal, clock: Clock): TaskProposal {
+/** Сдвигает «в 9» на вечер. Повтор мог начинаться завтра только потому, что утро прошло: тогда вечер ещё сегодня. */
+export function toEvening(action: TaskProposal, { eveningDate }: Open, clock: Clock): TaskProposal {
   if (action.startTime === null) return action;
   const start = toMinutes(action.startTime) + 720;
   const end = action.endTime === null ? null : Math.min(minutesInDay, toMinutes(action.endTime) + 720);
-  const moved = { ...action, startTime: fromMinutes(start), endTime: end === null ? null : fromMinutes(end) };
-  const { recurrence, date } = action;
-  if (recurrence === null || recurrence.freq === 'monthly' || date === null || date > addDays(clock.today, 7)) return moved;
-  const from = start < clock.minutes ? addDays(clock.today, 1) : clock.today;
-  // «Раз в неделю»: дня в самом повторе нет, его владелец назвал отдельно, и он лежит только в дате.
-  const weekdays = recurrence.freq === 'weekly' && recurrence.weekdays.length === 0 ? [weekdayOf(date)] : recurrence.weekdays;
-  return { ...moved, date: nextOccurrence({ date: from, recurrence: { ...recurrence, weekdays, interval: 1 } }, from) ?? date };
+  const date = eveningDate !== undefined && start >= clock.minutes ? eveningDate : action.date;
+  return { ...action, date, startTime: fromMinutes(start), endTime: end === null ? null : fromMinutes(end) };
 }
 
 const normal = (text: string) => text.toLowerCase().replaceAll('ё', 'е').replace(/[«»"']/g, '').replace(/\s+/g, ' ').trim();
@@ -121,7 +118,7 @@ export function settle(draft: Draft, { clock, folders }: Context): Draft {
   const { action, open } = draft;
   if (action.kind === 'task' && open.bareHour && action.date === clock.today && action.recurrence === null && action.startTime !== null) {
     const start = toMinutes(action.startTime);
-    if (start < clock.minutes && start + 720 >= clock.minutes) return { action: toEvening(action, clock), open: { ...open, bareHour: false } };
+    if (start < clock.minutes && start + 720 >= clock.minutes) return { action: toEvening(action, open, clock), open: { ...open, bareHour: false } };
   }
   if (action.kind === 'note' && action.folder !== null && open.folderId === undefined) {
     const found = findFolders(folders, action.folder);
