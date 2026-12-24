@@ -142,7 +142,7 @@ export interface SpareDesktop {
   close: () => Promise<void>;
 }
 
-export async function openSpareDesktop(userData: string, env: Record<string, string> = {}): Promise<SpareDesktop> {
+export async function openSpareDesktop(userData: string, args: string[] = []): Promise<SpareDesktop> {
   const folder = resolve(import.meta.dirname, '../..');
   const electron = join(folder, 'node_modules/electron/dist/electron.exe');
   const inherited = { ...process.env };
@@ -153,8 +153,7 @@ export async function openSpareDesktop(userData: string, env: Record<string, str
       ...inherited,
       ORBITA_USER_DATA: userData,
       ORBITA_WALLPAPER: '',
-      ...env,
-      ORBITA_SPARE_COMMAND: `"${electron}" "${noCampus}" .`,
+      ORBITA_SPARE_COMMAND: [electron, noCampus, ...args, '.'].map((part) => `"${part}"`).join(' '),
       ORBITA_SPARE_FOLDER: folder,
     },
   });

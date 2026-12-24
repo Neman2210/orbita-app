@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { chromium } from '@playwright/test';
 import { expect, test } from './helpers.ts';
 import { openSpareDesktop, type SpareDesktop } from './spareDesktop.ts';
 
@@ -47,6 +48,16 @@ const helpersOf = (pid: number) =>
     .split(/\s+/)
     .filter(Boolean)
     .map(Number);
+
+/** Процессы Chromium после убитого главного ещё секунду держат профиль. */
+const isRemoved = (userData: string) => {
+  try {
+    rmSync(userData, { recursive: true, force: true });
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 const isAlive = (pid: number) => {
   try {
@@ -101,14 +112,41 @@ test('виджеты под окнами, а с поднятым рабочим 
     await desktop.close();
   }
   await expect.poll(() => helpers.some(isAlive), { timeout: 5_000 }).toBe(false);
-  // Процессы Chromium после убитого главного ещё секунду держат профиль.
-  const remove = () => {
-    try {
-      rmSync(userData, { recursive: true, force: true });
-      return true;
-    } catch {
-      return false;
+  await expect.poll(() => isRemoved(userData)).toBe(true);
+});
+
+test('правка поднимает виджеты над окнами, «Готово» возвращает вниз, новый виджет сразу встаёт под окна', async ({ userData }) => {
+  saveWidgets(userData);
+  const desktop = await openSpareDesktop(userData, ['--remote-debugging-port=0']);
+  const under = ['первое', 'второе', first, second, 'стол'];
+  try {
+    await settles(desktop, 'look', under, 90_000);
+    const port = readFileSync(join(userData, 'DevToolsActivePort'), 'utf8').split('\n')[0] ?? '';
+    const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+    const view = browser.contexts()[0]?.pages().find((page) => !page.url().includes('/widget/'));
+    if (!view) throw new Error('Нет главного окна');
+    const run = (action: 'edit' | 'done' | 'add') =>
+      view.evaluate((what) => {
+        const widgets = window.orbita?.desktop.widgets;
+        return what === 'add' ? widgets?.add('today-plan', 'S') : widgets?.setEditing(what === 'edit');
+      }, action);
+    for (const start of ['lower', 'raise'] as const) {
+      const resting = start === 'lower' ? under : [first, second, 'стол', 'первое', 'второе'];
+      await settles(desktop, start, resting, 1_000);
+      await run('edit');
+      await new Promise((done) => setTimeout(done, 1_500));
+      const edited = order(await desktop.send('look'));
+      expect(edited.slice(0, 2).sort()).toEqual([`${second}*`, `${first}*`].sort());
+      await run('done');
+      await settles(desktop, 'look', resting, 1_000);
     }
-  };
-  await expect.poll(remove).toBe(true);
+    await settles(desktop, 'lower', under, 1_000);
+    await run('add');
+    await settles(desktop, 'look', ['первое', 'второе', first, second, 'План дня', 'стол'], 10_000);
+    await browser.close();
+  } finally {
+    process.kill(desktop.pid);
+    await desktop.close();
+  }
+  await expect.poll(() => isRemoved(userData)).toBe(true);
 });
