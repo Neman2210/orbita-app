@@ -1,5 +1,5 @@
 import { Check, GripVertical, Scaling, Trash2 } from 'lucide-react';
-import { useEffect, useRef, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
+import { useCallback, useEffect, useRef, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
 import type { WidgetDefinition, WidgetSize } from '@/app/feature';
 import { sizeTitles } from '@/app/widgets/sizes';
 import { IconButton, showToast } from '@/design';
@@ -15,11 +15,14 @@ const arrows: Partial<Record<string, readonly [number, number]>> = {
   ArrowDown: [0, step],
 };
 
-const report = () => showToast({ text: 'Не получилось сохранить. Попробуй ещё раз.', tone: 'danger' });
-
 /** Правка виджета прямо на рабочем столе. Мышью тащат за любое место, с клавиатуры двигают стрелками. */
 export function WidgetEditor({ api, widget, size }: { api: WidgetWindowApi; widget: WidgetDefinition | null; size: WidgetSize }) {
   const stop = useRef<(() => void) | null>(null);
+  const report = useCallback(() => {
+    const show = () => showToast({ text: 'Не получилось сохранить. Попробуй ещё раз.', tone: 'danger' });
+    // Правку закончили из настроек посреди переноса: main отказал, но сохранять уже нечего, окно вернулось на место.
+    void api.get().then(({ editing }) => void (editing && show()), show);
+  }, [api]);
   useEffect(() => () => stop.current?.(), []);
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
@@ -28,7 +31,7 @@ export function WidgetEditor({ api, widget, size }: { api: WidgetWindowApi; widg
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [api]);
+  }, [api, report]);
 
   const title = widget?.title ?? 'Виджет';
   const sizes = widget?.sizes ?? [];

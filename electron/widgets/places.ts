@@ -35,9 +35,12 @@ export const sizeLimits: Record<DesktopWidgetSize, { width: Range; height: Range
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max));
 const within = ([min, , max]: Range, value: number) => clamp(Math.round(value), min, max);
 
+/** `home` приходит из файла: «constructor» нашёлся бы у любого объекта. */
+const placeOn = (places: Placement['places'], id: string): Place | undefined => (Object.hasOwn(places, id) ? places[id] : undefined);
+
 /** Монитор владельца: тот же номер, а если номер сменился, единственный монитор с тем же названием. */
 export function homeScreen({ home, places }: Placement, screens: readonly Screen[]): Screen | undefined {
-  const label = places[home]?.label;
+  const label = placeOn(places, home)?.label;
   const namesakes = label ? screens.filter((screen) => screen.label === label) : [];
   return screens.find(({ id }) => id === home) ?? (namesakes.length === 1 ? namesakes[0] : undefined);
 }
@@ -62,7 +65,7 @@ export function resolve(item: Placement, screens: readonly Screen[]): { screen: 
   const screen = home ?? screens.find(({ primary }) => primary) ?? screens[0];
   if (!screen) return null;
   const { width, height } = sizeLimits[item.size];
-  const place = item.places[screen.id] ?? item.places[item.home] ?? { x: 0, y: 0, width: width[1], height: height[1] };
+  const place = placeOn(item.places, screen.id) ?? placeOn(item.places, item.home) ?? { x: 0, y: 0, width: width[1], height: height[1] };
   return { screen, bounds: fit(place, screen) };
 }
 
@@ -89,7 +92,7 @@ export function moveToScreen<T extends Placement>(item: T, id: string, screens: 
   const target = screens.find((screen) => screen.id === id);
   const now = resolve(item, screens);
   if (!target || !now) return item;
-  if (item.places[id]) return { ...item, home: id };
+  if (placeOn(item.places, id)) return { ...item, home: id };
   const { workArea } = now.screen;
   const bounds = { ...now.bounds, x: now.bounds.x - workArea.x + target.workArea.x, y: now.bounds.y - workArea.y + target.workArea.y };
   return putOn(item, target, bounds, true);

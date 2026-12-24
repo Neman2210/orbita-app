@@ -23,7 +23,7 @@ export type Item = z.output<typeof itemSchema>;
 
 export const maxWidgets = 30;
 
-const storeSchema = z.object({
+export const storeSchema = z.object({
   // Одна испорченная строка пропадает одна, остальные виджеты остаются.
   items: z.array(z.unknown()).transform((rows) =>
     rows
@@ -31,6 +31,8 @@ const storeSchema = z.object({
         const parsed = itemSchema.safeParse(row);
         return parsed.success ? [parsed.data] : [];
       })
+      // Окно ищется по id, поэтому копия с тем же id осталась бы без окна.
+      .filter(({ id }, index, all) => all.findIndex((other) => other.id === id) === index)
       .slice(0, maxWidgets),
   ),
 });

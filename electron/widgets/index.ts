@@ -40,10 +40,13 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
   let editing = false;
   let quitting = false;
 
-  const layer = createLayer(() =>
-    editing
-      ? []
-      : [...live.values()].map(({ window }) => window).filter((window) => window.isVisible() && !window.isFocused()),
+  // Во время правки виджеты лежат поверх окон, а тот, где печатают, ведёт себя как обычное окно.
+  const layer = createLayer(
+    () =>
+      editing
+        ? []
+        : [...live.values()].map(({ window }) => window).filter((window) => window.isVisible() && !window.isFocused()),
+    () => !hidden && live.size > 0,
   );
 
   const stateOf = (item: Item, bounds: Rectangle): WidgetWindowState => ({
@@ -133,14 +136,18 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
       letGo(window);
       layer.sink();
     });
+    window.on('focus', () => layer.sink());
     window.once('ready-to-show', () => {
-      if (hidden || window.isDestroyed()) return;
+      if (!hidden) void layer.ready().then(show);
+    });
+    const show = () => {
+      if (window.isDestroyed()) return;
       window.showInactive();
       const now = items.find(({ id }) => id === item.id);
       placeWindow(window, (now && boundsOf(now)) ?? bounds);
       if (editing) window.setAlwaysOnTop(true);
       layer.sink();
-    });
+    };
     if (editing) allowFocus(window);
     void window.loadURL(urlOf(item)).catch(() => undefined);
     return { window, widget: item.widget, start: null };
@@ -295,7 +302,13 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
   const relayout = () => {
     clearTimeout(timer);
     timer = setTimeout(() => {
-      if (!quitting) render();
+      if (quitting) return;
+      try {
+        render();
+      } catch (error) {
+        // Иначе Electron показал бы системное окно с ошибкой.
+        console.error('Не удалось расставить виджеты', error);
+      }
     }, 300);
   };
   screen.on('display-added', relayout);
