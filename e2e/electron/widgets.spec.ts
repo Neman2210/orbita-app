@@ -54,7 +54,7 @@ test('добавить, перенести, растянуть, сменить �
 
   // Едет за мышью по пикселям, рядом тень будущего места. Отпустили: встал ровно в неё.
   const place = await currentBounds(app, 'today-top3');
-  await drag(app, widget, 'today-top3', 'move', -190, 130);
+  await drag(app, widget, 'today-top3', 'move', -520, 130);
   const shadow = await currentBounds(app, 'shadow');
   expect(shadow).not.toEqual(place);
   expect(shadow.width).toBe(place.width);

@@ -126,6 +126,7 @@ export default function DesktopWidgetsSection() {
       <p>Значки под страницей «Сегодня» не нажимаются: отодвинь её край.</p>
       {placed.length > 0 && (
         <>
+          <p>Фон всех виджетов</p>
           <SegmentedControl
             label="Фон всех виджетов"
             value={look.background}
