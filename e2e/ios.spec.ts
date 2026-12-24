@@ -10,12 +10,15 @@ const insets = { top: 59, bottom: 34 };
 const methods = [
   'open', 'secretsAvailable', 'secretGet', 'secretSet', 'secretDelete',
   'campusLogin', 'campusGet', 'campusLogout', 'httpRequest', 'httpCancel', 'widgetsPublish',
+  'widgetsInstalled',
 ];
 
 /** Снимок для виджетов, только нужное тесту. Весь формат: src/features/today/phoneWidgets/snapshot.ts. */
 interface Snapshot {
   campus: boolean;
   events: { title: string; kind: string }[];
+  notes?: { id: string; title: string; text?: string }[];
+  noteCount?: number;
 }
 
 class FakePhone {
@@ -25,6 +28,8 @@ class FakePhone {
   readonly requests: string[] = [];
   readonly snapshots: Snapshot[] = [];
   hasTelegram = false;
+  /** Какие виджеты стоят на экране «Домой». */
+  widgets: string[] = [];
 
   async call(plugin: string, method: string, options: Record<string, string> = {}): Promise<unknown> {
     const { key = '', value = '', url = '', path = '' } = options;
@@ -55,6 +60,8 @@ class FakePhone {
       case 'widgetsPublish':
         this.snapshots.push(JSON.parse(options.snapshot ?? '') as Snapshot);
         return { ok: true };
+      case 'widgetsInstalled':
+        return { ok: true, kinds: this.widgets };
       case 'httpRequest':
         this.requests.push(url);
         return { ok: false, code: 'offline' };
@@ -168,10 +175,72 @@ test('виджеты: снимок уходит при запуске и пос�
   await expect.poll(last).toMatchObject({ campus: false, events: [] });
 });
 
+const openLink = (page: Page, url: string) =>
+  page.evaluate((link) => (window as unknown as { openWidgetLink: (url: string) => void }).openWidgetLink(link), url);
+
+test('«Мой день»: «Написать» открывает пустую запись с курсором, нажатие на заметку её саму', async ({ page }, info) => {
+  const phone = await usePhone(page);
+  phone.widgets = ['app.orbita.plan', 'app.orbita.board'];
+  const last = () => phone.snapshots.at(-1);
+  await openApp(page);
+  await expect.poll(last).toMatchObject({ notes: [], noteCount: 0 });
+
+  const title = page.getByRole('textbox', { name: 'Название записи' });
+  await openLink(page, 'orbita://open/notes/new');
+  await expect(title).toBeFocused();
+  await page.keyboard.type('Купить чай');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('И печенье');
+  await expect.poll(last).toMatchObject({ notes: [{ title: 'Купить чай', text: 'И печенье' }], noteCount: 1 });
+  await page.screenshot({ path: info.outputPath('new-note.png') });
+
+  // Вторая подряд: предыдущая не тронута, новая снова пустая.
+  await openLink(page, 'orbita://open/notes/new');
+  await expect(title).toHaveValue('');
+  await expect(title).toBeFocused();
+  await openLink(page, 'orbita://open/today');
+  await expect(page).toHaveTitle('Сегодня · Орбита');
+  await expect.poll(last).toMatchObject({ noteCount: 1 });
+
+  await openLink(page, `orbita://open/notes/${last()?.notes?.[0]?.id}`);
+  await expect(title).toHaveValue('Купить чай');
+  await expect(page.getByRole('textbox', { name: 'Текст записи' })).toHaveText('И печенье');
+
+  // Заметки на телефоне уже нет, а виджет её ещё показывает: открывается список, ошибки нет.
+  await openLink(page, 'orbita://open/notes/00000000-0000-4000-8000-00000000000a');
+  await expect(page).toHaveURL(/\/notes$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Заметки' })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Купить чай/ })).toBeVisible();
+  await expect(page.getByText('Такой записи нет')).toBeVisible();
+  await expectNoSideScroll(page);
+  await page.screenshot({ path: info.outputPath('missing-note.png') });
+
+  // Подделки: ни перехода, ни текста, ни удаления.
+  const id = last()?.notes?.[0]?.id ?? '';
+  for (const url of [`orbita://open/notes/${id}?folder=trash`, `orbita://open/notes/${id}/delete`, 'orbita://open/notes/new?text=Взлом', 'orbita://open/notes/folders']) {
+    await openLink(page, url);
+  }
+  await expect(page).toHaveURL(/\/notes$/);
+  expect(last()).toMatchObject({ noteCount: 1 });
+});
+
+test('без виджета с заметками их текст из приложения не уходит', async ({ page }) => {
+  const phone = await usePhone(page);
+  phone.widgets = ['app.orbita.plan'];
+  await openApp(page, '/notes/new');
+  await expect(page.getByRole('textbox', { name: 'Название записи' })).toBeFocused();
+  await page.keyboard.type('Личное');
+  await expect(page.getByText(/\d{1,2}:\d{2}/).first()).toBeVisible();
+  await expect.poll(() => phone.snapshots.length).toBeGreaterThan(0);
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await goTo(page, 'Сегодня');
+  expect(JSON.stringify(phone.snapshots)).not.toMatch(/Личное|noteCount/);
+});
+
 test('виджеты: нажатие открывает раздел, чужой адрес нет', async ({ page }) => {
   await usePhone(page);
   await openApp(page);
-  const open = (url: string) => page.evaluate((link) => (window as unknown as { openWidgetLink: (url: string) => void }).openWidgetLink(link), url);
+  const open = (url: string) => openLink(page, url);
   await open('orbita://open/settings');
   await open('orbita://open/https://evil.test');
   await expect(page).toHaveURL(/\/today$/);

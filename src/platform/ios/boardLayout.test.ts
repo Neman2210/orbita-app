@@ -113,7 +113,7 @@ function layout(shapes: readonly Shape[], available: number) {
       shape.groups.forEach((group, at) =>
         (places[index]?.rows[at] ?? []).forEach((now, row) => {
           if (!places[index]?.isRoomy || now !== lines - 1 || (group.notes[row] ?? 0) < lines) return;
-          const place = places[index] as Place;
+          const place = places[index];
           fits({ ...place, rows: place.rows.map((rows, g) => (g === at ? rows.with(row, lines) : rows)) }, index);
         }),
       ),
