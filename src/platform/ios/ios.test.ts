@@ -7,7 +7,7 @@ vi.mock('./native', () => ({
   native: Object.fromEntries(
     [
       'open', 'secretsAvailable', 'secretGet', 'secretSet', 'secretDelete',
-      'campusLogin', 'campusGet', 'campusLogout', 'httpRequest', 'httpCancel', 'widgetsPublish', 'widgetsInstalled',
+      'campusLogin', 'campusGet', 'campusLogout', 'httpRequest', 'httpCancel', 'widgetsPublish', 'widgetsMarks', 'widgetsInstalled',
     ].map((name) => [name, vi.fn()]),
   ),
 }));
@@ -125,10 +125,15 @@ it('кодировка: заголовок, затем документ, зат�
 
 it('снимок виджетов уходит нативной части, отказ приходит значением', async () => {
   mock.widgetsPublish.mockResolvedValueOnce({ ok: true });
-  expect(await iosPlatform.phoneWidgets?.publish('{"version":1}')).toEqual({ ok: true });
-  expect(mock.widgetsPublish).toHaveBeenCalledExactlyOnceWith({ snapshot: '{"version":1}' });
+  expect(await iosPlatform.phoneWidgets?.publish('{"version":1}', ['a'])).toEqual({ ok: true });
+  expect(mock.widgetsPublish).toHaveBeenCalledExactlyOnceWith({ snapshot: '{"version":1}', settled: ['a'] });
   mock.widgetsPublish.mockResolvedValueOnce({ ok: false, code: 'failed' });
-  expect(await iosPlatform.phoneWidgets?.publish('{}')).toMatchObject({ ok: false, reason: 'failed' });
+  expect(await iosPlatform.phoneWidgets?.publish('{}', [])).toMatchObject({ ok: false, reason: 'failed' });
+  mock.widgetsMarks.mockResolvedValueOnce({ ok: true, marks: ['a', 'мусор'] });
+  expect(await iosPlatform.phoneWidgets?.marks()).toEqual(['a', 'мусор']);
+  // Недоступная связка ключей это не «отметок нет».
+  mock.widgetsMarks.mockResolvedValueOnce({ ok: false, code: 'failed' });
+  await expect(iosPlatform.phoneWidgets?.marks()).rejects.toThrow('failed');
 });
 
 it('заметки нужны, только когда стоит «Мой день», а ошибка системы это не «нет»', async () => {

@@ -73,7 +73,9 @@ struct DataProvider<Options: DataOptions>: AppIntentTimelineProvider {
         switch SnapshotStore.read() {
         case .json(let json):
             guard let snapshot = WidgetSnapshot(json: json) else { return .failure(.noData) }
-            return .success(WidgetReader(snapshot: snapshot, device: .autoupdatingCurrent))
+            let device = TimeZone.autoupdatingCurrent
+            let marked = snapshot.marked(WidgetMark.latest(MarkStore.read() ?? []), device: device)
+            return .success(WidgetReader(snapshot: marked, device: device))
         case .locked: return .failure(.locked)
         case .missing, .failed: return .failure(.noData)
         }
@@ -95,7 +97,10 @@ extension WidgetSnapshot {
             )
         }
         func errand(_ title: String, _ start: Int?, top: Int?, isDone: Bool = false) -> Errand {
-            Errand(day: today, start: start, end: nil, title: title, isDone: isDone, top: top, color: nil, carries: false)
+            Errand(
+                day: today, start: start, end: nil, title: title, isDone: isDone, top: top, color: nil, carries: false,
+                id: "00000000-0000-4000-8000-000000000000"
+            )
         }
         func note(_ title: String, _ text: String, isPinned: Bool = false) -> Note {
             Note(id: "00000000-0000-4000-8000-000000000000", title: title, text: text, isPinned: isPinned, color: nil)

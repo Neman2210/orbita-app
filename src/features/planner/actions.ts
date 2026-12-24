@@ -75,12 +75,13 @@ async function familyOf(task: Task): Promise<Task[]> {
   return first && first.id !== task.id ? [first, ...family] : [task, ...family.filter(({ id }) => id !== task.id)];
 }
 
-/** Живые отметки всех частей серии начиная с `from`. */
-async function marksOf(family: readonly Task[], from: IsoDate, to?: IsoDate): Promise<TaskOccurrence[]> {
+/** Живые отметки всех частей серии начиная с `from`. `includeDeleted`: и снятые тоже. */
+async function marksOf(family: readonly Task[], from: IsoDate, to?: IsoDate, includeDeleted = false): Promise<TaskOccurrence[]> {
   const marks: TaskOccurrence[] = [];
   for (const { id } of family) {
     const own = await repos.taskOccurrences.list({
       where: { field: 'taskId', equals: id },
+      includeDeleted,
       filter: ({ date }) => date >= from && (to === undefined || date <= to),
     });
     marks.push(...own);
@@ -330,18 +331,53 @@ export async function nudgeTask(taskId: string, by: Nudge): Promise<Task> {
   });
 }
 
-export async function setDone({ task, date }: TaskItem, done: boolean): Promise<void> {
+/** `at`: когда решено, если отметка дошла до базы позже. См. `settleDone`. */
+export async function setDone({ task, date }: TaskItem, done: boolean, at = Date.now()): Promise<void> {
   if (task.recurrence === null) {
-    await repos.tasks.update(task.id, { done, doneAt: done ? Date.now() : null });
+    await repos.tasks.update(task.id, { done, doneAt: done ? at : null }, at);
     return;
   }
   await atomically(async () => {
     if (done) {
-      await repos.taskOccurrences.upsert(taskOccurrenceId(task.id, date), { taskId: task.id, date, status: 'done' });
+      await repos.taskOccurrences.upsert(taskOccurrenceId(task.id, date), { taskId: task.id, date, status: 'done' }, at);
       return;
     }
     // Отметка могла остаться у прежней части серии.
-    for (const { id } of await marksOf(await familyOf(task), date, date)) await repos.taskOccurrences.softDelete(id);
+    for (const { id } of await marksOf(await familyOf(task), date, date)) await repos.taskOccurrences.softDelete(id, at);
+  });
+}
+
+/** Есть ли решение о «сделано» не старше `at`. У повтора о нём говорят отметки его дня, в том числе снятые. */
+async function isDecidedSince(task: Task, date: IsoDate, at: number): Promise<boolean> {
+  const versions = task.recurrence === null ? [task] : await marksOf(await familyOf(task), date, date, true);
+  return versions.some(({ updatedAt }) => updatedAt >= at);
+}
+
+/** Отметка уже проиграла здешней правке или применена. Чужие правки этого не изменят: версии только растут. */
+export function isOverruled(taskId: string, date: IsoDate, at: number): Promise<boolean> {
+  return atomically(async () => {
+    const task = await repos.tasks.get(taskId);
+    return task !== undefined && (await isDecidedSince(task, date, at));
+  });
+}
+
+/** Дело, в которое вынесли этот повтор: «Только этот раз». */
+async function findDetached(taskId: string, date: IsoDate): Promise<TaskItem | null> {
+  const series = await repos.tasks.get(taskId);
+  return series?.recurrence ? findTask(deriveId('task-detached', seriesRoot(series), date), date) : null;
+}
+
+/**
+ * Отметка, сделанная раньше, чем дошла до базы: галочка в виджете iPhone при закрытом приложении. Меняет только
+ * «сделано» у живого дела и только если с тех пор его не трогали: решение новее побеждает, как при синхронизации.
+ * Перенесённое дело отмечается на новом дне: сделано само дело, а не место в расписании. Второй раз та же отметка
+ * ничего не меняет. Версия записи получает время `at`, поэтому сначала нужны правки с других устройств.
+ */
+export function settleDone(taskId: string, date: IsoDate, done: boolean, at: number): Promise<void> {
+  return atomically(async () => {
+    const item = (await findTask(taskId, date)) ?? (await findDetached(taskId, date));
+    if (!item || item.done === done || (await isDecidedSince(item.task, date, at))) return;
+    await setDone(item, done, at);
   });
 }
 

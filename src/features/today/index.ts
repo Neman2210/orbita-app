@@ -48,8 +48,8 @@ export const todayFeature: FeatureModule = {
     },
   ],
   /** Виджеты экрана «Домой» есть только на iPhone: в других местах этот код не загружается. */
-  onAppStart: async () => {
+  onAppStart: async ({ whenFresh }) => {
     const { phoneWidgets } = getPlatform();
-    if (phoneWidgets) (await import('./phoneWidgets/publish')).startPublishing(phoneWidgets);
+    if (phoneWidgets) (await import('./phoneWidgets/publish')).startPublishing(phoneWidgets, whenFresh);
   },
 };

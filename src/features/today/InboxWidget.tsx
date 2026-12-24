@@ -32,7 +32,7 @@ export default function InboxWidget({ size }: WidgetProps) {
       caption={isSmall ? 'Мысли' : 'Разгрузи голову'}
       action={
         isSmall ? (
-          <IconButton size="sm" icon={Plus} label="Записать мысль" onClick={planner.quickAdd} />
+          <IconButton size="sm" icon={Plus} label="Записать мысль" onClick={() => planner.quickAdd(null)} />
         ) : (
           thoughts && thoughts.length > 0 && <span className={styles.count}>{thoughts.length}</span>
         )

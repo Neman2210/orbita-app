@@ -15,10 +15,15 @@ export interface ParsedLine {
   hint: string | null;
 }
 
+/** Куда встаёт дело, у которого день не назван: дата или `today`. `null`: никуда, оно остаётся в мыслях. */
+export type DefaultDay = string | null;
+
 export interface ParseContext {
   today: IsoDate;
   /** Минуты от полуночи: «позвонить 18:00» вечером значит завтра. */
   minutes: number;
+  /** Слова «без даты» в конце строки его отменяют. */
+  day?: DefaultDay;
 }
 
 const begin = String.raw`(?<![\p{L}\p{N}])`;
@@ -335,7 +340,7 @@ const takeDelay = (line: Line): number | null =>
 /** Час по умолчанию: так дело сразу видно в сетке. */
 const usualLength = 60;
 
-function read(text: string, { today, minutes }: ParseContext): Omit<ParsedLine, 'problem'> {
+function read(text: string, { today, minutes, day: usual = null }: ParseContext): Omit<ParsedLine, 'problem'> {
   const line = new Line(text);
   const timed = (date: IsoDate, { start, end }: Times) => {
     // Полночь в конце дня это 00:00 следующего.
@@ -419,7 +424,14 @@ function read(text: string, { today, minutes }: ParseContext): Omit<ParsedLine, 
     }
   }
   if (!date && isNextWeek) date = addDays(monday, 7);
-  if (!times) return { title, hint, date, ...untimed, recurrence: null };
+  if (!times) {
+    // Только там, где день подставляется сам: в «Разгрузи голову» текст мысли не трогаем.
+    const isUndated = usual !== null && !date && line.take(String.raw`без\s+даты(?=[\s.!]*$)`, () => true);
+    if (isUndated) return { title: line.title(), hint: null, date: null, ...untimed, recurrence: null };
+    // Подсказка значит, что день назван непонятно: сами его не выбираем.
+    date ??= hint ? null : usual === 'today' ? today : usual;
+    return { title, hint, date, ...untimed, recurrence: null };
+  }
   // Только время: сегодня, а если оно прошло, завтра.
   return { title, hint, recurrence: null, ...timed(date ?? (isPassed ? addDays(today, 1) : today), times) };
 }

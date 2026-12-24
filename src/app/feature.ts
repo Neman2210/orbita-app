@@ -60,6 +60,18 @@ export interface SettingsSectionDefinition {
   load: Lazy;
 }
 
+/** `fresh`: на устройстве всё, что было на сервере после вопроса. `none`: синхронизации нет или вход кончился. */
+export type Freshness = 'fresh' | 'none' | 'stopped';
+
+/** Что оболочка даёт разделам при запуске. */
+export interface AppServices {
+  /**
+   * Дождаться правок с других устройств. Нет сети или сервер не отвечает: ждёт, пока синхронизация не пройдёт, хоть
+   * часами. `signal` прекращает ожидание, ответ тогда `stopped`.
+   */
+  whenFresh: (signal: AbortSignal) => Promise<Freshness>;
+}
+
 export interface FeatureModule {
   id: FeatureId;
   title: string;
@@ -70,5 +82,5 @@ export interface FeatureModule {
   widgets?: readonly WidgetDefinition[];
   settingsSections?: readonly SettingsSectionDefinition[];
   /** Один раз после первого показа интерфейса: обновить кеш, создать записи по умолчанию. */
-  onAppStart?: () => void | Promise<void>;
+  onAppStart?: (app: AppServices) => void | Promise<void>;
 }
