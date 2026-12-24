@@ -45,6 +45,8 @@ struct BoardRow: Equatable {
     var noteLines = 1
     /// Своя ссылка есть только у заметок, у остальных нажатие ведёт в раздел блока.
     var url: URL?
+    /// Есть у своих дел: их отмечают прямо здесь.
+    var errand: ErrandKey?
 }
 
 struct BoardGroup: Equatable {
@@ -164,7 +166,8 @@ extension WidgetReader {
             brief: dotted(row.time, clipped(row.spot)),
             mark: mark(row.color),
             isDone: row.isDone,
-            isDim: row.isUnclear
+            isDim: row.isUnclear,
+            errand: row.errand
         )
     }
 

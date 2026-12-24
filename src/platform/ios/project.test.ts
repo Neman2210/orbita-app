@@ -172,6 +172,29 @@ it('виджеты: права App Group не просим, следов про�
   expect(store).not.toMatch(/kSecAttrAccessGroup|SecItemDelete/);
 });
 
+it('виджеты: галочка пишет отдельную запись, а убирает её приложение только после снимка', () => {
+  const [snapshots, marks] = ['SnapshotStore', 'MarkStore'].map((name) => read(`${app}/Shared/${name}.swift`));
+  const service = (text = '') => /kSecAttrService: "([^"]+)"/.exec(text)?.[1];
+  expect(service(marks)).toBeDefined();
+  expect(service(marks)).not.toBe(service(snapshots));
+  expect(marks).toContain('kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly');
+  // Группу система выбирает сама, данные нескольких записей сразу не просим: такой запрос Apple отклоняет.
+  expect(marks).not.toMatch(/kSecAttrAccessGroup|kSecReturnData|SecItemUpdate/);
+  const publish = /@objc func widgetsPublish[\s\S]*?\n {4}\}/.exec(read(`${app}/App/Orbita/OrbitaPlugin.swift`))?.[0] ?? '';
+  const order = ['SnapshotStore.write', 'MarkStore.remove', 'reloadAllTimelines'].map((name) => publish.indexOf(name));
+  expect(order).toEqual([...order].sort((a, b) => a - b));
+  expect(order[0]).toBeGreaterThan(0);
+
+  const intent = read(`${app}/Widgets/MarkErrand.swift`);
+  expect(intent).toMatch(/struct MarkErrand: AppIntent/);
+  // С этими протоколами и свойством система выполнила бы нажатие в приложении.
+  expect(intent).not.toMatch(/openAppWhenRun|ForegroundContinuableIntent|LiveActivityIntent|OpenIntent/);
+  expect(read('ios/build-ipa.sh')).toContain('MarkErrand');
+  // Кнопка внутри ссылки не нажимается: у блоков с галочками общей ссылки нет.
+  const board = read(`${app}/Widgets/BoardWidget.swift`);
+  expect(/case \.plan, \.top3:([\s\S]*?)default:/.exec(board)?.[1]).not.toContain('Link(');
+});
+
 it('виджеты: у каждой настройки свой набор значений, и правила его понимают', () => {
   const options = read(`${app}/Widgets/Options.swift`);
   const rules = ['WidgetReader', 'WidgetLink', 'Board'].map((name) => read(`${app}/Rules/Sources/Rules/Widgets/${name}.swift`)).join('\n');

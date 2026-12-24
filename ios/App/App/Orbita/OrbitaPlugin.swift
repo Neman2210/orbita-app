@@ -20,6 +20,7 @@ final class OrbitaPlugin: CAPInstancePlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "httpRequest", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "httpCancel", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "widgetsPublish", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "widgetsMarks", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "widgetsInstalled", returnType: CAPPluginReturnPromise),
     ]
 
@@ -183,9 +184,18 @@ final class OrbitaPlugin: CAPInstancePlugin, CAPBridgedPlugin {
         guard let snapshot = call.getString("snapshot"), snapshot.utf8.count <= SnapshotStore.maxBytes else {
             return call.reject("Неверный снимок для виджетов")
         }
+        guard let settled = call.getArray("settled", String.self) else { return call.reject("Неверный список отметок") }
         guard SnapshotStore.write(Data(snapshot.utf8)) else { return fail(call, .failed) }
+        // Отметки уходят только после снимка, который их учитывает: иначе галочка на миг отскочила бы.
+        let isClean = MarkStore.remove(settled)
         WidgetCenter.shared.reloadAllTimelines()
-        call.resolve(["ok": true])
+        if isClean { call.resolve(["ok": true]) } else { fail(call, .failed) }
+    }
+
+    /// Галочки, нажатые в виджетах. Здесь они не разбираются: проверяет и применяет их страница.
+    @objc func widgetsMarks(_ call: CAPPluginCall) {
+        guard let marks = MarkStore.read() else { return fail(call, .failed) }
+        call.resolve(["ok": true, "marks": marks])
     }
 
     /// Какие виджеты стоят на телефоне: лишнего в снимок страница не кладёт.

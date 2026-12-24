@@ -71,7 +71,7 @@ type Font = typeof regular;
 const theme = readFileSync(`${widgets}/Theme.swift`, 'utf8');
 const names = [
   'margin', 'gap', 'caption', 'countdown', 'headline', 'days', 'title', 'note', 'stamp',
-  'compactTitle', 'compactNote', 'rowGap', 'compactRowGap', 'listGap', 'columnGap', 'scale',
+  'compactTitle', 'compactNote', 'rowGap', 'compactRowGap', 'topGap', 'listGap', 'columnGap', 'box', 'boxGap', 'add', 'scale',
 ] as const;
 const Fit = Object.fromEntries(
   names.map((name) => {

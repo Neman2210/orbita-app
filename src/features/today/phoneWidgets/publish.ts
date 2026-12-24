@@ -1,6 +1,7 @@
 import { watch } from '@/data';
 import type { PhoneWidgetsApi } from '@/platform';
-import { readContent, snapshotDays, type Snapshot, type SnapshotContent } from './snapshot';
+import { settleMarks } from './marks';
+import { readContent, snapshotDays, type Snapshot } from './snapshot';
 
 /** Правки подряд сливаются в одну запись. Первая после тишины уходит сразу. */
 const defaultPause = 2_000;
@@ -10,6 +11,10 @@ const askLimit = 1_000;
 /**
  * Держит снимок для виджетов iPhone свежим: при запуске, при любом изменении прочитанных записей (в том числе
  * после синхронизации, выхода и восстановления копии) и при уходе в фон. Не изменилось: записи нет.
+ *
+ * Перед каждой записью, а значит и при запуске, и при возвращении, забирает галочки из виджетов. Порядок такой:
+ * отметки в базу, снимок уже с ними, и только вместе со снимком отметки убираются. До этого виджет накладывает их сам,
+ * поэтому галочка не отскакивает, а закрытое посреди приложение просто повторит то же самое.
  *
  * Текст заметок уходит в снимок, только пока на телефоне стоит виджет, который их показывает: запись видят и
  * другие приложения, подписанные тем же Apple ID. Стоит ли он, спрашиваем при запуске и при каждом возвращении.
@@ -21,11 +26,14 @@ export function startPublishing(api: PhoneWidgetsApi, pause = defaultPause): () 
   let asked = 0;
   let stopped = false;
   let stopWatching = () => {};
-  let latest: SnapshotContent | null = null;
+  /** База прочиталась хоть раз. */
+  let isReady = false;
   let sent = '';
   let lastAt = -Infinity;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let running = false;
+  /** Что-то изменилось, пока шла запись. */
+  let again = false;
   /** Повтор после ошибки чтения: живой запрос после неё сам может и не ожить. */
   let retry: ReturnType<typeof setTimeout> | undefined;
   let failures = 0;
@@ -37,16 +45,20 @@ export function startPublishing(api: PhoneWidgetsApi, pause = defaultPause): () 
   async function send(): Promise<void> {
     clearTimeout(timer);
     timer = undefined;
-    // Изменения, которые придут во время записи, подберёт цикл.
-    if (running) return;
+    again = true;
+    if (running || !isReady) return;
     running = true;
     try {
-      while (latest) {
-        const key = JSON.stringify(latest);
-        if (key === sent) break;
+      while (again) {
+        again = false;
+        const settled = await settleMarks(await readMarks(), report);
+        // Читаем заново: прочитанное раньше ещё не знает об этих отметках.
+        const content = await readContent(new Date(), withNotes);
+        const key = JSON.stringify(content);
+        if (key === sent && settled.length === 0) continue;
         lastAt = Date.now();
-        const snapshot: Snapshot = { ...latest, createdAt: lastAt };
-        const result = await api.publish(JSON.stringify(snapshot));
+        const snapshot: Snapshot = { ...content, createdAt: lastAt };
+        const result = await api.publish(JSON.stringify(snapshot), settled);
         // Следующая попытка при новом изменении или возвращении в приложение.
         if (!result.ok) {
           report(null);
@@ -54,12 +66,21 @@ export function startPublishing(api: PhoneWidgetsApi, pause = defaultPause): () 
         }
         sent = key;
       }
+      failures = 0;
     } catch (error) {
       report(error);
+      readLater();
     } finally {
       running = false;
     }
   }
+
+  /** Отметки не прочитались: снимок уходит без них, виджет наложит их сам. */
+  const readMarks = () =>
+    api.marks().catch((error: unknown) => {
+      report(error);
+      return [];
+    });
 
   const schedule = () => {
     // В фоне iPhone останавливает таймеры: отложенная запись могла бы не случиться.
@@ -72,22 +93,25 @@ export function startPublishing(api: PhoneWidgetsApi, pause = defaultPause): () 
     retry = undefined;
   };
 
+  /** Пауза растёт: база, которая не читается долго, не должна занимать телефон. */
+  const readLater = () => {
+    cancelRetry();
+    if (!stopped) retry = setTimeout(read, Math.min(pause * 5 * 2 ** failures++, pause * 150));
+  };
+
   function read(): void {
     cancelRetry();
     stopWatching();
     stopWatching = watch(
       () => readContent(new Date(), withNotes),
-      (content) => {
+      () => {
         cancelRetry();
-        failures = 0;
-        latest = content;
+        isReady = true;
         schedule();
       },
       (error) => {
         report(error);
-        cancelRetry();
-        // Пауза растёт: база, которая не читается долго, не должна занимать телефон.
-        retry = setTimeout(read, Math.min(pause * 5 * 2 ** failures++, pause * 150));
+        readLater();
       },
     );
   }

@@ -4,10 +4,11 @@ import { useSearchParams } from 'react-router';
 import { useLive } from '@/data';
 import { Button, Card, IconButton, PageHeader } from '@/design';
 import { cx } from '@/lib/cx';
-import { addDays, formatDayMonth, formatWeekday, formatWeekdayShort, parseIsoDate, startOfWeek, weekDates, type IsoDate } from '@/lib/date';
+import { addDays, formatDayMonth, formatWeekday, formatWeekdayShort, parseIsoDate, weekDates, type IsoDate } from '@/lib/date';
 import { useIsPhone } from '@/lib/useMediaQuery';
 import { draftOf, emptyDraft, findTask, type Top3Slot } from '../planner/actions';
 import { rangeTitle } from '../planner/dates';
+import { NewTaskDialog } from '../planner/NewTaskDialog';
 import { TaskDialog } from '../planner/TaskDialog';
 import { TimeGrid } from '../planner/TimeGrid';
 import { Top3Dialog } from '../planner/Top3Dialog';
@@ -44,6 +45,12 @@ export default function WeekPage() {
   );
   const busyDays = new Set(plan?.map(({ date }) => date));
 
+  /** Открыт понедельник, а в текущей неделе сегодня: новое дело без даты встаёт на открытый день. */
+  const openWeek = (shift: number) => {
+    const next = weekDates(addDays(day, shift));
+    setChosen(next.includes(today) ? today : (next[0] ?? today));
+  };
+
   /** Дело ушло на другой день: показываем этот день. */
   const follow = (date: IsoDate) => {
     if (!visible.includes(date)) setChosen(date);
@@ -56,10 +63,10 @@ export default function WeekPage() {
         text={`${rangeTitle(first, last, today)}${clock.isAway ? '. Пары и сроки показаны по времени Алматы' : ''}`}
         actions={
           <>
-            <IconButton icon={ChevronLeft} label="Прошлая неделя" onClick={() => setChosen(addDays(startOfWeek(day), -7))} />
+            <IconButton icon={ChevronLeft} label="Прошлая неделя" onClick={() => openWeek(-7)} />
             <Button onClick={() => setChosen(today)}>Сегодня</Button>
-            <IconButton icon={ChevronRight} label="Следующая неделя" onClick={() => setChosen(addDays(startOfWeek(day), 7))} />
-            <Button variant="primary" icon={Plus} onClick={planner.quickAdd}>
+            <IconButton icon={ChevronRight} label="Следующая неделя" onClick={() => openWeek(7)} />
+            <Button variant="primary" icon={Plus} onClick={() => planner.quickAdd(day === today ? 'today' : day)}>
               Добавить
             </Button>
           </>
@@ -109,7 +116,7 @@ export default function WeekPage() {
   );
 }
 
-/** Форма, которую попросил открыть виджет из отдельного окна: `/week?task=…`, `?add=1`, `?top3=2`. */
+/** Форма, которую попросил открыть виджет из отдельного окна: `/week?task=…`, `?add=1`, `?add=quick&date=today`, `?top3=2`. */
 function LinkedDialog({ params, onClose }: { params: URLSearchParams; onClose: () => void }) {
   const taskId = params.get('task');
   const date = params.get('date');
@@ -119,6 +126,7 @@ function LinkedDialog({ params, onClose }: { params: URLSearchParams; onClose: (
   const item = useLive(async () => (taskId ? findTask(taskId, day) : null), [taskId, day]);
 
   if (slot === 1 || slot === 2 || slot === 3) return <Top3Dialog slot={slot satisfies Top3Slot} onClose={onClose} />;
+  if (params.get('add') === 'quick') return <NewTaskDialog day={date === 'today' ? 'today' : day} onClose={onClose} />;
   if (params.has('add')) {
     const startTime = isDate(date) && time && /^([01]\d|2[0-3]):[0-5]\d$/.test(time) ? time : null;
     return <TaskDialog item={null} initial={{ ...emptyDraft, date: isDate(date) ? date : null, startTime }} onClose={onClose} />;

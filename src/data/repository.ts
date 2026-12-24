@@ -95,12 +95,15 @@ export interface Repository<K extends SyncedTable> {
   /**
    * `RecordNotFoundError`, если записи нет, `RecordDeletedError`, если она удалена.
    * Любая правка: `RecordOutdatedError`, если запись изменена версией приложения новее.
+   *
+   * `at` у правок: когда владелец решил, если запись дошла до базы позже (отметка в виджете iPhone). Версия получает
+   * это время, поэтому более новая правка с другого устройства побеждает. Новее ли оно здешней версии, проверь сам.
    */
-  update(id: string, patch: Patch<K>): Promise<RecordOf<K>>;
+  update(id: string, patch: Patch<K>, at?: number): Promise<RecordOf<K>>;
   /** Создаёт или обновляет запись с заранее известным id (см. `deriveId`). Удалённую возвращает. */
-  upsert(id: string, input: InputOf<K>): Promise<RecordOf<K>>;
+  upsert(id: string, input: InputOf<K>, at?: number): Promise<RecordOf<K>>;
   /** Повторное удаление ничего не меняет. */
-  softDelete(id: string): Promise<void>;
+  softDelete(id: string, at?: number): Promise<void>;
   restore(id: string): Promise<RecordOf<K>>;
   /**
    * Для синхронизации: применяет записи сервера по LWW и ничего не ставит в очередь отправки.
@@ -180,13 +183,12 @@ export function createRepository<K extends SyncedTable>(
     return record;
   }
 
-  async function insert(id: string, input: InputOf<K>, deviceId: string): Promise<Item> {
-    const now = context.now();
+  async function insert(id: string, input: InputOf<K>, deviceId: string, now = context.now()): Promise<Item> {
     const fields = fieldsSchema.parse(input);
     return put({ ...fields, id, createdAt: now, updatedAt: now, deletedAt: null, deviceId }, undefined);
   }
 
-  async function modify(id: string, deviceId: string, change: (current: Item) => Partial<Item>): Promise<Item> {
+  async function modify(id: string, deviceId: string, change: (current: Item) => Partial<Item>, now = context.now()): Promise<Item> {
     const current = await table.get(id);
     if (!current) throw new RecordNotFoundError(name, id);
     const next = parseRecord({
@@ -195,7 +197,7 @@ export function createRepository<K extends SyncedTable>(
       id,
       createdAt: current.createdAt,
       // Часы могли отстать: правка всегда новее того, что пользователь видел.
-      updatedAt: Math.max(context.now(), current.updatedAt + 1),
+      updatedAt: Math.max(now, current.updatedAt + 1),
       deviceId,
     });
     return put(next, current);
@@ -264,23 +266,28 @@ export function createRepository<K extends SyncedTable>(
       return sort ? records.sort(sort) : records;
     },
     create: (input) => write((deviceId) => insert(newId(), input, deviceId)),
-    update: (id, patch) =>
+    update: (id, patch, at) =>
       write((deviceId) =>
-        modify(id, deviceId, (current) => {
-          if (current.deletedAt !== null) throw new RecordDeletedError(name, id);
-          return (typeof patch === 'function' ? patch(current) : patch) as Partial<Item>;
-        }),
+        modify(
+          id,
+          deviceId,
+          (current) => {
+            if (current.deletedAt !== null) throw new RecordDeletedError(name, id);
+            return (typeof patch === 'function' ? patch(current) : patch) as Partial<Item>;
+          },
+          at,
+        ),
       ),
-    upsert: (id, input) =>
+    upsert: (id, input, at) =>
       write(async (deviceId) => {
-        if (!(await table.get(id))) return insert(id, input, deviceId);
+        if (!(await table.get(id))) return insert(id, input, deviceId, at);
         const fields = fieldsSchema.parse(input);
-        return modify(id, deviceId, () => ({ ...fields, deletedAt: null }) as Partial<Item>);
+        return modify(id, deviceId, () => ({ ...fields, deletedAt: null }) as Partial<Item>, at);
       }),
-    async softDelete(id) {
+    async softDelete(id, at = context.now()) {
       await write(async (deviceId) => {
         if ((await table.get(id))?.deletedAt) return;
-        await modify(id, deviceId, () => ({ deletedAt: context.now() }) as Partial<Item>);
+        await modify(id, deviceId, () => ({ deletedAt: at }) as Partial<Item>, at);
       });
     },
     restore: (id) => write((deviceId) => modify(id, deviceId, () => ({ deletedAt: null }) as Partial<Item>)),

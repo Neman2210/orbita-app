@@ -64,7 +64,7 @@ private struct PlanView: View {
 
     private var medium: some View {
         VStack(alignment: .leading, spacing: Fit.listGap) {
-            Caption(icon: "checklist", title: joined("План дня", leftText), note: plan.updated)
+            header
             HStack(alignment: .top, spacing: Fit.columnGap) {
                 if !plan.top.isEmpty { list(plan.top, limit: 3) }
                 if plan.top.isEmpty || !others.isEmpty { list(others, limit: 4) }
@@ -74,19 +74,28 @@ private struct PlanView: View {
 
     private var large: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Caption(icon: "checklist", title: joined("План дня", leftText), note: plan.updated)
+            header
             if !plan.top.isEmpty { mainThree }
             if plan.top.isEmpty || !others.isEmpty { list(others, limit: 9) } else { Spacer(minLength: 0) }
         }
     }
 
+    private var header: some View {
+        HStack(spacing: 6) {
+            Caption(icon: "checklist", title: joined("План дня", leftText), note: plan.updated)
+            AddErrand()
+        }
+    }
+
     private var mainThree: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: Fit.topGap) {
             Text("Топ-3")
                 .font(.orbita(11, .semibold))
                 .foregroundStyle(ink.accent)
                 .widgetAccentable()
-            ForEach(Array(plan.top.enumerated()), id: \.offset) { item in line(item.element) }
+            ForEach(Array(plan.top.enumerated()), id: \.offset) { item in
+                line(item.element, beside: plan.top, gap: Fit.topGap)
+            }
         }
         .padding(10)
         .background(ink.tile, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -96,11 +105,12 @@ private struct PlanView: View {
         if rows.isEmpty {
             Quiet(text: plan.free)
         } else {
-            FitRows(rows: rows, limit: limit, spacing: family == .systemLarge ? Fit.rowGap : Fit.compactRowGap) { line($0) }
+            let gap = family == .systemLarge ? Fit.rowGap : Fit.compactRowGap
+            FitRows(rows: rows, limit: limit, spacing: gap) { line($0, beside: rows, gap: gap) }
         }
     }
 
-    private func line(_ row: PlanRow) -> some View {
+    private func line(_ row: PlanRow, beside rows: [PlanRow], gap: CGFloat) -> some View {
         ListLine(
             title: row.title,
             note: joined(row.time, family == .systemSmall ? "" : row.detail),
@@ -109,7 +119,10 @@ private struct PlanView: View {
             mark: ink.mark(row.color),
             isStruck: row.isDone,
             isDim: row.isUnclear,
-            isCompact: family != .systemLarge
+            isCompact: family != .systemLarge,
+            errand: row.errand,
+            isBesideBoxes: rows.contains { $0.errand != nil },
+            gap: gap
         )
     }
 

@@ -6,7 +6,7 @@ import { App } from '@capacitor/app';
  * Запуск программ (`orbita://launch/...`) до страницы не доходит, его выполняет нативная часть.
  */
 export const widgetSections = [
-  '/today', '/campus', '/campus/assignments', '/contests', '/launcher', '/notes', '/notes/new',
+  '/today', '/today/new', '/campus', '/campus/assignments', '/contests', '/launcher', '/notes', '/notes/new',
 ] as const;
 
 /**

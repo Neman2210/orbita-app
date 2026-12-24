@@ -2,14 +2,16 @@ import { useState } from 'react';
 import { repos } from '@/data';
 import { Button, Input, showToast } from '@/design';
 import { cx } from '@/lib/cx';
+import { toIsoDate } from '@/lib/date';
+import { useNow } from '@/lib/useNow';
 import { attempt, createTask, emptyDraft, type TaskDraft } from './actions';
 import { dayTitle, timeRange } from './dates';
 import { overlapsAt } from './items';
-import { parseLine, type ParsedLine } from './parse';
+import { parseLine, type DefaultDay, type ParsedLine } from './parse';
 import styles from './QuickAdd.module.css';
 import { describeRecurrence } from './recurrence';
 import { useFocusOnOpen } from './useFocusOnOpen';
-import { useClock, usePlan } from './usePlan';
+import { usePlan } from './usePlan';
 
 /** «вт, 29 декабря, 16:00–17:00, каждую неделю: вт». */
 function whenText({ date, startTime, endTime, recurrence }: ParsedLine, today: string): string {
@@ -23,40 +25,48 @@ function whenText({ date, startTime, endTime, recurrence }: ParsedLine, today: s
     .join(', ');
 }
 
+const draftFrom = ({ title, date, startTime, endTime, recurrence }: ParsedLine): TaskDraft => ({ ...emptyDraft, title, date, startTime, endTime, recurrence });
+
 /** Одна строка обычными словами. Под полем сразу видно, что получится, и только потом «Добавить». */
 export function QuickAdd({
   autoFocus,
   primary,
+  day = null,
   onDetails,
   onAdded,
 }: {
   autoFocus?: boolean;
+  day?: DefaultDay;
   /** Главное действие экрана: только в окне. */
   primary?: boolean;
   /** Открыть полную форму с тем, что уже разобрано. */
   onDetails?: (draft: TaskDraft) => void;
   onAdded?: () => void;
 }) {
-  const { today, minutes } = useClock();
+  const now = useNow();
+  const today = toIsoDate(now);
   const field = useFocusOnOpen<HTMLInputElement>(autoFocus ?? false);
   const [text, setText] = useState('');
   const [isSaving, setSaving] = useState(false);
   const isEmpty = text.trim() === '';
-  const parsed = parseLine(text, { today, minutes });
-  const { title, date, startTime, endTime, recurrence, problem, hint } = parsed;
+  const read = (at: Date) => parseLine(text, { today: toIsoDate(at), minutes: at.getHours() * 60 + at.getMinutes(), day });
+  const parsed = read(now);
+  const { title, date, startTime, endTime, problem, hint } = parsed;
   const around = usePlan([date ?? today]);
   const clash = date && startTime && around ? overlapsAt(around, date, startTime, endTime) : [];
-  const draft: TaskDraft = { ...emptyDraft, title, date, startTime, endTime, recurrence };
 
   const save = async () => {
     if (isEmpty || problem || isSaving) return;
+    // Окно могло простоять за полночь: «сегодня» считается от нажатия, а не от последней перерисовки.
+    const saved = read(new Date());
+    if (saved.problem) return;
     setSaving(true);
-    const task = await attempt(() => createTask(draft));
+    const task = await attempt(() => createTask(draftFrom(saved)));
     setSaving(false);
     if (!task) return;
     setText('');
     showToast({
-      text: `Добавлено: ${title}. ${whenText(parsed, today)}`,
+      text: `Добавлено: ${saved.title}. ${whenText(saved, toIsoDate(new Date()))}`,
       action: { label: 'Отменить', onSelect: () => void attempt(() => repos.tasks.softDelete(task.id)) },
     });
     onAdded?.();
@@ -94,7 +104,7 @@ export function QuickAdd({
       {!isEmpty && (
         <div className={styles.buttons}>
           {onDetails && (
-            <Button variant="ghost" onClick={() => onDetails(problem ? { ...emptyDraft, title: text.trim() } : draft)}>
+            <Button variant="ghost" onClick={() => onDetails(problem ? { ...emptyDraft, title: text.trim() } : draftFrom(parsed))}>
               Подробнее
             </Button>
           )}

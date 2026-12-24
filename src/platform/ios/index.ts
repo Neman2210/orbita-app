@@ -68,9 +68,14 @@ export const iosPlatform: Platform = {
   http: { available: true, request },
   openTarget: open,
   phoneWidgets: {
-    async publish(snapshot) {
-      const result = await native.widgetsPublish({ snapshot });
+    async publish(snapshot, settled) {
+      const result = await native.widgetsPublish({ snapshot, settled: [...settled] });
       return result.ok ? result : failureOf(result);
+    },
+    async marks() {
+      const result = await native.widgetsMarks();
+      if (!result.ok) throw new Error(result.code);
+      return result.marks;
     },
     async showsNotes() {
       const result = await native.widgetsInstalled();

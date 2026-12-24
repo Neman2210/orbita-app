@@ -32,7 +32,7 @@ test -f "$app/capacitor.config.json"
 for name in Commissioner-Regular.ttf Commissioner-SemiBold.ttf Commissioner-Bold.ttf OFL.txt; do test -f "$widgets/$name"; done
 test -d "$widgets/Metadata.appintents"
 # Формат описаний принадлежит Xcode и может смениться, поэтому здесь только предупреждение.
-for name in PaletteOption NextLessonOptions ScheduleOptions PlanOptions DeadlinesOptions LaunchOptions BoardOptions BoardOption; do
+for name in PaletteOption NextLessonOptions ScheduleOptions PlanOptions DeadlinesOptions LaunchOptions BoardOptions BoardOption MarkErrand; do
   grep -rq "$name" "$widgets/Metadata.appintents" || echo "::warning::В описаниях виджетов не нашлось $name"
 done
 

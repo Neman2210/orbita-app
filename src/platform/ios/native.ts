@@ -36,8 +36,10 @@ export interface OrbitaNative {
   /** `body` это байты в base64: кодировку страницы разбирает `text.ts`. */
   httpRequest: (options: Omit<HttpRequest, 'signal'> & { id: string }) => Promise<NativePage | NativeFailure>;
   httpCancel: (options: { id: string }) => Promise<void>;
-  /** Снимок для виджетов: кладёт в общий Keychain и просит WidgetKit перерисовать. */
-  widgetsPublish: (options: { snapshot: string }) => Promise<NativeResult>;
+  /** Снимок для виджетов: кладёт в общий Keychain, убирает отметки `settled` и просит WidgetKit перерисовать. */
+  widgetsPublish: (options: { snapshot: string; settled: string[] }) => Promise<NativeResult>;
+  /** Отметки из виджетов, как лежат. Формат: ios/App/Rules/Sources/Rules/Widgets/WidgetMark.swift. */
+  widgetsMarks: () => Promise<{ ok: true; marks: string[] } | NativeFailure>;
   /** Виды виджетов, которые владелец поставил, с повторами: `app.orbita.plan`. */
   widgetsInstalled: () => Promise<{ ok: true; kinds: string[] } | NativeFailure>;
 }

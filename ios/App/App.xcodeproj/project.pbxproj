@@ -29,6 +29,10 @@
 		0B17A0000018000000000001 /* Problem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B17A0000017000000000001 /* Problem.swift */; };
 		0B17A0000032000000000001 /* SnapshotStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B17A0000031000000000001 /* SnapshotStore.swift */; };
 		0B17A0000033000000000001 /* SnapshotStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B17A0000031000000000001 /* SnapshotStore.swift */; };
+		0B17A0000077000000000001 /* MarkStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B17A0000076000000000001 /* MarkStore.swift */; };
+		0B17A0000078000000000001 /* MarkStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B17A0000076000000000001 /* MarkStore.swift */; };
+		0B17A000007A000000000001 /* WidgetMark.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B17A0000079000000000001 /* WidgetMark.swift */; };
+		0B17A000007C000000000001 /* MarkErrand.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B17A000007B000000000001 /* MarkErrand.swift */; };
 		0B17A0000035000000000001 /* Day.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B17A0000034000000000001 /* Day.swift */; };
 		0B17A0000037000000000001 /* Russian.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B17A0000036000000000001 /* Russian.swift */; };
 		0B17A0000039000000000001 /* WidgetLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B17A0000038000000000001 /* WidgetLink.swift */; };
@@ -104,6 +108,9 @@
 		0B17A0000015000000000001 /* IPAddress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IPAddress.swift; sourceTree = "<group>"; };
 		0B17A0000017000000000001 /* Problem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Problem.swift; sourceTree = "<group>"; };
 		0B17A0000031000000000001 /* SnapshotStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnapshotStore.swift; sourceTree = "<group>"; };
+		0B17A0000076000000000001 /* MarkStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkStore.swift; sourceTree = "<group>"; };
+		0B17A0000079000000000001 /* WidgetMark.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetMark.swift; sourceTree = "<group>"; };
+		0B17A000007B000000000001 /* MarkErrand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkErrand.swift; sourceTree = "<group>"; };
 		0B17A0000034000000000001 /* Day.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Day.swift; sourceTree = "<group>"; };
 		0B17A0000036000000000001 /* Russian.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Russian.swift; sourceTree = "<group>"; };
 		0B17A0000038000000000001 /* WidgetLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetLink.swift; sourceTree = "<group>"; };
@@ -219,6 +226,7 @@
 			isa = PBXGroup;
 			children = (
 				0B17A0000031000000000001 /* SnapshotStore.swift */,
+				0B17A0000076000000000001 /* MarkStore.swift */,
 			);
 			path = Shared;
 			sourceTree = "<group>";
@@ -231,6 +239,7 @@
 				0B17A0000045000000000001 /* LaunchWidget.swift */,
 				0B17A0000047000000000001 /* NextLessonWidget.swift */,
 				0B17A0000049000000000001 /* Options.swift */,
+				0B17A000007B000000000001 /* MarkErrand.swift */,
 				0B17A000004B000000000001 /* OrbitaWidgets.swift */,
 				0B17A000004D000000000001 /* Palette.swift */,
 				0B17A000004F000000000001 /* Parts.swift */,
@@ -261,6 +270,7 @@
 				0B17A0000034000000000001 /* Day.swift */,
 				0B17A0000036000000000001 /* Russian.swift */,
 				0B17A0000038000000000001 /* WidgetLink.swift */,
+				0B17A0000079000000000001 /* WidgetMark.swift */,
 				0B17A000003B000000000001 /* WidgetReader.swift */,
 				0B17A0000072000000000001 /* BoardLayout.swift */,
 				0B17A0000070000000000001 /* Board.swift */,
@@ -396,6 +406,7 @@
 				0B17A0000016000000000001 /* IPAddress.swift in Sources */,
 				0B17A0000018000000000001 /* Problem.swift in Sources */,
 				0B17A0000032000000000001 /* SnapshotStore.swift in Sources */,
+				0B17A0000077000000000001 /* MarkStore.swift in Sources */,
 				0B17A000003A000000000001 /* WidgetLink.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -405,9 +416,11 @@
 			buildActionMask = 2147483647;
 			files = (
 				0B17A0000033000000000001 /* SnapshotStore.swift in Sources */,
+				0B17A0000078000000000001 /* MarkStore.swift in Sources */,
 				0B17A0000035000000000001 /* Day.swift in Sources */,
 				0B17A0000037000000000001 /* Russian.swift in Sources */,
 				0B17A0000039000000000001 /* WidgetLink.swift in Sources */,
+				0B17A000007A000000000001 /* WidgetMark.swift in Sources */,
 				0B17A000003C000000000001 /* WidgetReader.swift in Sources */,
 				0B17A0000073000000000001 /* BoardLayout.swift in Sources */,
 				0B17A0000071000000000001 /* Board.swift in Sources */,
@@ -418,6 +431,7 @@
 				0B17A0000046000000000001 /* LaunchWidget.swift in Sources */,
 				0B17A0000048000000000001 /* NextLessonWidget.swift in Sources */,
 				0B17A000004A000000000001 /* Options.swift in Sources */,
+				0B17A000007C000000000001 /* MarkErrand.swift in Sources */,
 				0B17A000004C000000000001 /* OrbitaWidgets.swift in Sources */,
 				0B17A000004E000000000001 /* Palette.swift in Sources */,
 				0B17A0000050000000000001 /* Parts.swift in Sources */,

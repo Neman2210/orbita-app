@@ -121,13 +121,15 @@ struct PlanRow: Equatable {
     var isTop: Bool
     /// Чем это было в снимке. `nil`: своё дело.
     var kind: WidgetSnapshot.Kind?
+    /// Своё дело, которое можно отметить. `nil`: галочки у строки нет.
+    var errand: ErrandKey?
 }
 
 struct DayPlan: Equatable {
     /// Осталось на сегодня, без старых дел: то же число, что в приложении.
     var left: Int
     var done: Int
-    /// Сначала по времени, потом без времени, потом дела с прошлых дней, в конце сделанные.
+    /// Сначала по времени, потом без времени, потом дела с прошлых дней, в конце сделанные, старые из них до полуночи.
     var rows: [PlanRow]
     /// Места топ-3 по порядку. Пустой массив: главные дела не выбраны.
     var top: [PlanRow]
@@ -457,7 +459,8 @@ struct WidgetReader {
             isDone: errand.isDone,
             isUnclear: false,
             isTop: errand.top != nil && errand.day == today,
-            kind: nil
+            kind: nil,
+            errand: errand.id.map { ErrandKey(id: $0, day: errand.day) }
         )
     }
 
@@ -477,7 +480,7 @@ struct WidgetReader {
         }
         let waiting = items.filter { !$0.isOver }.sorted { order($0) < order($1) }
         let carried = snapshot.errands
-            .filter { $0.day < today && $0.carries && !$0.isDone }
+            .filter { $0.day < today && $0.carries && (!$0.isDone || $0.doneOn == today) }
             .sorted { ($1.day, $0.title) < ($0.day, $1.title) }
         let top = own
             .filter { $0.top != nil }
@@ -486,8 +489,8 @@ struct WidgetReader {
         var rows = top
         if choice != .top3 {
             rows = waiting.map { $0.row }
-            rows += carried.map { row($0, today: today) }
-            rows += own.filter { $0.isDone }.map { row($0, today: today) }
+            rows += carried.filter { !$0.isDone }.map { row($0, today: today) }
+            rows += (own + carried).filter { $0.isDone }.map { row($0, today: today) }
         }
         var free = choice == .top3 ? "Топ-3 не выбран" : items.isEmpty ? "День свободен" : "На сегодня всё"
         // Свои дела свежие на момент записи, а пары и сроки только на момент ответа кампуса.

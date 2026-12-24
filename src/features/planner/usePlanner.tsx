@@ -6,14 +6,15 @@ import { AllCarried } from './CarriedList';
 import { dayTitle } from './dates';
 import { EventDialog } from './EventDialog';
 import { taskKey, type EventItem, type PlanItem, type TaskItem } from './items';
+import { NewTaskDialog } from './NewTaskDialog';
+import type { DefaultDay } from './parse';
 import { PlanList } from './PlanList';
-import { QuickAdd } from './QuickAdd';
 import { TaskDialog } from './TaskDialog';
 import { Top3Dialog } from './Top3Dialog';
 import { useClock } from './usePlan';
 
 type Opened =
-  | { kind: 'add' }
+  | { kind: 'add'; day: DefaultDay }
   | { kind: 'new'; draft: TaskDraft }
   | { kind: 'task'; item: TaskItem }
   | { kind: 'event'; item: EventItem }
@@ -31,7 +32,8 @@ export interface Moved {
 export interface Planner {
   /** Открытое окно: положи в разметку. */
   dialog: ReactNode;
-  quickAdd: () => void;
+  /** «Новое дело» одной строкой. `day`: куда встаёт дело, у которого день не назван. */
+  quickAdd: (day: DefaultDay) => void;
   create: (draft: Partial<TaskDraft>) => void;
   open: (item: PlanItem) => void;
   more: (items: PlanItem[]) => void;
@@ -94,11 +96,7 @@ export function usePlanner(around: readonly PlanItem[] = []): Planner {
   const dialogs = (): ReactNode => {
     switch (opened?.kind) {
       case 'add':
-        return (
-          <Dialog open onClose={close} title="Новое дело">
-            <QuickAdd autoFocus primary onAdded={close} onDetails={(draft) => setOpened({ kind: 'new', draft })} />
-          </Dialog>
-        );
+        return <NewTaskDialog day={opened.day} onClose={close} />;
       case 'new':
         return <TaskDialog item={null} initial={opened.draft} onClose={close} />;
       case 'task':
@@ -150,7 +148,7 @@ export function usePlanner(around: readonly PlanItem[] = []): Planner {
 
   return {
     dialog: dialogs(),
-    quickAdd: () => (isWindow ? go({ add: '1' }) : setOpened({ kind: 'add' })),
+    quickAdd: (day) => (isWindow ? go({ add: 'quick', ...(day === null ? {} : { date: day }) }) : setOpened({ kind: 'add', day })),
     create: (draft) => {
       if (isWindow) go({ add: '1', ...(draft.date ? { date: draft.date } : {}), ...(draft.startTime ? { time: draft.startTime } : {}) });
       else setOpened({ kind: 'new', draft: { ...emptyDraft, ...draft } });

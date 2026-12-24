@@ -203,6 +203,12 @@ struct ListLine: View {
     /// Помельче и плотнее: для маленького и среднего виджета.
     var isCompact = false
     var titleLines = 1
+    /// Своё дело: вместо полоски галочка.
+    var errand: ErrandKey? = nil
+    /// В списке есть галочки: названия стоят на одной линии.
+    var isBesideBoxes = false
+    /// Зазор между строками списка.
+    var gap = Fit.rowGap
 
     @Environment(\.ink) private var ink
 
@@ -211,11 +217,16 @@ struct ListLine: View {
     }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 6) {
-            Capsule()
-                .fill(mark)
-                .frame(width: 3, height: markHeight)
-                .widgetAccentable()
+        HStack(alignment: .center, spacing: Fit.boxGap) {
+            if errand == nil {
+                Capsule()
+                    .fill(mark)
+                    .frame(width: 3, height: markHeight)
+                    .widgetAccentable()
+                    .frame(width: isBesideBoxes ? Fit.box : 3)
+            } else {
+                Color.clear.frame(width: Fit.box, height: 1)
+            }
             VStack(alignment: .leading, spacing: 0) {
                 Text(title)
                     .font(.orbita(isCompact ? Fit.compactTitle : Fit.title, .semibold))
@@ -232,6 +243,9 @@ struct ListLine: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .leading) {
+            if let errand { ErrandBox(errand: errand, title: title, isDone: isStruck, color: mark, gap: gap) }
+        }
         .opacity(isStruck || isDim ? 0.6 : 1)
     }
 }
