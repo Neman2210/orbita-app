@@ -16,6 +16,12 @@ it('два виджета с одним id: остаётся первый, ис�
   ]);
 });
 
+it('страница «Сегодня» только одна', () => {
+  const [a, b, c] = [randomUUID(), randomUUID(), randomUUID()];
+  const { items } = storeSchema.parse({ items: [row(a, 'today'), row(b, 'today-plan'), row(c, 'today')] });
+  expect(items.map(({ id }) => id)).toEqual([a, b]);
+});
+
 it('копии не занимают место среди разрешённых', () => {
   const copy = randomUUID();
   const items = [...Array<string>(maxWidgets).fill(copy), randomUUID()].map((id) => row(id));

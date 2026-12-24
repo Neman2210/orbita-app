@@ -2,18 +2,33 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { app, BrowserWindow, screen, type Rectangle, type WebContents } from 'electron';
 import { z } from 'zod';
-import { widgetOpacity, type DesktopWidgetsState, type WidgetShift, type WidgetWindowState } from '../../src/platform/types.ts';
+import {
+  todayPage,
+  widgetOpacity,
+  type DesktopWidgetsState,
+  type TypingTile,
+  type WidgetShift,
+  type WidgetWindowState,
+} from '../../src/platform/types.ts';
 import { hidden } from '../desktop/env.ts';
 import { handle, handleWidget, markWidget } from '../ipc/guard.ts';
 import { appUrl } from '../origin.ts';
 import { widgetsEvent, widgetStateEvent } from '../shared/bridge.ts';
 import { glassFor, useGlass } from './glass.ts';
 import { allowFocus, createLayer, letGo } from './layer.ts';
-import { freeSpot, homeScreen, moveToScreen, put, resolve, shifted, withSize, type Screen } from './places.ts';
+import { freeSpot, homeScreen, isPage, moveToScreen, onWholeScreen, put, resolve, shifted, withSize, type Screen } from './places.ts';
 import { maxWidgets, opacity, openStore, widgetName, widgetSize, type Item } from './store.ts';
 
 const distance = z.number().min(-20_000).max(20_000);
-const shiftSchema: z.ZodType<WidgetShift> = z.strictObject({ mode: z.enum(['move', 'resize']), dx: distance, dy: distance });
+const shiftSchema: z.ZodType<WidgetShift> = z.strictObject({ mode: z.enum(['move', 'resize', 'left']), dx: distance, dy: distance });
+const tileSchema: z.ZodType<TypingTile> = z.strictObject({
+  widget: widgetName,
+  size: widgetSize,
+  x: distance,
+  y: distance,
+  width: distance,
+  height: distance,
+});
 const itemId = z.uuid();
 
 interface Live {
@@ -22,6 +37,15 @@ interface Live {
   widget: string;
   /** Место до начала перетаскивания. */
   start: Rectangle | null;
+  /** Уже под остальными окнами. */
+  placed: boolean;
+}
+
+/** Окно, в котором печатают вместо страницы «Сегодня». */
+interface Typing {
+  window: BrowserWindow;
+  widget: string;
+  size: Item['size'];
 }
 
 const screensNow = (): Screen[] => {
@@ -29,7 +53,7 @@ const screensNow = (): Screen[] => {
   return screen.getAllDisplays().map(({ id, label, workArea }) => ({ id: String(id), label, workArea, primary: id === primary }));
 };
 
-const urlOf = ({ widget, size, opacity: density }: Item) =>
+const urlOf = ({ widget, size, opacity: density }: Pick<Item, 'widget' | 'size' | 'opacity'>) =>
   appUrl(`/widget/${widget}?${new URLSearchParams({ size, transparent: '1', opacity: String(density) }).toString()}`);
 
 /** Виджеты на рабочем столе: по окну на каждый. Показывает сохранённые и принимает команды из настроек и самих окон. */
@@ -37,25 +61,39 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
   const file = openStore();
   const live = new Map<string, Live>();
   let items: Item[] = [];
+  let typing: Typing | null = null;
   let editing = false;
   let quitting = false;
 
   // Во время правки виджеты лежат поверх окон, а тот, где печатают, ведёт себя как обычное окно.
   const layer = createLayer(
-    () =>
-      editing
-        ? []
-        : [...live.values()].map(({ window }) => window).filter((window) => window.isVisible() && !window.isFocused()),
+    () => (editing ? [] : inOrder().filter((window) => window.isVisible() && !window.isFocused())),
     () => !hidden && live.size > 0,
     // Подмена помощника нужна тестам, в собранном приложении её нет.
     { onBlocked: () => pushStates(), program: app.isPackaged ? undefined : process.env.ORBITA_WIDGET_SHELL },
   );
 
+  /** Окна сверху вниз: страница «Сегодня» всегда под виджетами. */
+  function inOrder(): BrowserWindow[] {
+    const all = [...live.values()];
+    return [...all.filter((one) => !isPage(one)), ...all.filter(isPage)].map(({ window }) => window);
+  }
+
   const stateOf = (item: Item, bounds: Rectangle): WidgetWindowState => ({
+    placed: live.get(item.id)?.placed ?? false,
+    typing: false,
     size: item.size,
     opacity: item.opacity,
     editing,
     background: glassFor(bounds),
+  });
+  const typingState = ({ window, size }: Typing): WidgetWindowState => ({
+    placed: true,
+    typing: true,
+    size,
+    opacity: items.find(isPage)?.opacity ?? widgetOpacity.initial,
+    editing: false,
+    background: glassFor(window.getBounds()),
   });
 
   const listState = (): DesktopWidgetsState => {
@@ -85,7 +123,8 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
     if (Math.abs(width - bounds.width) > 1 || Math.abs(height - bounds.height) > 1) window.setBounds(bounds);
   }
 
-  function open(item: Item, bounds: Rectangle): Live {
+  /** Окно виджета без рамки и без лишних прав, пока не показано. `current`: что в нём открыть после сбоя страницы. */
+  function createFrame(bounds: Rectangle, focusable: boolean, current: () => string | null): BrowserWindow {
     const window = new BrowserWindow({
       ...bounds,
       show: false,
@@ -100,7 +139,7 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
       // Служебное окно: его нет ни на панели задач, ни в Alt+Tab. Без активации нажатие не поднимает его над другими.
       type: 'toolbar',
       skipTaskbar: true,
-      focusable: false,
+      focusable,
       webPreferences: {
         preload: join(__dirname, 'preload.cjs'),
         contextIsolation: true,
@@ -121,8 +160,8 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
     webContents.on('render-process-gone', (_event, { reason }) => {
       if (reason === 'clean-exit') return;
       setTimeout(() => {
-        const current = items.find(({ id }) => id === item.id);
-        if (current && !window.isDestroyed()) void window.loadURL(urlOf(current)).catch(() => undefined);
+        const url = current();
+        if (url && !window.isDestroyed()) void window.loadURL(url).catch(() => undefined);
       }, 3_000);
     });
     // Alt+F4 виджет не закрывает: убирают его в правке. Настоящий выход и завершение Windows проходят.
@@ -130,6 +169,16 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
     window.on('close', (event) => {
       if (!quitting) event.preventDefault();
     });
+    return window;
+  }
+
+  function open(item: Item, bounds: Rectangle): Live {
+    const page = isPage(item);
+    const window = createFrame(bounds, false, () => {
+      const current = items.find(({ id }) => id === item.id);
+      return current ? urlOf(current) : null;
+    });
+    const opened: Live = { window, widget: item.widget, start: null, placed: hidden };
     window.on('closed', () => {
       if (live.get(item.id)?.window === window) live.delete(item.id);
     });
@@ -140,20 +189,83 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
       layer.sink();
     });
     window.on('focus', () => layer.sink());
-    window.once('ready-to-show', () => {
+    const ready = () => {
       if (!hidden) void layer.ready().then(show);
-    });
+    };
+    // Страница ничего не рисует, пока не легла вниз, и `ready-to-show` от неё не дождаться.
+    if (page) window.webContents.once('did-finish-load', ready);
+    else window.once('ready-to-show', ready);
     const show = () => {
       if (window.isDestroyed()) return;
       window.showInactive();
       const now = items.find(({ id }) => id === item.id);
       placeWindow(window, (now && boundsOf(now)) ?? bounds);
-      if (editing) window.setAlwaysOnTop(true);
+      if (editing) putOnTop();
       layer.sink();
+      void layer.placed().then(() => {
+        opened.placed = true;
+        if (!quitting) pushStates();
+      });
     };
-    if (editing) allowFocus(window);
+    if (editing && !page) allowFocus(window);
     void window.loadURL(urlOf(item)).catch(() => undefined);
-    return { window, widget: item.widget, start: null };
+    return opened;
+  }
+
+  /** Правка: всё поверх окон, страница «Сегодня» ниже виджетов. */
+  function putOnTop(): void {
+    for (const window of inOrder().reverse()) {
+      window.setAlwaysOnTop(true);
+      window.moveTop();
+    }
+  }
+
+  /** Поле ввода со страницы «Сегодня»: то же самое, но в окне, которому можно отдать фокус. */
+  function openTyping(page: Live, { widget, size, ...tile }: TypingTile): void {
+    const area = page.window.getBounds();
+    const x = Math.max(0, Math.round(tile.x));
+    const y = Math.max(0, Math.round(tile.y));
+    const bounds = {
+      x: area.x + x,
+      y: area.y + y,
+      width: Math.round(Math.min(tile.x + tile.width, area.width)) - x,
+      height: Math.round(Math.min(tile.y + tile.height, area.height)) - y,
+    };
+    if (bounds.width < 1 || bounds.height < 1) throw new Error('Карточка вне страницы');
+    if (typing && typing.widget !== widget) closeTyping();
+    if (typing) {
+      typing.size = size;
+      placeWindow(typing.window, bounds);
+      pushStates();
+      if (!hidden) typing.window.show();
+      return;
+    }
+    const url = () => urlOf({ widget, size: opened.size, opacity: typingState(opened).opacity });
+    const window = createFrame(bounds, true, url);
+    const opened: Typing = { window, widget, size };
+    typing = opened;
+    window.on('closed', () => {
+      if (typing === opened) typing = null;
+    });
+    // Набранное остаётся в спрятанном окне. Прятать активное окно безопасно: фокус Windows возвращает прежней программе.
+    window.on('blur', () => {
+      if (!window.isDestroyed()) window.hide();
+    });
+    window.webContents.on('before-input-event', (event, { type, key }) => {
+      if (type !== 'keyDown' || key !== 'Escape') return;
+      event.preventDefault();
+      window.hide();
+    });
+    window.once('ready-to-show', () => {
+      if (!hidden) window.show();
+    });
+    void window.loadURL(url()).catch(() => undefined);
+  }
+
+  function closeTyping(): void {
+    const old = typing;
+    typing = null;
+    old?.window.destroy();
   }
 
   /** Приводит окна к списку: открывает новые, закрывает убранные, ставит на места. */
@@ -164,6 +276,7 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
       window.destroy();
     }
     if (items.length === 0) editing = false;
+    if (!items.some(isPage)) closeTyping();
     useGlass(items.length > 0, pushStates);
     const screens = screensNow();
     for (const item of items) {
@@ -189,6 +302,7 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
       const window = live.get(item.id)?.window;
       if (window) window.webContents.send(widgetStateEvent, stateOf(item, window.getBounds()));
     }
+    typing?.window.webContents.send(widgetStateEvent, typingState(typing));
     const main = getMainWindow();
     if (main && !main.isDestroyed()) main.webContents.send(widgetsEvent, listState());
   }
@@ -207,11 +321,12 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
   function setEditing(next: boolean): void {
     if (editing === next || (next && items.length === 0)) return;
     editing = next;
-    const windows = [...live.values()].map((current) => {
-      current.start = null;
-      if (!hidden) current.window.setAlwaysOnTop(next);
-      return current.window;
-    });
+    typing?.window.hide();
+    for (const current of live.values()) current.start = null;
+    if (!hidden && next) putOnTop();
+    if (!hidden && !next) inOrder().forEach((window) => window.setAlwaysOnTop(false));
+    // Страница «Сегодня» не активируется и в правке: иначе нажатие подняло бы её над виджетами.
+    const windows = [...live.values()].filter((one) => !isPage(one)).map(({ window }) => window);
     if (next) windows.forEach(allowFocus);
     const active = windows.find((window) => window.isFocused());
     if (!next) windows.filter((window) => window !== active).forEach(letGo);
@@ -224,22 +339,25 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
   const shift = (id: string, by: WidgetShift) =>
     change(id, (item) => {
       const bounds = boundsOf(item);
-      return bounds ? put(item, shifted(bounds, by, item.size), screensNow()) : item;
+      return bounds ? put(item, shifted(item, bounds, by, screensNow()), screensNow()) : item;
     });
   const remove = (id: string) => save((current) => current.filter((item) => item.id !== id));
 
   handle('widgets:get', [], listState);
   handle('widgets:add', [widgetName, widgetSize], async (widget, size) => {
     if (items.length >= maxWidgets) throw new Error('Виджетов слишком много');
+    const page = widget === todayPage;
     const screens = screensNow();
     const main = getMainWindow();
     const near = main && String(screen.getDisplayMatching(main.getBounds()).id);
     const target = screens.find(({ id }) => id === near) ?? screens[0];
     if (!target) throw new Error('Монитор не найден');
     await save((current) => {
-      const taken = current.flatMap((item) => resolve(item, screens)?.bounds ?? []);
+      if (page && current.some(isPage)) return current;
+      // Виджеты лежат поверх страницы «Сегодня», места она не занимает.
+      const taken = current.filter((item) => !isPage(item)).flatMap((item) => resolve(item, screens)?.bounds ?? []);
       const blank: Item = { id: randomUUID(), widget, size, opacity: widgetOpacity.initial, home: target.id, places: {} };
-      return [...current, put(blank, freeSpot(size, target, taken), screens)];
+      return [...current, page ? onWholeScreen(blank, target) : put(blank, freeSpot(size, target, taken), screens)];
     });
   });
   handle(
@@ -247,6 +365,9 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
     [itemId, z.strictObject({ widget: widgetName, size: widgetSize, opacity, screen: z.string().max(40) }).partial()],
     (id, { screen: target, size, ...look }) =>
       change(id, (item) => {
+        if ((look.widget !== undefined || size !== undefined) && (isPage(item) || look.widget === todayPage)) {
+          throw new Error('Страницу «Сегодня» на виджет не меняют');
+        }
         const sized = withSize({ ...item, ...look }, size ?? item.size);
         return target === undefined ? sized : moveToScreen(sized, target, screensNow());
       }),
@@ -268,13 +389,14 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
     return own(sender);
   };
   handleWidget('widget:get', [], (sender) => {
+    if (typing?.window.webContents === sender) return typingState(typing);
     const { item, current } = own(sender);
     return stateOf(item, current.window.getBounds());
   });
   handleWidget('widget:drag', [shiftSchema, z.boolean()], async (sender, by, done) => {
     const { item, current } = edited(sender);
     current.start ??= boundsOf(item) ?? current.window.getBounds();
-    const bounds = shifted(current.start, by, item.size);
+    const bounds = shifted(item, current.start, by, screensNow());
     if (!done) {
       placeWindow(current.window, bounds);
       sender.send(widgetStateEvent, stateOf(item, bounds));
@@ -287,10 +409,18 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
   handleWidget('widget:remove', [], (sender) => remove(edited(sender).item.id));
   handleWidget('widget:finish-editing', [], () => setEditing(false));
   handleWidget('widget:focus', [], (sender) => {
-    const { window } = own(sender).current;
+    // Окно для ввода активно и так.
+    if (typing?.window.webContents === sender) return;
+    const { item, current } = own(sender);
+    if (isPage(item)) throw new Error('Страница «Сегодня» остаётся внизу');
     if (editing) return;
-    allowFocus(window);
-    if (!hidden) window.focus();
+    allowFocus(current.window);
+    if (!hidden) current.window.focus();
+  });
+  handleWidget('widget:type', [tileSchema], (sender, tile) => {
+    const { item, current } = own(sender);
+    if (editing || !isPage(item) || isPage(tile)) throw new Error('Печатают только со страницы «Сегодня»');
+    openTyping(current, tile);
   });
 
   app.on('before-quit', () => (quitting = true));

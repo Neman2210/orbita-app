@@ -5,7 +5,7 @@ import type { WidgetWindowApi, WidgetWindowState } from '@/platform';
 import { WidgetEditor } from './WidgetEditor';
 
 const failed = 'Не получилось сохранить. Попробуй ещё раз.';
-const state: WidgetWindowState = { size: 'M', opacity: 85, editing: true, background: null };
+const state: WidgetWindowState = { placed: true, typing: false, size: 'M', opacity: 85, editing: true, background: null };
 const api = {
   get: vi.fn<WidgetWindowApi['get']>(),
   drag: vi.fn<WidgetWindowApi['drag']>(),
@@ -13,6 +13,7 @@ const api = {
   remove: vi.fn<WidgetWindowApi['remove']>(),
   finishEditing: vi.fn<WidgetWindowApi['finishEditing']>(),
   focus: vi.fn<WidgetWindowApi['focus']>(),
+  type: vi.fn<WidgetWindowApi['type']>(),
   onState: () => () => undefined,
 };
 
@@ -35,7 +36,7 @@ beforeEach(() => {
 
 const page = (editing: boolean) => (
   <>
-    {editing && <WidgetEditor api={api} widget={null} size="M" />}
+    {editing && <WidgetEditor api={api} size="M" />}
     <Toaster />
   </>
 );

@@ -66,6 +66,7 @@ async function withSites(page: Page, sites: Sites = demoSites(today)): Promise<v
           remove: ok,
           finishEditing: ok,
           focus: ok,
+          type: ok,
           onState: () => () => undefined,
         },
         pickProgram: () => Promise.resolve(null),

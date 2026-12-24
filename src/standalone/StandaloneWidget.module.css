@@ -101,6 +101,18 @@
   cursor: nwse-resize;
 }
 
+/* Посередине страницы обычно лежат виджеты, они закрыли бы кнопки. */
+.editorPage {
+  place-items: start center;
+  padding-top: var(--s-6);
+}
+
+.left {
+  inset: 50% auto auto var(--s-2);
+  translate: 0 -50%;
+  cursor: ew-resize;
+}
+
 .grip:hover,
 .size:hover,
 .corner:hover {

@@ -65,6 +65,7 @@ export async function useFakeCampus(page: Page): Promise<FakeCampus> {
           remove: nothing,
           finishEditing: nothing,
           focus: nothing,
+          type: nothing,
           onState: () => () => undefined,
         },
         listInstalled: () => Promise.resolve([]),

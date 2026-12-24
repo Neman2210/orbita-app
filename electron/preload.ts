@@ -60,6 +60,7 @@ const bridge: OrbitaBridge = {
       remove: () => call('widget:remove'),
       finishEditing: () => call('widget:finish-editing'),
       focus: () => call('widget:focus'),
+      type: (tile) => call('widget:type', tile),
       onState: subscribe(widgetStateEvent),
     },
     pickProgram: (itemId) => call('launcher:pick-program', itemId),

@@ -135,11 +135,14 @@ export const widgetOpacity = { min: 65, max: 100, initial: 82 } as const;
 /** Те же размеры, что у виджетов в сетке «Сегодня». */
 export type DesktopWidgetSize = 'S' | 'M' | 'L' | 'XL';
 
+/** Вся страница «Сегодня» вместо одного виджета. Такое окно на рабочем столе одно, размер S-XL для него ничего не значит. */
+export const todayPage = 'today';
+
 /** Виджет на рабочем столе Windows. */
 export interface DesktopWidget {
   /** Id окна, а не вида виджета: одинаковых может быть несколько. */
   id: string;
-  /** Что показывает: id виджета из реестра, `campus-next`. */
+  /** Что показывает: id виджета из реестра, `campus-next`, или `todayPage`. */
   widget: string;
   size: DesktopWidgetSize;
   opacity: number;
@@ -160,7 +163,8 @@ export interface DesktopWidgetsState {
 
 /** Сдвиг или изменение размера в пикселях экрана. */
 export interface WidgetShift {
-  mode: 'move' | 'resize';
+  /** `resize` тянет правый нижний угол, `left` левый край. */
+  mode: 'move' | 'resize' | 'left';
   dx: number;
   dy: number;
 }
@@ -178,11 +182,25 @@ export interface DesktopWidgetsApi {
 
 /** То, что окно виджета знает о себе. */
 export interface WidgetWindowState {
+  /** Окно уже лежит под остальными. Новое Windows кладёт поверх, и страница «Сегодня» до этого ничего не рисует. */
+  placed: boolean;
+  /** Окно открыла страница «Сегодня» ради поля ввода: курсор сразу в нём. */
+  typing: boolean;
   size: DesktopWidgetSize;
   opacity: number;
   editing: boolean;
   /** Обои под окном. `null`: ещё не прочитаны или в Windows выключены эффекты прозрачности. */
   background: BackgroundState | null;
+}
+
+/** Карточка страницы «Сегодня», место от угла страницы. */
+export interface TypingTile {
+  widget: string;
+  size: DesktopWidgetSize;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
 
 /** Окно виджета о самом себе. В главном окне все вызовы отклоняются. */
@@ -195,6 +213,11 @@ export interface WidgetWindowApi {
   finishEditing(): Promise<void>;
   /** Окно не забирает фокус само. Просьба дать его, когда нужно печатать. */
   focus(): Promise<void>;
+  /**
+   * Только для страницы «Сегодня». Она фокус не получает никогда: вместе с ним Windows подняла бы её над всеми окнами.
+   * Поэтому печатают в обычном окне того же виджета, которое встаёт ровно поверх его карточки.
+   */
+  type(tile: TypingTile): Promise<void>;
   onState: (listener: (state: WidgetWindowState) => void) => () => void;
 }
 

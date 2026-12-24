@@ -1,5 +1,5 @@
 import type { Rectangle } from 'electron';
-import type { DesktopWidgetSize, WidgetShift } from '../../src/platform/types.ts';
+import { todayPage, type DesktopWidgetSize, type WidgetShift } from '../../src/platform/types.ts';
 
 /** Место от угла рабочей области монитора, без панели задач. */
 export interface Place extends Rectangle {
@@ -15,6 +15,7 @@ export interface Screen {
 }
 
 export interface Placement {
+  widget: string;
   size: DesktopWidgetSize;
   /** Монитор, который выбрал владелец. Не меняется, пока он отключён. */
   home: string;
@@ -23,14 +24,26 @@ export interface Placement {
 }
 
 type Range = readonly [min: number, initial: number, max: number];
+interface Limits {
+  width: Range;
+  height: Range;
+}
 
 /** Пределы размера окна в пикселях экрана. */
-export const sizeLimits: Record<DesktopWidgetSize, { width: Range; height: Range }> = {
+export const sizeLimits: Record<DesktopWidgetSize, Limits> = {
   S: { width: [240, 320, 440], height: [180, 200, 320] },
   M: { width: [340, 400, 620], height: [260, 300, 520] },
   L: { width: [400, 460, 820], height: [400, 460, 800] },
   XL: { width: [700, 860, 1300], height: [400, 440, 900] },
 };
+
+/** Больше любого монитора: при показе обрезается по рабочей области, поэтому новое разрешение страница тоже займёт целиком. */
+const whole = 20_000;
+/** Страница «Сегодня»: от узкой колонки до всего монитора. */
+export const pageLimits: Limits = { width: [390, whole, whole], height: [320, whole, whole] };
+
+export const isPage = ({ widget }: Pick<Placement, 'widget'>): boolean => widget === todayPage;
+const limitsOf = (item: Placement) => (isPage(item) ? pageLimits : sizeLimits[item.size]);
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max));
 const within = ([min, , max]: Range, value: number) => clamp(Math.round(value), min, max);
@@ -64,8 +77,11 @@ export function resolve(item: Placement, screens: readonly Screen[]): { screen: 
   const home = homeScreen(item, screens);
   const screen = home ?? screens.find(({ primary }) => primary) ?? screens[0];
   if (!screen) return null;
-  const { width, height } = sizeLimits[item.size];
-  const place = placeOn(item.places, screen.id) ?? placeOn(item.places, item.home) ?? { x: 0, y: 0, width: width[1], height: height[1] };
+  const { width, height } = limitsOf(item);
+  const place =
+    placeOn(item.places, screen.id) ??
+    // На чужом мониторе страница занимает его целиком, а не место, подобранное под свой.
+    (isPage(item) ? undefined : placeOn(item.places, item.home)) ?? { x: 0, y: 0, width: width[1], height: height[1] };
   return { screen, bounds: fit(place, screen) };
 }
 
@@ -93,23 +109,42 @@ export function moveToScreen<T extends Placement>(item: T, id: string, screens: 
   const now = resolve(item, screens);
   if (!target || !now) return item;
   if (placeOn(item.places, id)) return { ...item, home: id };
+  if (isPage(item)) return onWholeScreen(item, target);
   const { workArea } = now.screen;
   const bounds = { ...now.bounds, x: now.bounds.x - workArea.x + target.workArea.x, y: now.bounds.y - workArea.y + target.workArea.y };
   return putOn(item, target, bounds, true);
 }
 
+/** Страница на всю рабочую область. */
+export const onWholeScreen = <T extends Placement>(item: T, { id, label }: Screen): T => ({
+  ...item,
+  home: id,
+  places: { ...item.places, [id]: { x: 0, y: 0, width: whole, height: whole, label } },
+});
+
 /** Размер из списка действует на всех мониторах, угол остаётся на месте. */
 export function withSize<T extends Placement>(item: T, size: DesktopWidgetSize): T {
-  if (size === item.size) return item;
+  if (size === item.size || isPage(item)) return item;
   const [width, height] = [sizeLimits[size].width[1], sizeLimits[size].height[1]];
   const places = Object.fromEntries(Object.entries(item.places).map(([id, place]) => [id, { ...place, width, height }]));
   return { ...item, size, places };
 }
 
-export function shifted(bounds: Rectangle, { mode, dx, dy }: WidgetShift, size: DesktopWidgetSize): Rectangle {
+/** Место после сдвига от `bounds`. Страницу за край монитора не вытянуть: иначе она отъехала бы от другого края. */
+export function shifted(item: Placement, bounds: Rectangle, { mode, dx, dy }: WidgetShift, screens: readonly Screen[]): Rectangle {
   if (mode === 'move') return { ...bounds, x: Math.round(bounds.x + dx), y: Math.round(bounds.y + dy) };
-  const limits = sizeLimits[size];
-  return { ...bounds, width: within(limits.width, bounds.width + dx), height: within(limits.height, bounds.height + dy) };
+  const { width, height } = limitsOf(item);
+  const area = isPage(item) ? resolve(item, screens)?.screen.workArea : undefined;
+  const right = bounds.x + bounds.width;
+  if (mode === 'left') {
+    const next = Math.min(within(width, bounds.width - dx), area ? right - area.x : Infinity);
+    return { ...bounds, x: right - next, width: next };
+  }
+  return {
+    ...bounds,
+    width: Math.min(within(width, bounds.width + dx), area ? area.x + area.width - bounds.x : Infinity),
+    height: Math.min(within(height, bounds.height + dy), area ? area.y + area.height - bounds.y : Infinity),
+  };
 }
 
 const margin = 24;

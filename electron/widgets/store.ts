@@ -3,6 +3,7 @@ import { app } from 'electron';
 import { z } from 'zod';
 import { widgetOpacity } from '../../src/platform/types.ts';
 import { createJsonFile, type JsonFile } from '../desktop/jsonFile.ts';
+import { isPage } from './places.ts';
 
 /** Id вида виджета попадает в адрес окна. Есть ли такой в этой версии, решает страница. */
 export const widgetName = z.string().max(60).regex(/^[a-z0-9-]+$/);
@@ -31,8 +32,8 @@ export const storeSchema = z.object({
         const parsed = itemSchema.safeParse(row);
         return parsed.success ? [parsed.data] : [];
       })
-      // Окно ищется по id, поэтому копия с тем же id осталась бы без окна.
-      .filter(({ id }, index, all) => all.findIndex((other) => other.id === id) === index)
+      // Окно ищется по id, поэтому копия с тем же id осталась бы без окна. Страница «Сегодня» бывает только одна.
+      .filter((item, index, all) => all.findIndex((other) => other.id === item.id || (isPage(other) && isPage(item))) === index)
       .slice(0, maxWidgets),
   ),
 });

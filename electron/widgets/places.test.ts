@@ -1,12 +1,12 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
-import { freeSpot, homeScreen, moveToScreen, put, resolve, shifted, sizeLimits, withSize, type Placement, type Screen } from './places.ts';
+import { freeSpot, homeScreen, moveToScreen, onWholeScreen, put, resolve, shifted, sizeLimits, withSize, type Placement, type Screen } from './places.ts';
 
 const area = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
 const main: Screen = { id: '1', label: 'Ноутбук', primary: true, workArea: area(0, 0, 1920, 1040) };
 const side: Screen = { id: '2', label: 'DELL', primary: false, workArea: area(1920, -200, 2560, 1400) };
 const both = [main, side];
-const blank: Placement = { size: 'M', home: '1', places: {} };
+const blank: Placement = { widget: 'today-plan', size: 'M', home: '1', places: {} };
 const boundsOf = (item: Placement, screens: Screen[]) => resolve(item, screens)?.bounds;
 
 it('виджет стоит там, где его отпустили, и на том мониторе, где его больше', () => {
@@ -50,8 +50,8 @@ it('меньшее разрешение и выход за край: видже�
 it('размер меняется в пределах разрешённого', () => {
   const { width, height } = sizeLimits.M;
   const from = area(10, 20, 400, 300);
-  expect(shifted(from, { mode: 'resize', dx: 5000, dy: -5000 }, 'M')).toEqual(area(10, 20, width[2], height[0]));
-  expect(shifted(from, { mode: 'move', dx: 1.4, dy: -7.6 }, 'M')).toEqual(area(11, 12, 400, 300));
+  expect(shifted(blank, from, { mode: 'resize', dx: 5000, dy: -5000 }, both)).toEqual(area(10, 20, width[2], height[0]));
+  expect(shifted(blank, from, { mode: 'move', dx: 1.4, dy: -7.6 }, both)).toEqual(area(11, 12, 400, 300));
   const large = withSize(put(blank, from, both), 'L');
   expect(boundsOf(large, both)).toEqual(area(10, 20, 460, 460));
   expect(withSize(large, 'L')).toBe(large);
@@ -77,9 +77,32 @@ it('новые виджеты не ложатся друг на друга, а �
   expect(freeSpot('XL', main, [main.workArea])).toEqual(area(1036, 24, 860, 440));
 });
 
+it('«Сегодня» занимает рабочую область, край отодвигается, новое разрешение занимает снова целиком', () => {
+  const page = onWholeScreen<Placement>({ widget: 'today', size: 'XL', home: '', places: {} }, main);
+  expect(boundsOf(page, both)).toEqual(main.workArea);
+  const large = { ...main, workArea: area(0, 0, 3840, 2112) };
+  expect(boundsOf(page, [large])).toEqual(large.workArea);
+
+  const pulled = shifted(page, main.workArea, { mode: 'left', dx: 200, dy: 50 }, both);
+  expect(pulled).toEqual(area(200, 0, 1720, 1040));
+  const moved = put(page, pulled, both);
+  expect(boundsOf(moved, both)).toEqual(pulled);
+  // За край монитора не выходит и от другого края не отъезжает.
+  expect(shifted(moved, pulled, { mode: 'left', dx: -900, dy: 0 }, both)).toEqual(main.workArea);
+  expect(shifted(moved, pulled, { mode: 'resize', dx: 900, dy: 900 }, both)).toEqual(pulled);
+  expect(shifted(moved, pulled, { mode: 'left', dx: 5000, dy: 0 }, both)).toEqual(area(1530, 0, 390, 1040));
+  expect(shifted(moved, pulled, { mode: 'resize', dx: -5000, dy: -5000 }, both)).toEqual(area(200, 0, 390, 320));
+
+  // На другом мониторе снова целиком, а своё место не забыто.
+  expect(boundsOf(moveToScreen(moved, '2', both), both)).toEqual(side.workArea);
+  expect(boundsOf(moved, [side])).toEqual(side.workArea);
+  expect(boundsOf(moveToScreen(moveToScreen(moved, '2', both), '1', both), both)).toEqual(pulled);
+  expect(withSize(moved, 'S')).toBe(moved);
+});
+
 it('имя встроенного свойства вместо монитора: виджет на основном, ничего не ломается', () => {
   for (const home of ['constructor', '__proto__', 'toString']) {
-    const item: Placement = { size: 'M', home, places: {} };
+    const item: Placement = { widget: 'today-plan', size: 'M', home, places: {} };
     expect(homeScreen(item, both)).toBeUndefined();
     expect(boundsOf(item, both)).toEqual(area(0, 0, sizeLimits.M.width[1], sizeLimits.M.height[1]));
     expect(boundsOf(moveToScreen(item, '2', both), both)?.x).toBeGreaterThanOrEqual(1920);

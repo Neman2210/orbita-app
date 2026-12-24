@@ -13,6 +13,7 @@ import type {
   HttpResponse,
   InstalledProgram,
   SecretsApi,
+  TypingTile,
   WidgetShift,
   WidgetWindowState,
 } from '../../src/platform/types.ts';
@@ -74,6 +75,7 @@ export interface Channels {
   'widget:remove': { args: []; result: void };
   'widget:finish-editing': { args: []; result: void };
   'widget:focus': { args: []; result: void };
+  'widget:type': { args: [tile: TypingTile]; result: void };
   'secrets:is-persistent': { args: []; result: boolean };
   'secrets:get': { args: [key: string]; result: string | null };
   'secrets:set': { args: [key: string, value: string]; result: void };
