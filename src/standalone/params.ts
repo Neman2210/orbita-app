@@ -1,10 +1,11 @@
 import type { WidgetDefinition, WidgetSize } from '@/app/feature';
 import { isAllowedSize } from '@/app/widgets/layout';
+import { widgetOpacity } from '@/platform';
 
 export const widgetPath = '/widget/';
 
-/** Подложка под карточкой в прозрачном окне. Ниже 65% текст поверх светлых обоев не читается. */
-export const opacityRange = { min: 65, max: 100, initial: 82 } as const;
+/** Подложка под карточкой в прозрачном окне. */
+export const opacityRange = widgetOpacity;
 
 export interface WidgetWindow {
   widget: WidgetDefinition | null;

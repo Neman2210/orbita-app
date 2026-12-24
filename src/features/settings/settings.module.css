@@ -112,3 +112,36 @@
   max-width: 48ch;
   color: var(--text-2);
 }
+
+.desktop {
+  display: grid;
+  gap: var(--s-3);
+}
+
+.desktop p {
+  color: var(--text-2);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.spacer {
+  flex: 1;
+}
+
+.placed {
+  display: grid;
+  gap: var(--s-3);
+}
+
+.placed li {
+  display: grid;
+  gap: var(--s-3);
+  padding: var(--s-3);
+  border-radius: var(--r-md);
+  background: var(--hover);
+}

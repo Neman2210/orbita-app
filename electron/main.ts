@@ -1,18 +1,20 @@
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { app, Menu, net, protocol } from 'electron';
+import { app, BrowserWindow, Menu, net, protocol } from 'electron';
 import { z } from 'zod';
 import { autostartFlag, windowsAppId } from './desktop/env.ts';
 import { initTray } from './desktop/tray.ts';
 import { registerBackground, wallpaperFile, wallpaperPath } from './ipc/background.ts';
 import { registerCampus } from './ipc/campus.ts';
-import { handle } from './ipc/guard.ts';
+import { handle, isWidgetWindow } from './ipc/guard.ts';
 import { registerHttp } from './ipc/http.ts';
 import { registerLauncher } from './ipc/launcher.ts';
 import { registerSecrets } from './ipc/secrets.ts';
 import { appScheme, setDevServer } from './origin.ts';
 import { resolveAsset } from './resolveAsset.ts';
 import { contentSecurityPolicy } from './shared/csp.ts';
+import { glassFile } from './widgets/glass.ts';
+import { startWidgets } from './widgets/index.ts';
 import { createWindow, getMainWindow, showMainWindow } from './window.ts';
 
 const dist = join(__dirname, '..', 'dist');
@@ -35,7 +37,7 @@ protocol.registerSchemesAsPrivileged([
 function serveApp(): void {
   protocol.handle(appScheme, async ({ url, method }) => {
     const { pathname } = new URL(url);
-    const file = method !== 'GET' ? null : pathname === wallpaperPath ? wallpaperFile() : resolveAsset(dist, pathname);
+    const file = method !== 'GET' ? null : pathname === wallpaperPath ? (wallpaperFile() ?? glassFile()) : resolveAsset(dist, pathname);
     if (!file) return new Response(null, { status: 404 });
     try {
       const response = await net.fetch(pathToFileURL(file).toString());
@@ -61,6 +63,13 @@ if (!app.requestSingleInstanceLock()) {
     contents.on('will-attach-webview', (event) => event.preventDefault());
   });
   app.on('window-all-closed', () => app.quit());
+  // Виджеты сами по себе приложение не держат: закрыли главное окно без трея, значит вышли.
+  app.on('browser-window-created', (_event, created) => {
+    created.on('closed', () => {
+      const rest = BrowserWindow.getAllWindows();
+      if (rest.length > 0 && rest.every(isWidgetWindow)) app.quit();
+    });
+  });
 
   const startUp = async () => {
     if (app.isPackaged) Menu.setApplicationMenu(null);
@@ -74,9 +83,11 @@ if (!app.requestSingleInstanceLock()) {
     registerHttp();
     registerBackground(getMainWindow);
     // Сначала настройка: крестик должен работать правильно с первой секунды.
-    const hasTray = await initTray(() => showMainWindow());
+    const hasTray = await initTray(showMainWindow);
     // Второй запуск мог уже открыть окно, пока читались настройки.
     if (!getMainWindow()) createWindow('/', { show: !hasTray || !process.argv.includes(autostartFlag) });
+    // Сбой виджетов не мешает приложению открыться.
+    await startWidgets(getMainWindow).catch(() => console.error('Виджеты рабочего стола не запустились'));
   };
   app
     .whenReady()

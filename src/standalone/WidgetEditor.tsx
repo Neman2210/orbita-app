@@ -1,0 +1,130 @@
+import { Check, GripVertical, Scaling, Trash2 } from 'lucide-react';
+import { useEffect, useRef, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
+import type { WidgetDefinition, WidgetSize } from '@/app/feature';
+import { sizeTitles } from '@/app/widgets/sizes';
+import { IconButton, showToast } from '@/design';
+import { openSurfaces } from '@/design/theme/theme';
+import type { WidgetShift, WidgetWindowApi } from '@/platform';
+import styles from './StandaloneWidget.module.css';
+
+const step = 20;
+const arrows: Partial<Record<string, readonly [number, number]>> = {
+  ArrowLeft: [-step, 0],
+  ArrowRight: [step, 0],
+  ArrowUp: [0, -step],
+  ArrowDown: [0, step],
+};
+
+const report = () => showToast({ text: 'Не получилось сохранить. Попробуй ещё раз.', tone: 'danger' });
+
+/** Правка виджета прямо на рабочем столе. Мышью тащат за любое место, с клавиатуры двигают стрелками. */
+export function WidgetEditor({ api, widget, size }: { api: WidgetWindowApi; widget: WidgetDefinition | null; size: WidgetSize }) {
+  const stop = useRef<(() => void) | null>(null);
+  useEffect(() => () => stop.current?.(), []);
+  useEffect(() => {
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      // Escape во время переноса отменяет только перенос.
+      if (event.key === 'Escape' && !stop.current) void api.finishEditing().catch(report);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [api]);
+
+  const title = widget?.title ?? 'Виджет';
+  const sizes = widget?.sizes ?? [];
+  const next = sizes[(sizes.indexOf(size) + 1) % sizes.length];
+
+  const startDrag = (event: PointerEvent<HTMLElement>) => {
+    if (event.button !== 0 || !(event.target instanceof Element) || stop.current) return;
+    if (event.target.closest('button:not([data-mode])')) return;
+    const mode: WidgetShift['mode'] = event.target.closest('[data-mode=resize]') ? 'resize' : 'move';
+    // Координаты экрана: страница едет вместе с окном, и `clientX` почти не менялся бы.
+    const from = { x: event.screenX, y: event.screenY };
+    let shift: WidgetShift = { mode, dx: 0, dy: 0 };
+    let sending = false;
+    let sent = shift;
+    const { pointerId } = event;
+    const surface: HTMLElement = event.currentTarget;
+    surface.setPointerCapture(pointerId);
+    const listeners = new AbortController();
+    const { signal } = listeners;
+
+    // Следующий сдвиг уходит после ответа на прошлый: очередь не копится.
+    const send = async () => {
+      if (sending) return;
+      sending = true;
+      while (sent !== shift && !signal.aborted) {
+        sent = shift;
+        await api.drag(shift, false).catch(() => undefined);
+      }
+      sending = false;
+    };
+    const finish = (keep: boolean) => {
+      listeners.abort();
+      stop.current = null;
+      if (surface.hasPointerCapture(pointerId)) surface.releasePointerCapture(pointerId);
+      void api.drag(keep ? shift : { mode, dx: 0, dy: 0 }, true).catch(report);
+    };
+    const track = (moved: globalThis.PointerEvent) => {
+      shift = { mode, dx: moved.screenX - from.x, dy: moved.screenY - from.y };
+    };
+    surface.addEventListener('pointermove', (moved) => (track(moved), void send()), { signal });
+    surface.addEventListener('pointerup', (moved) => (track(moved), finish(true)), { signal });
+    surface.addEventListener('pointercancel', () => finish(false), { signal });
+    window.addEventListener('keydown', (key) => key.key === 'Escape' && finish(false), { signal });
+    stop.current = () => finish(false);
+  };
+
+  const onArrows = (mode: WidgetShift['mode']) => (event: KeyboardEvent) => {
+    const by = arrows[event.key];
+    if (!by) return;
+    event.preventDefault();
+    void api.drag({ mode, dx: by[0], dy: by[1] }, true).catch(report);
+  };
+
+  return (
+    <div
+      className={styles.editor}
+      style={{ '--veil': `${openSurfaces.editVeil}%` } as CSSProperties}
+      role="group"
+      aria-label={`Правка: ${title}`}
+      onPointerDown={startDrag}
+    >
+      <div className={styles.bar}>
+        <button
+          type="button"
+          data-mode="move"
+          className={styles.grip}
+          aria-label={`Переместить «${title}». Стрелки двигают`}
+          title="Перетащи или нажимай стрелки"
+          onKeyDown={onArrows('move')}
+        >
+          <GripVertical size={18} aria-hidden />
+        </button>
+        {next && next !== size && (
+          <button
+            type="button"
+            className={styles.size}
+            aria-label={`Размер: ${sizeTitles[size].toLowerCase()}. Сменить на ${sizeTitles[next].toLowerCase()}`}
+            title={`${sizeTitles[size]}. Сменить размер`}
+            onClick={() => void api.resize(next).catch(report)}
+          >
+            {size}
+          </button>
+        )}
+        <IconButton size="sm" icon={Trash2} label={`Убрать «${title}» с рабочего стола`} onClick={() => void api.remove().catch(report)} />
+        <IconButton size="sm" icon={Check} label="Готово" onClick={() => void api.finishEditing().catch(report)} />
+      </div>
+      <button
+        type="button"
+        data-mode="resize"
+        className={styles.corner}
+        aria-label={`Растянуть «${title}». Стрелки меняют ширину и высоту`}
+        title="Потяни или нажимай стрелки"
+        onKeyDown={onArrows('resize')}
+      >
+        <Scaling size={16} aria-hidden />
+      </button>
+    </div>
+  );
+}

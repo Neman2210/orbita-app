@@ -129,8 +129,77 @@ export interface BackgroundState {
   display: { x: number; y: number; width: number; height: number };
 }
 
+/** Подложка под карточкой виджета на рабочем столе, проценты. Ниже 65 текст поверх светлых обоев не читается. */
+export const widgetOpacity = { min: 65, max: 100, initial: 82 } as const;
+
+/** Те же размеры, что у виджетов в сетке «Сегодня». */
+export type DesktopWidgetSize = 'S' | 'M' | 'L' | 'XL';
+
+/** Виджет на рабочем столе Windows. */
+export interface DesktopWidget {
+  /** Id окна, а не вида виджета: одинаковых может быть несколько. */
+  id: string;
+  /** Что показывает: id виджета из реестра, `campus-next`. */
+  widget: string;
+  size: DesktopWidgetSize;
+  opacity: number;
+  /** Монитор, на котором виджет стоит сейчас. */
+  screen: string;
+  /** Свой монитор отключён: виджет вернётся на него, когда тот появится. */
+  away: boolean;
+}
+
+export interface DesktopWidgetsState {
+  widgets: DesktopWidget[];
+  screens: { id: string; title: string }[];
+  /** Идёт правка на рабочем столе: виджеты лежат поверх окон, их можно таскать. */
+  editing: boolean;
+}
+
+/** Сдвиг или изменение размера в пикселях экрана. */
+export interface WidgetShift {
+  mode: 'move' | 'resize';
+  dx: number;
+  dy: number;
+}
+
+/** Управление виджетами рабочего стола. Доступно только главному окну. */
+export interface DesktopWidgetsApi {
+  get(): Promise<DesktopWidgetsState>;
+  add(widget: string, size: DesktopWidgetSize): Promise<void>;
+  update(id: string, change: Partial<Pick<DesktopWidget, 'widget' | 'size' | 'opacity' | 'screen'>>): Promise<void>;
+  shift(id: string, shift: WidgetShift): Promise<void>;
+  remove(id: string): Promise<void>;
+  setEditing(editing: boolean): Promise<void>;
+  onChange: (listener: (state: DesktopWidgetsState) => void) => () => void;
+}
+
+/** То, что окно виджета знает о себе. */
+export interface WidgetWindowState {
+  size: DesktopWidgetSize;
+  opacity: number;
+  editing: boolean;
+  /** Обои под окном. `null`: ещё не прочитаны или в Windows выключены эффекты прозрачности. */
+  background: BackgroundState | null;
+}
+
+/** Окно виджета о самом себе. В главном окне все вызовы отклоняются. */
+export interface WidgetWindowApi {
+  get(): Promise<WidgetWindowState>;
+  /** Сдвиг от начала перетаскивания. `done`: отпустили, место запоминается. */
+  drag(shift: WidgetShift, done: boolean): Promise<void>;
+  resize(size: DesktopWidgetSize): Promise<void>;
+  remove(): Promise<void>;
+  finishEditing(): Promise<void>;
+  /** Окно не забирает фокус само. Просьба дать его, когда нужно печатать. */
+  focus(): Promise<void>;
+  onState: (listener: (state: WidgetWindowState) => void) => () => void;
+}
+
 /** Есть только в Electron. */
 export interface DesktopApi {
+  readonly widgets: DesktopWidgetsApi;
+  readonly widgetWindow: WidgetWindowApi;
   /** Системный диалог выбора программы для ярлыка. `null`: владелец передумал. */
   pickProgram(itemId: string): Promise<BoundProgram | null>;
   /** Программы из меню «Пуск» по алфавиту, в том числе из Microsoft Store. */

@@ -1,5 +1,13 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import { backgroundEvent, sectionEvent, type Channel, type Channels, type OrbitaBridge } from './shared/bridge.ts';
+import {
+  backgroundEvent,
+  sectionEvent,
+  widgetsEvent,
+  widgetStateEvent,
+  type Channel,
+  type Channels,
+  type OrbitaBridge,
+} from './shared/bridge.ts';
 
 const call = <C extends Channel>(channel: C, ...args: Channels[C]['args']) =>
   ipcRenderer.invoke(channel, ...args) as Promise<Channels[C]['result']>;
@@ -35,6 +43,25 @@ const bridge: OrbitaBridge = {
     cancel: (id) => call('http:cancel', id),
   },
   desktop: {
+    // Чужие каналы main отклоняет сам: окно виджета и главное окно получают один и тот же мост.
+    widgets: {
+      get: () => call('widgets:get'),
+      add: (widget, size) => call('widgets:add', widget, size),
+      update: (id, change) => call('widgets:update', id, change),
+      shift: (id, shift) => call('widgets:shift', id, shift),
+      remove: (id) => call('widgets:remove', id),
+      setEditing: (editing) => call('widgets:set-editing', editing),
+      onChange: subscribe(widgetsEvent),
+    },
+    widgetWindow: {
+      get: () => call('widget:get'),
+      drag: (shift, done) => call('widget:drag', shift, done),
+      resize: (size) => call('widget:resize', size),
+      remove: () => call('widget:remove'),
+      finishEditing: () => call('widget:finish-editing'),
+      focus: () => call('widget:focus'),
+      onState: subscribe(widgetStateEvent),
+    },
     pickProgram: (itemId) => call('launcher:pick-program', itemId),
     listInstalled: () => call('launcher:list-installed'),
     bindInstalled: (itemId, programId) => call('launcher:bind-installed', itemId, programId),
