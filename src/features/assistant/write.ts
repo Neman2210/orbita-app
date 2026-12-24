@@ -23,6 +23,27 @@ function whenWords({ date, startTime, endTime, recurrence }: Task, today: IsoDat
   return [dayWords(date, today), time, recurrence && describeRecurrence({ date, recurrence }, today)].filter(Boolean).join(', ');
 }
 
+const daysWords = (weekdays: number[], today: IsoDate) => describeRecurrence({ date: today, recurrence: { freq: 'weekly', interval: 1, weekdays, until: null } }, today);
+const sorted = (weekdays: number[]) => [...new Set(weekdays)].sort((a, b) => a - b);
+
+/** Строка черновика «Записать так?». Имя папки сюда не попадает: вопрос может уйти в Claude вместе с ответом. */
+export function describe(action: Action, today: IsoDate): string {
+  switch (action.kind) {
+    case 'task':
+      return `${action.title}: ${whenWords(action, today)}`;
+    case 'note':
+      return `Заметка: ${action.text}`;
+    case 'goal':
+      return `Цель на ${action.year}: ${[action.title, action.target !== null && `${action.target} ${action.unit}`.trim()].filter(Boolean).join(', ')}`;
+    case 'habit':
+      return `Привычка: ${action.title}, ${daysWords(sorted(action.weekdays), today)}${action.timesPerDay > 1 ? `, в день раз: ${action.timesPerDay}` : ''}`;
+    case 'project':
+      return `Проект: ${action.title}`;
+    case 'link':
+      return `Ярлык: ${action.title}, ${action.url}`;
+  }
+}
+
 const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
 /** Короткая заметка это заголовок. У длинной заголовок из первых слов, а весь текст внутри. */
 function noteFields(text: string) {
@@ -56,9 +77,9 @@ async function addOne(action: Action, today: IsoDate, addItem: Awaited<ReturnTyp
     }
     case 'habit': {
       const { title, weekdays, timesPerDay } = action;
-      const habit = await repos.habits.create({ title, weekdays: [...new Set(weekdays)].sort((a, b) => a - b), targetPerDay: timesPerDay, order: Date.now() });
-      const days = describeRecurrence({ date: today, recurrence: { freq: 'weekly', interval: 1, weekdays: habit.weekdays, until: null } }, today);
-      return { table: 'habits', id: habit.id, title, place: 'Привычки', details: timesPerDay > 1 ? `${days}, ${timesPerDay} раз(а) в день` : days, path: '/goals' };
+      const habit = await repos.habits.create({ title, weekdays: sorted(weekdays), targetPerDay: timesPerDay, order: Date.now() });
+      const days = daysWords(habit.weekdays, today);
+      return { table: 'habits', id: habit.id, title, place: 'Привычки', details: timesPerDay > 1 ? `${days}, в день раз: ${timesPerDay}` : days, path: '/goals' };
     }
     case 'project': {
       const last = (await repos.projects.list({ sort: byOrder })).at(-1);

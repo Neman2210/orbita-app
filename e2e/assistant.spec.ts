@@ -21,6 +21,8 @@ async function openChat(page: Page) {
   await opener(page).click();
   await expect(field(page)).toBeFocused();
 }
+/** Лист выезжает снизу: пока он едет, измерять нечего. */
+const settled = (page: Page) => chat(page).evaluate((element) => Promise.all(element.getAnimations({ subtree: true }).map(({ finished }) => finished)).then(() => undefined));
 async function send(page: Page, text: string) {
   await field(page).fill(text);
   await field(page).press('Enter');
@@ -124,6 +126,7 @@ test('кнопка не лежит на содержимом, а поле вид
   }
   await page.screenshot({ path: info.outputPath('button.png') });
   await openChat(page);
+  await settled(page);
   if (isPhone(page)) {
     // Клавиатура iPhone: видимая часть меньше страницы, а сама страница прежняя.
     await page.evaluate(() => {
@@ -186,4 +189,22 @@ test('сложная фраза через Claude: запись, негодны�
   expect(bodies.join()).not.toContain(fakeKey);
   const stored = await page.evaluate(() => JSON.stringify({ ...localStorage }));
   expect(stored).not.toContain(fakeKey);
+});
+
+test('самый узкий телефон: шесть подписей меню с запасом', async ({ page }) => {
+  test.skip(!isPhone(page), 'Нижнее меню есть только на телефоне');
+  await page.setViewportSize({ width: 320, height: 568 });
+  await openApp(page);
+  const spare = await page.locator('nav[aria-label="Разделы"] > *').evaluateAll((items) =>
+    items.map((item) => {
+      const range = document.createRange();
+      range.selectNodeContents(item.lastElementChild ?? item);
+      return { name: item.textContent, spare: item.getBoundingClientRect().width - range.getBoundingClientRect().width, width: item.getBoundingClientRect().width };
+    }),
+  );
+  expect(spare).toHaveLength(6);
+  for (const item of spare) {
+    expect(item.spare, item.name ?? '').toBeGreaterThanOrEqual(6);
+    expect(item.width, item.name ?? '').toBeGreaterThanOrEqual(44);
+  }
 });

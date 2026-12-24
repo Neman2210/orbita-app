@@ -74,7 +74,7 @@ it.each([
   ['несуществующая дата', { ...good, actions: [{ ...good.actions[0], date: '2026-02-30' }] }],
   ['несуществующее время', { ...good, actions: [{ ...good.actions[0], startTime: '25:00' }] }],
   ['конец раньше начала', { ...good, actions: [{ ...good.actions[0], endTime: '09:00' }] }],
-  ['слишком много записей', { ...good, actions: Array.from({ length: 11 }, () => good.actions[0]) }],
+  ['слишком много записей', { ...good, actions: Array.from({ length: 6 }, () => good.actions[0]) }],
   ['пустой объект', {}],
 ])('негодный ответ: %s', async (_name, content) => {
   network.mockImplementation(() => json(reply(content)));
@@ -106,4 +106,22 @@ it('нет сети и отмена', async () => {
   const pending = ask(controller.signal);
   setTimeout(() => controller.abort(), 20);
   expect(await pending).toEqual({ ok: false, reason: 'cancelled' });
+});
+
+it.each([
+  ['сервер просит подождать полчаса', () => json(failure('rate_limit_error'), 429, { 'retry-after': '1800' })],
+  ['сервер просит подождать 50 секунд', () => json(failure('overloaded_error'), 529, { 'retry-after': '50' })],
+  ['ответа нет', () => new Promise<Response>(() => undefined)],
+])('общий срок: %s', async (_name, answer) => {
+  await ask(AbortSignal.abort());
+  vi.useFakeTimers();
+  try {
+    network.mockImplementation(answer);
+    let result: unknown;
+    void ask().then((value) => (result = value));
+    await vi.advanceTimersByTimeAsync(26_000);
+    expect(['slow', 'limit', 'busy']).toContain((result as { reason?: string } | undefined)?.reason);
+  } finally {
+    vi.useRealTimers();
+  }
 });

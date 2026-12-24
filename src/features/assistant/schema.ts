@@ -45,8 +45,11 @@ export const proposalSchema = z.discriminatedUnion('kind', [
 export type Proposal = z.output<typeof proposalSchema>;
 export type TaskProposal = Extract<Proposal, { kind: 'task' }>;
 
+/** Больше из одной фразы не бывает: скорее, её поняли неверно. */
+export const maxActions = 5;
+
 /** Ответ модели целиком. */
 export const modelReplySchema = z.strictObject({
-  actions: z.array(proposalSchema).max(10),
+  actions: z.array(proposalSchema).max(maxActions),
   question: z.string().trim().max(400).nullable(),
 });

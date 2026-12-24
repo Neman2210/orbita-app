@@ -75,6 +75,10 @@
   overflow-wrap: anywhere;
 }
 
+.bubble > p {
+  white-space: pre-line;
+}
+
 .bubble:first-child {
   margin-top: auto;
 }

@@ -34,7 +34,7 @@ test('страница изолирована: нет Node, мост узкий,
   expect(page).toEqual({
     node: 'undefined',
     require: 'undefined',
-    bridge: ['campus', 'desktop', 'getAppVersion', 'http', 'launcher', 'onOpenSection', 'openSection', 'secrets'],
+    bridge: ['campus', 'desktop', 'getAppVersion', 'http', 'launcher', 'onOpenSection', 'openSection', 'secrets', 'speech'],
     platform: 'electron',
     workers: 0,
   });

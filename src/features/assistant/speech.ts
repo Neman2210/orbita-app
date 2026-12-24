@@ -9,11 +9,19 @@ export const hourWords: Record<string, number> = {
   шесть: 6, шести: 6, семь: 7, семи: 7, восемь: 8, восьми: 8, девять: 9, девяти: 9, десять: 10, десяти: 10,
   одиннадцать: 11, одиннадцати: 11, двенадцать: 12, двенадцати: 12,
 };
+/** Часы словами после двенадцати: «в восемнадцать», «до двадцати двух». */
+const lateHours: Record<string, number> = {
+  тринадцать: 13, тринадцати: 13, четырнадцать: 14, четырнадцати: 14, пятнадцать: 15, пятнадцати: 15, шестнадцать: 16, шестнадцати: 16,
+  семнадцать: 17, семнадцати: 17, восемнадцать: 18, восемнадцати: 18, девятнадцать: 19, девятнадцати: 19, двадцать: 20, двадцати: 20,
+  'двадцать один': 21, 'двадцати одного': 21, 'двадцать два': 22, 'двадцати двух': 22, 'двадцать три': 23, 'двадцати трех': 23,
+};
+export const allHours: Record<string, number> = { ...hourWords, ...lateHours };
 const halfWords = [
   'первого', 'второго', 'третьего', 'четвертого', 'пятого', 'шестого', 'седьмого', 'восьмого', 'девятого', 'десятого', 'одиннадцатого', 'двенадцатого',
 ];
 const minuteWords: Record<string, number> = {
-  пять: 5, десять: 10, пятнадцать: 15, двадцать: 20, 'двадцать пять': 25, тридцать: 30, сорок: 40, 'сорок пять': 45, пятьдесят: 50,
+  'ноль ноль': 0, 'ноль-ноль': 0, 'ноль пять': 5, пять: 5, десять: 10, пятнадцать: 15, двадцать: 20, 'двадцать пять': 25, тридцать: 30,
+  'тридцать пять': 35, сорок: 40, 'сорок пять': 45, пятьдесят: 50, 'пятьдесят пять': 55,
 };
 const beforeWords: Record<string, number> = { пяти: 5, десяти: 10, четверти: 15, пятнадцати: 15, двадцати: 20 };
 
@@ -23,9 +31,13 @@ const list = (words: readonly string[]) => [...words].sort((a, b) => b.length - 
 const pad = (value: number) => String(value).padStart(2, '0');
 
 const hour = list(Object.keys(hourWords));
+const anyHour = list(Object.keys(allHours));
 const at = String.raw`(в|к|с|до)\s+`;
 const parts = 'утра|дня|вечера|ночи';
 const units = 'часов|часа|час|ч';
+/** «в 5 классе», «в 2 магазина». */
+export const notHours = 'класс|каб|ауд|групп|корп|магаз|этаж|подъезд|мест|дом|кв|комнат|вагон|ряд|раз|раза|минут|мин|дн|недел|месяц|год|лет|человек|чел|штук|процент|рубл|тенге';
+
 /** Слова, перед которыми число это час, а не «в 2 магазина». */
 const follows = String.raw`(?=\s*(?:$|[,.;!?]|(?:${units}|${parts}|до|с|со|у|на|в|во|по|к|ко|для|от|из|за|через|сегодня|завтра|послезавтра|и)${R}))`;
 const preposition = String.raw`(?=\s+(?:с|со|у|на|в|во|по|к|ко|для|от|из|за|через)\s)`;
@@ -48,7 +60,14 @@ export interface Speech {
 }
 
 export function normalizeSpeech(input: string): Speech {
-  let text = input.replace(/\s+/g, ' ').trim();
+  let text = input
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(word('после\\s+завтра', 'giu'), 'послезавтра')
+    .replace(word(String.raw`(в|к|с|до)\s+(\d{1,2}),([0-5]\d)`, 'giu'), '$1 $2:$3')
+    // «с 3-х до 5-ти».
+    .replace(word(String.raw`(в|к|с|до)\s+(\d{1,2})\s*-\s*(?:х|ти|ми|и|м|й|ой)`, 'giu'), '$1 $2')
+    .replace(word(String.raw`ровно\s+(в|к)|(в|к)\s+ровно`, 'giu'), (_, a?: string, b?: string) => a ?? b ?? '');
   let isHalf = false;
   const half = (hours: number, minutes: number) => {
     isHalf = true;
@@ -62,13 +81,14 @@ export function normalizeSpeech(input: string): Speech {
       const next = name === 'час' ? 1 : (hourWords[yo(name)] ?? Number(name));
       return next >= 1 && next <= 24 ? half(next === 1 ? 12 : next - 1, 60 - (beforeWords[yo(minutes)] ?? 0)) : whole;
     })
-    .replace(word(String.raw`${at}(${hour}|\d{1,2})\s+(${list(Object.keys(minuteWords))})`), (_, prep: string, name: string, minutes: string) =>
-      `${prep} ${hourWords[yo(name)] ?? name}:${pad(minuteWords[yo(minutes)] ?? 0)}`,
+    .replace(word(String.raw`${at}(${anyHour}|\d{1,2})(?:\s+(?:${units}))?\s+(${list(Object.keys(minuteWords))})(?:\s+минут)?`, 'giu'), (_, prep: string, name: string, minutes: string) =>
+      `${prep} ${allHours[yo(name)] ?? name}:${pad(minuteWords[yo(minutes)] ?? 0)}`,
     )
-    .replace(word(String.raw`${at}(\d{1,2})\s+(00|15|30|45)`), '$1 $2:$3')
+    .replace(word(String.raw`${at}(\d{1,2})\s+([0-5][05])(?!\s*(?:${notHours}))`, 'giu'), '$1 $2:$3')
     .replace(word(String.raw`(\d{1,2})\s+00`), '$1:00')
+    .replace(word(String.raw`с\s+(${anyHour})\s+до\s+(${anyHour})`), (_, from: string, to: string) => `с ${allHours[yo(from)] ?? from} до ${allHours[yo(to)] ?? to}`)
     .replace(new RegExp(`${L}${at}час${follows}`, 'giu'), '$1 1 час')
-    .replace(new RegExp(`${L}${at}(${hour})${follows}`, 'giu'), (_, prep: string, name: string) => `${prep} ${hourWords[yo(name)] ?? name}`)
+    .replace(new RegExp(`${L}${at}(${anyHour})${follows}`, 'giu'), (_, prep: string, name: string) => `${prep} ${allHours[yo(name)] ?? name}`)
     .replace(new RegExp(`${L}на\\s+(${hour}|\\d{1,2})(?=\\s*(?:(?:${units})\\s*)?(?:утра|вечера)${R})`, 'giu'), (_, name: string) => `в ${hourWords[yo(name)] ?? name}`)
     .replace(new RegExp(`${L}на\\s+(\\d{1,2})\\s*часов${R}`, 'giu'), 'в $1 часов')
     // «в 9 с Димой»: число перед предлогом не может относиться к следующему слову.
@@ -86,9 +106,6 @@ export function normalizeSpeech(input: string): Speech {
   if (isHalf && word(String.raw`\d{1,2}:\d{2}\s*(?:${parts})`).test(text)) isHalf = false;
   return { text, isHalf };
 }
-
-/** «в 5 классе», «в 2 магазина». */
-export const notHours = 'класс|каб|ауд|групп|корп|магаз|этаж|подъезд|мест|дом|кв|комнат|вагон|ряд|раз|минут|мин|дн|недел|месяц|год|лет|человек|чел|штук|процент|рубл|тенге';
 
 const partOf: Record<string, string> = { утром: 'утра', днем: 'дня', вечером: 'вечера', ночью: 'ночи' };
 const clockPattern = String.raw`(?:с\s+\d{1,2}(?::\d{2})?\s+до|в|к)\s+(\d{1,2})(:\d{2})?(?:\s*(?:${units}))?(?!\s*(?:${parts}|\d|[:.]\d|${notHours}))`;

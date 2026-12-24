@@ -92,3 +92,16 @@
   color: var(--accent);
   background: var(--accent-soft);
 }
+
+/* Самый узкий iPhone: шесть подписей с запасом по краям. */
+@media (max-width: 359px) {
+  .nav {
+    right: max(6px, var(--safe-right));
+    left: max(6px, var(--safe-left));
+    gap: 0;
+    padding: 5px;
+  }
+  .item {
+    font-size: 0.625rem;
+  }
+}

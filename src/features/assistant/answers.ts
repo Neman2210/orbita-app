@@ -1,12 +1,18 @@
-import { addDays, weekdayOf } from '@/lib/date';
+import { weekdayOf } from '@/lib/date';
 import { capital, findFolders, toEvening, type Clock, type Context, type Draft, type Question } from './draft';
-import { cleanTitle, readTask, siteOf } from './rules';
+import { dayPart, isUnsure } from './guard';
+import { cleanTitle, readPhrase, readTask, siteOf } from './rules';
 import type { TaskProposal } from './schema';
 import { word } from './speech';
 
-const has = (text: string, pattern: string) => word(pattern).test(text);
 /** Слова вокруг ответа: «давай лучше в пятницу». */
-const around = /(?<![\p{L}\p{N}])(?:давай|лучше|наверное|ну|пусть|будет|можно|да|нет|тогда|это|на|в|думаю|хорошо|ок|именно|скорее)(?![\p{L}\p{N}])/giu;
+const around = /(?<![\p{L}\p{N}])(?:давай(?:те)?|лучше|наверное|ну|пусть|будет|можно|да|нет|тогда|это|на|в|во|думаю|хорошо|ок|именно|скорее|а|запиши|как|пожалуйста)(?![\p{L}\p{N}])/giu;
+/** Ответ целиком состоит из таких слов. «заметка: купить хлеб» это не выбор «Заметка», а новая фраза. */
+const only = (text: string, pattern: string) => {
+  const rest = text.replace(word(pattern, 'giu'), '*');
+  return rest.includes('*') && !/[\p{L}\p{N}]/u.test(rest.replace(around, ' '));
+};
+const no = 'нет|неа|не\\s+надо|не\\s+нужно|ничего|никакой|никак';
 const isOnlyWhen = (title: string) => title.replace(around, '').replace(/[\s,.!–—-]/g, '') === '';
 
 const withTask = (draft: Draft, change: Partial<TaskProposal>, open: Draft['open'] = {}): Draft =>
@@ -19,8 +25,11 @@ const without = (draft: Draft, ...keys: (keyof Draft['open'])[]): Draft => {
 };
 
 /** Ответ со своим днём или временем: «в пятницу в 10 утра». `null`: это не ответ о времени. */
-function mergeWhen(draft: Draft, question: Question, text: string, clock: Clock): Draft | null {
+function mergeWhen(draft: Draft, question: Question, said: string, clock: Clock): Draft | null {
   if (draft.action.kind !== 'task') return null;
+  // «нет, в 5»: ответ после «нет». Остальные отрицания это не выбор.
+  const text = said.replace(/^\s*нет\s*[,.\s]\s*/iu, '');
+  if (isUnsure(text)) return null;
   const number = /^\d{1,2}$/.test(text.trim());
   const answer = readTask(number ? (question.id === 'day' ? `${text} числа` : `в ${text}`) : text, clock);
   if (answer === null || typeof answer === 'string' || answer.action.kind !== 'task' || !isOnlyWhen(answer.action.title)) return null;
@@ -39,7 +48,15 @@ function mergeWhen(draft: Draft, question: Question, text: string, clock: Clock)
   }
   if (startTime !== null) {
     next = without(next, 'time', 'maybeTime', 'bareHour', 'pastOk');
-    next = withTask(next, { startTime, endTime }, bareHour ? { bareHour: true } : {});
+    // «завтра утром пробежка» → «в 7»: слово из названия решает, утро ли это.
+    const { title } = next.action as TaskProposal;
+    const part = dayPart.exec(title)?.[0].toLowerCase() ?? '';
+    const cleaned = capital(title.replace(dayPart, ' ').replace(/\s+/g, ' ').trim()) || title;
+    next = withTask(next, { startTime, endTime, title: cleaned }, bareHour ? { bareHour: true } : {});
+    const isMorning = /утр/.test(part);
+    if (bareHour && (isMorning || /вечер/.test(part)) && next.action.kind === 'task') {
+      next = { action: isMorning ? next.action : toEvening(next.action, clock), open: { ...next.open, bareHour: false } };
+    }
   } else if (time) next = withTask(next, {}, { time: true, ...(note && { note }) });
   return next;
 }
@@ -71,7 +88,7 @@ export function choose(draft: Draft, question: Question, value: string, { clock,
     case 'time':
       return withTask(without(clean, 'time'), { startTime: null, endTime: null });
     case 'day':
-      return withTask(without(clean, 'day'), { date: value === 'none' ? null : value });
+      return withTask(value === 'none' ? without(clean, 'day', 'time') : without(clean, 'day'), { date: value === 'none' ? null : value });
     case 'which': {
       if (!open.which) return null;
       const isNear = value === 'near';
@@ -83,7 +100,7 @@ export function choose(draft: Draft, question: Question, value: string, { clock,
       return { action: value === 'pm' ? toEvening(action, clock) : action, open: { ...clean.open, bareHour: false } };
     case 'past':
       if (value === 'cancel') return 'cancel';
-      return value === 'tomorrow' ? withTask(clean, { date: addDays(clock.today, 1) }) : withTask(clean, {}, { pastOk: true });
+      return value === 'ok' ? withTask(clean, {}, { pastOk: true }) : withTask(clean, { date: value });
     case 'folder':
     case 'folderChoice':
       return { action, open: { ...clean.open, folderId: folders.some(({ id }) => id === value) ? value : null } };
@@ -108,71 +125,85 @@ export function readAnswer(draft: Draft, question: Question, text: string, conte
   const pick = (value: string) => choose(draft, question, value, context);
   const byLabel = question.options.find(({ label }) => label.toLowerCase() === text.trim().toLowerCase().replace(/[.!]+$/, ''));
   if (byLabel) return pick(byLabel.value);
-  const { action } = draft;
-  const isShort = text.trim().split(/\s+/).length <= 4;
+  const { action, open } = draft;
+  /** «утра» и «не утра»: выбор одного из двух, в том числе от противного. */
+  const either = (first: [string, string], second: [string, string], extra = ''): Draft | 'cancel' | null => {
+    const deny = (pattern: string) => `не\\s+(?:в\\s+|на\\s+)?(?:${pattern})`;
+    const denied = (pattern: string) => word(deny(pattern)).test(text);
+    const said = (pattern: string) => word(pattern).test(text.replace(word(deny(pattern), 'giu'), ' '));
+    if (!only(text, [deny(`${first[1]}|${second[1]}`), first[1], second[1], extra].filter(Boolean).join('|'))) return null;
+    const isFirst = (said(first[1]) || denied(second[1])) && !denied(first[1]);
+    const isSecond = (said(second[1]) || denied(first[1])) && !denied(second[1]);
+    return isFirst === isSecond ? null : pick(isFirst ? first[0] : second[0]);
+  };
 
   switch (question.id) {
     case 'section': {
-      if (!isShort) return null;
       const found = (
-        [['note', 'заметк[а-я]*'], ['goal', 'цел[ьи]'], ['habit', 'привычк[а-я]*'], ['project', 'проект'], ['link', 'ярлык|ссылк[а-я]*'], ['task', 'дел[оа]|задач[а-я]*|план|расписание']] as const
-      ).filter(([, pattern]) => has(text, pattern));
-      if (found.length === 1 && found[0]) return pick(found[0][0]);
-      return null;
+        [['note', 'заметк[а-я]*'], ['goal', 'цел[ьи](?:\\s+на\\s+год)?'], ['habit', 'привычк[а-я]*'], ['project', 'проект'], ['link', 'ярлык|ссылк[а-я]*'], ['task', 'дел[оа]|задач[а-я]*|план|расписание']] as const
+      ).filter(([, pattern]) => only(text, pattern));
+      return found.length === 1 && found[0] ? pick(found[0][0]) : null;
     }
     case 'title': {
+      if (only(text, no)) return 'cancel';
+      if (only(text, 'не\\s+знаю|не\\s+помню|потом|неважно|что-нибудь')) return null;
+      const reading = readPhrase(text, context);
+      if (reading.type === 'say') return null;
+      if (action.kind === 'note') return { action: { ...action, text: capital(text.trim()) }, open: without(draft, 'note').open };
+      if (action.kind === 'task') {
+        // Название проходит тот же допуск, что и целая фраза.
+        const read = isUnsure(text) ? null : readTask(text, clock);
+        if (read === null || typeof read === 'string' || read.action.kind !== 'task' || read.open.maybeTime) return null;
+        const { title } = read.action;
+        const asksTime = action.startTime === null && read.open.time === true;
+        return title ? { action: { ...action, title }, open: { ...without(draft, 'note').open, ...(asksTime && { time: true }) } } : null;
+      }
       const title = cleanTitle(text);
-      if (!title) return null;
-      const next = action.kind === 'note' ? { ...action, text: capital(text.trim()) } : { ...action, title };
-      return { action: next, open: without(draft, 'note').open };
+      return title ? { action: { ...action, title }, open: without(draft, 'note').open } : null;
     }
     case 'url': {
       const url = siteOf(text);
       return url && action.kind === 'link' ? { action: { ...action, url }, open: {} } : null;
     }
     case 'isTime':
-      if (isShort && has(text, 'не|нет|названи[а-я]*')) return pick('no');
-      if (isShort && has(text, 'да|время|ага|верно')) return pick('yes');
-      return mergeWhen(draft, question, text, clock);
+      if (only(text, 'нет|не\\s+время|(?:часть\\s+)?названи[а-я]*')) return pick('no');
+      return only(text, 'да|время|ага|верно') ? pick('yes') : null;
     case 'time':
-      if (isShort && has(text, 'без\\s+времени|неважно|не\\s+важно|не\\s+знаю|весь\\s+день')) return pick('none');
+      if (only(text, 'без\\s+времени|неважно|не\\s+важно|не\\s+знаю|весь\\s+день|нет')) return pick('none');
       return mergeWhen(draft, question, text, clock);
     case 'day': {
       const isFree = question.options.some(({ value }) => value === 'none');
-      if (isFree && isShort && has(text, 'без\\s+даты|неважно|не\\s+важно|не\\s+знаю|потом|когда-нибудь|пока\\s+не\\s+знаю')) return pick('none');
+      if (isFree && only(text, 'без\\s+даты|неважно|не\\s+важно|пока\\s+не\\s+знаю|не\\s+знаю|потом|когда-нибудь')) return pick('none');
       return mergeWhen(draft, question, text, clock);
     }
-    case 'which':
-      if (isShort && has(text, 'следующ[а-я]*|не\\s+сегодня|не\\s+эт[а-я]*|через\\s+неделю')) return pick('next');
-      if (isShort && has(text, 'эт(?:от|а|у|о|ой|ом)|сегодня')) return pick('near');
-      return mergeWhen(draft, question, text, clock);
-    case 'half': {
-      const isMorning = isShort && has(text, 'утр[а-я]*|ноч[а-я]*');
-      const isEvening = isShort && has(text, 'дн[её]м|дня|вечер[а-я]*|после\\s+обеда');
-      if (!/\d/.test(text) && isMorning !== isEvening) return pick(isMorning ? 'am' : 'pm');
-      return mergeWhen(draft, question, text, clock);
+    case 'which': {
+      if (open.which?.weekday === undefined) {
+        return either(['near', 'прошедш[а-я]*|эт(?:от|о|а)'], ['next', 'следующ[а-я]*|будущ[а-я]*'], 'год[ау]?|дата|день') ?? mergeWhen(draft, question, text, clock);
+      }
+      const days = 'понедельник|вторник|сред[ау]|четверг|пятниц[ау]|суббот[ау]|воскресенье';
+      return either(['near', 'эт(?:от|а|у|о|ой|ом)|сегодня'], ['next', 'следующ[а-я]*|через\\s+неделю'], days) ?? mergeWhen(draft, question, text, clock);
     }
+    case 'half':
+      return either(['am', 'утр[а-я]*|ноч[а-я]*'], ['pm', 'дн[её]м|дня|вечер[а-я]*']) ?? mergeWhen(draft, question, text, clock);
     case 'past': {
       const merged = mergeWhen(draft, question, text, clock);
       // «Сегодня» это согласие, а не новый день.
       if (merged?.action.kind === 'task' && action.kind === 'task' && (merged.action.date !== action.date || merged.action.startTime !== action.startTime)) return merged;
-      if (isShort && has(text, 'не|нет')) return 'cancel';
-      if (isShort && has(text, 'да|вс[её]\\s+равно|сегодня|ок|записывай|запиши|ага')) return pick('ok');
-      return null;
+      if (only(text, `${no}|не\\s+записывай`)) return 'cancel';
+      return only(text, 'да|вс[её]\\s+равно|сегодня|ок|записывай|запиши|ага') ? pick('ok') : null;
     }
     case 'folder':
     case 'folderChoice': {
-      if (isShort && has(text, 'без\\s+папки|никуда|нет|не\\s+надо|неважно')) return pick('none');
-      const found = findFolders(folders, text.replace(word('в|во|папк[ауе]'), ' ').replace(/[.!]+$/, '').trim());
+      if (only(text, 'без\\s+папки|никуда|нет|не\\s+надо|неважно|не\\s+важно')) return pick('none');
+      const name = text.replace(/^\s*нет[,\s]+/iu, '').replace(word('в|во|папк[ауе]', 'giu'), ' ').replace(/[.!]+$/, '').trim();
+      const found = isUnsure(name) ? [] : findFolders(folders, name);
       return found.length === 1 && found[0] ? pick(found[0].id) : null;
     }
     case 'goalYear': {
-      if (!isShort) return null;
       const year = /(?<!\d)20\d\d(?!\d)/.exec(text)?.[0];
-      if (year) return pick(year);
+      if (year && only(text, '20\\d\\d|год[ау]?')) return pick(year);
       const current = Number(clock.today.slice(0, 4));
-      if (has(text, 'следующ[а-я]*')) return pick(String(current + 1));
-      return has(text, 'эт(?:от|ом)|текущ[а-я]*') ? pick(String(current)) : null;
+      return either([String(current), 'эт(?:от|ом)|текущ[а-я]*'], [String(current + 1), 'следующ[а-я]*'], 'год[ау]?');
     }
     case 'habitDays': {
       const days = [text, `каждый ${text}`].map((line) => readTask(line, clock)).find((read) => read !== null && typeof read === 'object' && read.action.kind === 'task' && read.action.recurrence !== null);
@@ -182,8 +213,8 @@ export function readAnswer(draft: Draft, question: Question, text: string, conte
       return pick(rule.freq === 'daily' ? '1234567' : rule.weekdays.join(''));
     }
     case 'habitTime':
-      if (isShort && has(text, 'привычк[а-я]*|без\\s+времени')) return pick('habit');
-      return isShort && has(text, 'дел[оа]|повтор[а-я]*|с\\s+временем') ? pick('task') : null;
+      if (only(text, 'привычк[а-я]*|без\\s+времени')) return pick('habit');
+      return only(text, 'дел[оа]|повтор[а-я]*|с\\s+временем|с\\s+повтором') ? pick('task') : null;
     default:
       return null;
   }

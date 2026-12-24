@@ -183,6 +183,13 @@
   -webkit-app-region: no-drag;
 }
 
+:global([data-platform='electron']) .tool {
+  width: 40px;
+  height: 40px;
+}
+
+/* Три кнопки рядом с кнопками Windows: шире этого, и меню уедет от центра окна. */
 :global([data-platform='electron']) .tools {
+  gap: var(--s-1);
   margin-right: max(0px, calc(100vw - env(titlebar-area-width, 100vw) - var(--s-3)));
 }

@@ -2,10 +2,11 @@ import { choose, readAnswer } from './answers';
 import type { AskClaude, ClaudeAnswer, Turn } from './claude';
 import { finish, nextQuestion, settle, titleOf, type Clock, type Context, type Draft, type FolderName, type Question } from './draft';
 import { draftsFromModel } from './fromModel';
+import { isUnsure } from './guard';
 import { readPhrase } from './rules';
 import type { Action } from './schema';
 import { word } from './speech';
-import type { Added } from './write';
+import { describe, type Added } from './write';
 
 /** Фраза, на которую ещё нет ответа. До ответа в базу ничего не пишется. */
 export interface Pending {
@@ -54,6 +55,7 @@ const failures: Record<Exclude<ClaudeAnswer, { ok: true }>['reason'], string> = 
   busy: 'Сам не понял, а Claude сейчас перегружен. Попробуй через минуту. Ничего не записал.',
   cancelled: 'Остановлено, ничего не записал.',
   'bad-answer': 'Не удалось разобрать фразу, ничего не записал. Скажи проще или раздели на две.',
+  slow: 'Сам не понял, а Claude долго не отвечает. Скажи проще или попробуй позже. Ничего не записал.',
   failed: 'Сам не понял, а Claude не ответил. Скажи проще или попробуй ещё раз. Ничего не записал.',
 };
 
@@ -79,6 +81,18 @@ async function advance(drafts: Draft[], turns: Turn[], rest: Session, services: 
     return { session: [{ drafts: settled, index, question, turns: isPrivate ? turns : [...turns, { from: 'app', text: question.text }] }, ...rest], replies: [{ text: question.text, question }] };
   }
   if (services.signal.aborted) return resume(rest, [{ text: failures.cancelled }]);
+  if (settled.some(({ open }) => open.confirm)) {
+    const lines = settled.map((draft) => describe(finish(draft), context.clock.today));
+    const confirm: Question = {
+      id: 'confirm',
+      text: `Записать так?\n${lines.join('\n')}`,
+      options: [
+        { label: 'Записать', value: 'yes' },
+        { label: 'Нет', value: 'no' },
+      ],
+    };
+    return { session: [{ drafts: settled, index: 0, question: confirm, turns: [...turns, { from: 'app', text: confirm.text }] }, ...rest], replies: [{ text: confirm.text, question: confirm }] };
+  }
   try {
     const added = await services.save(settled.map(finish), context.clock.today);
     return resume(rest, [{ text: added.length === 1 ? 'Добавил' : `Добавил записей: ${added.length}`, added }]);
@@ -122,10 +136,20 @@ function applied(top: Pending, next: Draft | 'cancel', said: string, rest: Sessi
   return advance(top.drafts.with(top.index, next), isPrivate ? top.turns : [...top.turns, { from: 'me', text: said }], rest, services);
 }
 
+const yes = /^(?:да|ага|угу|записать|запиши|записывай|верно|вс[её]\s+верно|так|ок|окей|хорошо)[\s,.!]*(?:записать|запиши|записывай|верно|так)?[\s.!]*$/iu;
+const nope = /^(?:нет|неа|не\s+так|неверно|неправильно)[\s.!]*$/iu;
+
+/** Ответ на «Записать так?». Черновик проверяется ещё раз: пока думали, время могло пройти. */
+function confirmed(top: Pending, isYes: boolean, said: string, rest: Session, services: Services): Promise<Outcome> | Outcome {
+  if (!isYes) return resume(rest, [{ text: 'Хорошо, не записываю. Скажи, как правильно.' }]);
+  return advance(top.drafts.map(({ action, open }) => ({ action, open: { ...open, confirm: false } })), [...top.turns, { from: 'me', text: said }], rest, services);
+}
+
 /** Нажатие на вариант. Вариант старого вопроса уже не действует. */
 export async function pickOption(session: Session, question: Question, value: string, services: Services): Promise<Outcome> {
   const [top, ...rest] = session;
   if (!top || top.question !== question) return { session, replies: [] };
+  if (question.id === 'confirm') return confirmed(top, value === 'yes', question.options.find((option) => option.value === value)?.label ?? '', rest, services);
   const draft = top.drafts[top.index];
   const next = draft && choose(draft, question, value, await contextOf(services));
   const label = question.options.find((option) => option.value === value)?.label ?? '';
@@ -139,16 +163,22 @@ export async function say(session: Session, input: string, services: Services): 
   if (!top) return isCancel(text) ? { session, replies: [{ text: 'Сейчас нечего отменять. Записанное убирает кнопка «Отменить» под ним.' }] } : startPhrase(text, [], services);
   if (isCancel(text)) return resume(rest, [{ text: 'Хорошо, не записываю.' }]);
 
+  if (top.question.id === 'confirm' && (yes.test(text) || nope.test(text))) return confirmed(top, yes.test(text), text, rest, services);
+
   const context = await contextOf(services);
   const reading = readPhrase(text, context);
   const isOwn = reading.type === 'drafts' && reading.own && reading.drafts.every((draft) => titleOf(draft) !== '');
   const draft = top.drafts[top.index];
 
-  if (top.question.id === 'title' && isOwn) {
+  // «Не забыть купить хлеб» без дня это само название, а не новая фраза.
+  const isWhole = isOwn && reading.drafts.some(({ action, open }) => action.kind !== 'task' || action.date !== null || action.startTime !== null || open.which !== undefined);
+  if (top.question.id === 'title' && isWhole) {
     // На «Что записать?» повторили фразу целиком: прежний черновик был без названия, терять в нём нечего.
     return top.drafts.length === 1 ? startPhrase(text, rest, services) : startPhrase(text, session, services);
   }
-  const answer = draft && readAnswer(draft, top.question, text, context);
+  // «что у меня завтра?» и «удали» на вопрос «Что записать?»: отвечаем и ждём дальше.
+  const reply = reading.type === 'say' ? reading.text : null;
+  const answer = draft && top.question.id !== 'confirm' && readAnswer(draft, top.question, text, context);
   if (answer) return applied(top, answer, text, rest, services);
   if (isOwn) {
     // Ту же запись назвали заново, уже целиком: прежний вопрос больше не нужен.
@@ -156,6 +186,8 @@ export async function say(session: Session, input: string, services: Services): 
     const isRepeat = reading.drafts.some((fresh) => titles.includes(titleOf(fresh).toLowerCase()));
     return startPhrase(text, isRepeat ? rest : session, services);
   }
+
+  if (reply !== null && !isUnsure(text)) return { session, replies: [{ text: `${reply} Вопрос прежний: ${top.question.text}`, question: top.question }] };
 
   if (top.question.id !== 'folder' && top.question.id !== 'folderChoice') {
     const result = await viaClaude([...top.turns, { from: 'me', text }], rest, services);

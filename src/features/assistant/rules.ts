@@ -1,8 +1,9 @@
 import { parseLine, type ParsedLine } from '@/features/planner';
-import { weekdayOf } from '@/lib/date';
+import { parseIsoDate, toIsoDate, weekdayOf, type IsoDate } from '@/lib/date';
 import { capital, findFolders, todayWeekday, weekdayChoice, type Clock, type Context, type Draft, type Open } from './draft';
-import type { TaskProposal } from './schema';
-import { hourWords, normalizeSpeech, notHours, word } from './speech';
+import { maxActions, type TaskProposal } from './schema';
+import { dayPart, eventNoun, hasLeftover, isChange, isQuestion, isRemark, isUnsure, isVagueTime, looseHour, meeting } from './guard';
+import { allHours, normalizeSpeech, word } from './speech';
 
 /**
  * Разбор фразы на устройстве. Главное правило: сомневаемся, значит `unclear` или вопрос в `open`, а не догадка.
@@ -21,9 +22,7 @@ const starts = (pattern: string) => new RegExp(`^(?:${pattern})${end}`, 'iu');
 const filler = starts('пожалуйста|слушай|так|ну|давай|а|и|ещ[её]|эй|орбита|привет|окей');
 const command = starts('запиши|записать|добавь|добавить|создай|создать|сделай|заведи|завести|поставь|поставить|внеси|запланируй|занеси|сохрани|начни');
 const adding = starts('мне|нам|пожалуйста|ещ[её]|нов(?:ая|ую|ый|ое)');
-const reminder = starts('напомни(?:ть)?|надо|нужно|необходимо');
-const change = starts('удали|отмени|перенеси|передвинь|сдвинь|измени|исправь|переименуй|убери|сотри|замени|поменяй|отметь|закрой|восстанови|не\\s+(?:записывай|добавляй|надо|нужно)');
-const question = starts('покажи|расскажи|открой|включи|что\\s+у\\s+меня|какие|какой|какая|когда|сколько|почему|зачем|где|кто');
+const reminder = starts('напомни(?:ть)?|надо|нужно|необходимо|не\\s+забыть|не\\s+забудь');
 const hello = /^(?:привет|здравствуй(?:те)?|спасибо|помощь|help|что\s+ты\s+умеешь)[\s!.?]*$/iu;
 
 export const help =
@@ -44,24 +43,13 @@ function strip(text: string, ...patterns: RegExp[]): string {
 const titleFiller = starts(
   String.raw`у\s+меня|мне|меня|я|надо|нужно|необходимо|будет|есть|запланирован[аоы]?|намечен[аоы]?|пожалуйста|напомни(?:ть)?|запиши|добавь|что|чтобы|про\s+то,?\s+что|о\s+том,?\s+что`,
 );
+/** «не забыть купить молоко» → «Купить молоко», но «не забыть паспорт» остаётся целиком. */
+const forget = /^не\s+забы?[уд]?[тд]ь\s+(?=\p{L}+(?:ть|ти|чь|ться|тись)(?![\p{L}\p{N}]))/iu;
 /** «у меня встреча» → «Встреча». */
 export const cleanTitle = (text: string): string =>
-  capital(strip(text, titleFiller).replace(word(String.raw`у\s+меня(?:\s+(?:будет|есть))?`), ' ').replace(/[\s,]*(?:пожалуйста|спасибо)[\s.!]*$/iu, '').replace(/\s+/g, ' ').replace(/^[\s,.;:–—-]+|[\s,;:.–—-]+$/g, ''));
+  capital(strip(text, titleFiller, forget).replace(word(String.raw`у\s+меня(?:\s+(?:будет|есть))?`), ' ').replace(/[\s,]*(?:пожалуйста|спасибо)[\s.!]*$/iu, '').replace(/\s+/g, ' ').replace(/^[\s,.;:–—-]+|[\s,;:.–—-]+$/g, ''));
 
-/** Слова о времени, которые остались в названии: значит, фразу поняли не целиком. */
-const leftover = word(
-  [
-    'час|часа|часов|часу|полчаса|минут[уы]?|недел[яюеиь]|месяц[аеу]?|числа|выходн(?:ые|ых|ой)|сегодня|завтра|послезавтра|вчера|полдень|полночь|полудня',
-    'январ[яьею]|феврал[яьею]|март[аеу]?|апрел[яьею]|ма[яе]|июн[яьею]|июл[яьею]|август[аеу]?|сентябр[яьею]|октябр[яьею]|ноябр[яьею]|декабр[яьею]',
-    'кажд(?:ый|ую|ое|ые|ого|ой)|через\\s+(?:пару|несколько|\\d+|две|два|три)|перв(?:ый|ая|ую|ой)\\s+половин[аыеу]|после\\s+обеда|до\\s+обеда|или\\s+(?:в|во|на)',
-    'понедельник[а-я]*|вторник[а-я]*|сред[уыа]|четверг[а-я]*|пятниц[а-я]*|суббот[уыае]|воскресень[а-я]*',
-    '\\d{1,2}[:.]\\d{2}|утра|вечера|ночи|(?:завтраш|сегодняш|вчераш)н[а-я]+',
-  ].join('|'),
-);
-const looseHour = new RegExp(`(?<![\\p{L}\\p{N}])(?:в|к|на)\\s+(\\d{1,2}|${Object.keys(hourWords).join('|')})(?![\\p{L}\\p{N}:.%]|\\s*(?:${notHours}))`, 'iu');
-
-const eventNoun = word('встреч[а-яё]*|созвон[а-яё]*|собрани[а-яё]*|совещани[а-яё]*|звонок|при[её]м[а-яё]*|врач[а-яё]*|стоматолог[а-яё]*|экзамен[а-яё]*|зач[её]т[а-яё]*|тренировк[а-яё]*|урок[а-яё]*|консультаци[а-яё]*|защит[а-яё]*|концерт[а-яё]*|поезд|рейс|самол[её]т|день\\s+рождения|собеседовани[а-яё]*|интервью|свидани[а-яё]*');
-const chatty = word('бы|подумал[аи]?|думаю|хорошо\\s+бы|надо\\s+бы|наверное|может\\s+быть|как-нибудь|если|хочу|хотел[аи]?|хотелось|кстати|короче|кажется|вроде|либо');
+const chatty = word('бы|может|подумал[аи]?|думаю|хорошо\\s+бы|надо\\s+бы|наверное|может\\s+быть|как-нибудь|если|хочу|хотел[аи]?|хотелось|кстати|короче|кажется|вроде|либо');
 const infinitive = /^\p{L}+(?:ть|ти|чь|ться|тись|чься)(?![\p{L}\p{N}])/iu;
 
 const lower = (text: string) => text.toLowerCase().replaceAll('ё', 'е');
@@ -90,6 +78,7 @@ export function readTask(input: string, clock: Clock): Draft | string | null {
     open.day = day;
   }
 
+  if (isVagueTime(text)) return null;
   let parsed = parseLine(text, clock);
   const notes: string[] = [];
   // Неверные дату и время вынимаем и спрашиваем заново, остальное остаётся понятым.
@@ -109,18 +98,21 @@ export function readTask(input: string, clock: Clock): Draft | string | null {
 
   const { said, startTime } = parsed;
   const title = cleanTitle(parsed.title);
-  if (leftover.test(title) || word('привычк[а-я]*').test(title)) return null;
+  if (hasLeftover(title) || word('привычк[а-я]*').test(title)) return null;
   const loose = looseHour.exec(title);
   // «в 9 утра и в 18:00 таблетки»: времени два, а записали бы одно.
-  if (startTime !== null && (loose || /^(?:и|(?:с|до|к|в)\s+(?:до|с|к|в))\s/i.test(title))) return null;
+  if (startTime !== null && (loose || dayPart.test(title))) return null;
+  // «завтра 15 встреча», «каждую пятницу футбол до нового года».
+  if (startTime === null && (/^\d{1,2}$/.test(title) || (/^\d{1,2}\s/.test(title) && eventNoun.test(title)))) return null;
+  if (parsed.recurrence !== null && word('до|с|со|начиная').test(title) && word('год[ауе]?|лет[аоу]|каникул[а-я]*|сесси[а-я]*').test(title)) return null;
   const action = taskOf(title, parsed);
   if (startTime !== null) {
     delete open.time;
     if (said.bareHour || (speech.isHalf && !startTime.startsWith('12'))) open.bareHour = true;
-  } else {
-    const hour = loose && (hourWords[lower(loose[1] ?? '')] ?? Number(loose[1]));
-    if (loose && hour !== null && hour <= 24) open.maybeTime = { text: loose[0], hour };
-  }
+  } else if (loose) {
+    const hour = allHours[lower(loose[1] ?? '')] ?? Number(loose[1]);
+    if (hour <= 24) open.maybeTime = { text: loose[0], hour };
+  } else if (dayPart.test(title) || (meeting.test(title) && !infinitive.test(title))) open.time = true;
 
   if (said.day === 'none' || said.day === 'week') {
     // Разбор planner подставил бы сегодня, завтра или понедельник.
@@ -138,11 +130,33 @@ export function readTask(input: string, clock: Clock): Draft | string | null {
     }
   } else if (open.day !== undefined && open.day !== 'any') return null;
   else delete open.day;
+  if (said.day === 'date' && action.date !== null) {
+    const near = passedTwin(text, action.date, clock.today);
+    if (near !== null) {
+      open.which = { near, next: action.date };
+      action.date = null;
+    }
+  }
   return { action, open };
 }
 
+/** «23 декабря», сказанное 24-го: planner берёт следующий год, но вчера ближе. Год назван: спрашивать не о чем. */
+function passedTwin(text: string, date: IsoDate, today: IsoDate): IsoDate | null {
+  if (/(?:20\d\d|\d\.\d{2}\.\d{2})(?!\d)/.test(text) || date <= today) return null;
+  const back = parseIsoDate(date);
+  const byMonth = !word('\\d{1,2}(?:-?го|-?е)?\\s+(?:январ|феврал|март|мар|апр|ма[йя]|июн|июл|авг|сен|окт|ноя|дек)[а-я]*|\\d{1,2}[./]\\d{2}').test(text);
+  const day = back.getDate();
+  if (byMonth) back.setMonth(back.getMonth() - 1);
+  else back.setFullYear(back.getFullYear() - 1);
+  // 31 числа или 29 февраля раньше не было.
+  if (back.getDate() !== day) return null;
+  const near = toIsoDate(back);
+  const distance = (from: IsoDate, to: IsoDate) => parseIsoDate(to).getTime() - parseIsoDate(from).getTime();
+  return near < today && distance(near, today) <= distance(today, date) ? near : null;
+}
+
 const isDated = ({ action, open }: Draft) =>
-  action.kind === 'task' && (action.date !== null || action.startTime !== null || open.which !== undefined || open.time === true || (open.day !== undefined && (open.day !== 'any' || open.note !== undefined)));
+  action.kind === 'task' && (action.date !== null || action.startTime !== null || open.which !== undefined || (open.time === true && open.note !== undefined) || (open.day !== undefined && (open.day !== 'any' || open.note !== undefined)));
 
 const urlPattern = /(?:https?:\/\/)(?:[^\s,«»"]+)|(?<![\p{L}\p{N}@])(?:[\p{L}\p{N}-]+\.)+(?:[a-z]{2,}|рф|қаз)(?![\p{L}\p{N}])(?::\d+)?(?:\/[^\s,«»"]*)?/iu;
 
@@ -233,8 +247,6 @@ function readHabit(rest: string, { clock }: Context): Draft | null {
 
 function readOne(input: string, context: Context): Reading {
   const cleaned = strip(input, filler);
-  if (change.test(cleaned)) return { type: 'say', text: onlyAdds };
-  if (word('отменяется|отменил[аи]сь|отменили|переносится|перенесли|перенесен[аоы]?').test(cleaned)) return { type: 'say', text: onlyAdds };
   const own = (draft: Draft | null): Reading => (draft ? { type: 'drafts', drafts: [draft], own: true } : unclear);
 
   const afterCommand = strip(cleaned, command);
@@ -243,10 +255,17 @@ function readOne(input: string, context: Context): Reading {
   const rest = strip(afterCommand, adding);
   const url = siteOf(rest);
   const after = (marker: RegExp) => rest.replace(marker, '').trim();
+  // После двоеточия идёт сам текст записи: в нём может быть и «удали», и вопрос.
+  const isQuoted = Object.values(markers).some((marker) => marker.test(rest) && after(marker).startsWith(':'));
+  if (!isQuoted) {
+    if (isChange(cleaned)) return { type: 'say', text: onlyAdds };
+    if (!markers.note.test(rest) && isQuestion(cleaned)) return { type: 'say', text: `На вопросы не отвечаю, только записываю. ${help}` };
+  }
   const isLabel = (marker: RegExp) => marker.test(rest) && (isCommand || isNew || after(marker).startsWith(':'));
 
   if (markers.note.test(rest)) return own(readNote(after(markers.note).replace(/^[\s:,–—-]+/, ''), context));
   if (/^(?:в|во)\s+папк[уе]\s/iu.test(rest)) return own(readNote(rest, context));
+  if (!isQuoted && [markers.goal, markers.habit, markers.project].some((marker) => marker.test(rest)) && isRemark(rest)) return unclear;
   if (markers.goal.test(rest)) return own(readGoal(after(markers.goal), context));
   if (markers.habit.test(rest)) return own(readHabit(after(markers.habit), context));
   if (isLabel(markers.project)) return own({ action: { kind: 'project', title: capital(after(markers.project).replace(/^[\s:,–—-]+/, '').replace(/[«»"]/g, '')) }, open: {} });
@@ -258,7 +277,7 @@ function readOne(input: string, context: Context): Reading {
   const isTask = markers.task.test(rest);
   const body = isTask ? after(markers.task) : rest;
   if (!body.trim()) return { type: 'say', text: `Что записать? ${help}` };
-  if (!isTask && !isCommand && (/\?\s*$/.test(body) || question.test(body))) return { type: 'say', text: `На вопросы не отвечаю, только записываю. ${help}` };
+  if (isUnsure(body)) return unclear;
 
   const isReminder = reminder.test(rest);
   const task = readTask(body, context.clock);
@@ -293,7 +312,7 @@ export function readPhrase(input: string, context: Context): Reading {
   const drafts = readings.flatMap((reading) => (reading.type === 'drafts' ? reading.drafts : []));
   // «Завтра. Встреча в 9 утра» это одна запись, разбитая точкой.
   if (drafts.some(({ action }) => action.kind === 'task' && !action.title)) return readOne(text, context);
-  if (readings.some(({ type }) => type !== 'drafts') || drafts.length > 10) return unclear;
+  if (readings.some(({ type }) => type !== 'drafts') || drafts.length > maxActions) return unclear;
   return { type: 'drafts', drafts, own: true };
 }
 

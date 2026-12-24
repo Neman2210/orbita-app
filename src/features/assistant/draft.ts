@@ -25,11 +25,11 @@ export interface Open {
   section?: { withLink: string | null };
   /** День не назван или назван неделей. `past`: такой день недели уже прошёл. */
   day?: 'any' | 'week' | 'thisWeek' | 'weekend';
-  /** «в четверг» в четверг, «в эту среду» в пятницу: какой из двух. */
-  which?: { weekday: number; near: IsoDate; next: IsoDate };
+  /** «в четверг» в четверг, «в эту среду» в пятницу, «23 декабря» двадцать четвёртого: какой из двух дней. */
+  which?: { weekday?: number; near: IsoDate; next: IsoDate };
   /** «в 9»: утра или вечера. */
   bareHour?: boolean;
-  /** Названо время, которого нет. */
+  /** Время нужно спросить: названо несуществующее, «утром» или у встречи его нет. */
   time?: boolean;
   /** «созвон в 9 обсудить план»: время это или часть названия. */
   maybeTime?: { text: string; hour: number };
@@ -40,6 +40,8 @@ export interface Open {
   folderId?: string | null;
   /** Привычке назвали время, а его у привычек нет. */
   habitTime?: TaskProposal;
+  /** Понял Claude, а не правила: перед записью показать, что получилось. */
+  confirm?: boolean;
 }
 export interface Draft {
   action: Proposal;
@@ -47,7 +49,7 @@ export interface Draft {
 }
 
 export type QuestionId =
-  | 'section' | 'title' | 'url' | 'isTime' | 'time' | 'day' | 'which' | 'half' | 'past' | 'folder' | 'folderChoice' | 'goalYear' | 'habitDays' | 'habitTime' | 'free';
+  | 'section' | 'title' | 'url' | 'isTime' | 'time' | 'day' | 'which' | 'half' | 'past' | 'folder' | 'folderChoice' | 'goalYear' | 'habitDays' | 'habitTime' | 'confirm' | 'free';
 export interface Option {
   label: string;
   value: string;
@@ -144,8 +146,8 @@ function dayOptions({ action, open }: { action: TaskProposal; open: Open }, cloc
     return [5, 6].map((shift) => addDays(monday, shift)).filter((date) => date >= clock.today).map(option);
   }
   return [
-    ...(isBehind(action, clock, open.bareHour ?? false) ? [] : [{ label: 'Сегодня', value: clock.today }]),
-    { label: 'Завтра', value: addDays(clock.today, 1) },
+    ...(isBehind(action, clock, open.bareHour ?? false) ? [] : [{ label: `Сегодня, ${formatDayMonth(parseIsoDate(clock.today))}`, value: clock.today }]),
+    { label: `Завтра, ${formatDayMonth(parseIsoDate(addDays(clock.today, 1)))}`, value: addDays(clock.today, 1) },
     ...(action.startTime === null ? [{ label: 'Без даты', value: 'none' }] : []),
   ];
 }
@@ -213,16 +215,22 @@ export function nextQuestion(draft: Draft, { clock, folders }: Context): Questio
       { label: 'Нет, часть названия', value: 'no' },
     ]);
   }
-  if (open.time) return ask('time', 'Во сколько?', [{ label: 'Без времени', value: 'none' }]);
   if (open.which) {
     const { weekday, near, next } = open.which;
+    if (weekday === undefined) {
+      const full = (date: IsoDate) => `${formatDayMonth(parseIsoDate(date))} ${date.slice(0, 4)}`;
+      return ask('which', `${capital(formatDayMonth(parseIsoDate(near)))} уже прошло. Какой день записать?`, [
+        { label: full(next), value: 'next' },
+        { label: `${full(near)}, прошедший`, value: 'near' },
+      ]);
+    }
     const [first = '', second = ''] = thisNext[weekday - 1] ?? [];
     const label = formatWeekday(parseIsoDate(near));
     const isToday = near === clock.today;
     const passed = near < clock.today || (isToday && isBehind(action, clock, open.bareHour ?? false));
     const why = !isToday ? `${first} ${label} уже ${weekday === 7 ? 'прошло' : weekday === 3 || weekday === 5 || weekday === 6 ? 'прошла' : 'прошёл'}` : `Сегодня ${label}${passed ? `, и ${action.startTime ?? ''} уже прошло` : ''}`;
     const options = [
-      { label: `${first}, ${isToday ? 'сегодня' : formatDayMonth(parseIsoDate(near))}`, value: 'near' },
+      { label: `${first}, ${formatDayMonth(parseIsoDate(near))}`, value: 'near' },
       { label: `${capital(second)}, ${formatDayMonth(parseIsoDate(next))}`, value: 'next' },
     ];
     return ask('which', `${why}. ${first} ${label} или ${second}?`, options);
@@ -231,6 +239,7 @@ export function nextQuestion(draft: Draft, { clock, folders }: Context): Questio
     const text = open.day === 'any' ? 'На какой день?' : open.day === 'weekend' ? 'В субботу или в воскресенье?' : 'В какой день недели?';
     return ask('day', `${name}. ${text}`, dayOptions({ action, open }, clock));
   }
+  if (open.time && action.startTime === null) return ask('time', `${name}. Во сколько?`, [{ label: 'Без времени', value: 'none' }]);
   if (open.bareHour && action.startTime !== null) {
     const start = toMinutes(action.startTime);
     const [morning, evening] = [hourWords(start), hourWords(start + 720)];
@@ -248,7 +257,7 @@ export function nextQuestion(draft: Draft, { clock, folders }: Context): Questio
     }
     if (action.date === clock.today && isBehind(action, clock, false)) {
       return ask('past', `Сегодня ${action.startTime ?? ''} уже прошло. Когда?`, [
-        { label: `Завтра в ${action.startTime ?? ''}`, value: 'tomorrow' },
+        { label: `Завтра, ${formatDayMonth(parseIsoDate(addDays(clock.today, 1)))}, в ${action.startTime ?? ''}`, value: addDays(clock.today, 1) },
         { label: 'Всё равно сегодня', value: 'ok' },
       ]);
     }

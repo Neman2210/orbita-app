@@ -11,7 +11,7 @@ export interface Turn {
 
 export type ClaudeAnswer =
   | { ok: true; actions: Proposal[]; question: string | null }
-  | { ok: false; reason: 'no-key' | 'key' | 'limit' | 'offline' | 'busy' | 'cancelled' | 'bad-answer' | 'failed' };
+  | { ok: false; reason: 'no-key' | 'key' | 'limit' | 'offline' | 'busy' | 'slow' | 'cancelled' | 'bad-answer' | 'failed' };
 
 export type AskClaude = (turns: readonly Turn[], clock: Clock, signal: AbortSignal) => Promise<ClaudeAnswer>;
 
@@ -28,6 +28,9 @@ const instructions = `Ты превращаешь фразу владельца 
 Ничего не придумывай. Если фразу можно понять по-разному или не хватает важного (какой день, утро или вечер, что именно записать), верни пустой actions и один короткий вопрос на «ты» в question. Иначе question null.
 Ты только добавляешь. Если просят изменить, удалить, найти или ответить на вопрос, верни пустой actions и question null.`;
 
+/** Весь разговор с сервером вместе с повтором и паузой, которую он просит (`retry-after`). */
+const patience = 25_000;
+
 async function loadSdk() {
   const [{ Anthropic }, { zodOutputFormat }] = await Promise.all([import('@anthropic-ai/sdk'), import('@anthropic-ai/sdk/helpers/zod')]);
   return { Anthropic, zodOutputFormat };
@@ -37,7 +40,25 @@ async function loadSdk() {
  * Разбирает фразу через Claude по ключу владельца. Уходят только реплики этого уточнения, дата и время.
  * SDK загружается при первом обращении. Ошибки не пишутся в журнал: в них может быть текст запроса.
  */
-export const askClaude: AskClaude = async (turns, { today, minutes }, signal) => {
+export const askClaude: AskClaude = async (turns, clock, signal) => {
+  if (signal.aborted) return { ok: false, reason: 'cancelled' };
+  const controller = new AbortController();
+  let stop: (answer: ClaudeAnswer) => void = () => undefined;
+  // SDK может спать до повтора и не слышать отмену, поэтому ответ по сроку не ждёт его.
+  const stopped = new Promise<ClaudeAnswer>((resolve) => (stop = resolve));
+  const cancel = () => stop({ ok: false, reason: 'cancelled' });
+  const timer = setTimeout(() => stop({ ok: false, reason: 'slow' }), patience);
+  signal.addEventListener('abort', cancel);
+  try {
+    return await Promise.race([request(turns, clock, controller.signal), stopped]);
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', cancel);
+    controller.abort();
+  }
+};
+
+const request: AskClaude = async (turns, { today, minutes }, signal) => {
   const apiKey = await readKey();
   if (!apiKey) return { ok: false, reason: 'no-key' };
   if (!navigator.onLine) return { ok: false, reason: 'offline' };

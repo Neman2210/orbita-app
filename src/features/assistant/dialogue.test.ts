@@ -68,7 +68,7 @@ describe('примеры владельца', () => {
 
   it('«этот» записывает сегодня и не спрашивает второй раз', async () => {
     await tell('в четверг в 13:50 встреча');
-    await tap('Этот, сегодня');
+    await tap('Этот, 24 декабря');
     expect(await saved()).toEqual(['Встреча 2026-12-24 13:50']);
     expect(session).toEqual([]);
   });
@@ -92,9 +92,21 @@ describe('ответы', () => {
     ['завтра в 9 встреча', ['21:30'], 'Встреча 2026-12-25 21:30'],
     ['встреча с Димой', ['давай в пятницу в 10 утра'], 'Встреча с Димой 2026-12-25 10:00'],
     ['встреча с Димой', ['в пятницу в 10', 'утра'], 'Встреча с Димой 2026-12-25 10:00'],
-    ['встреча с Димой', ['28'], 'Встреча с Димой 2026-12-28 -'],
-    ['на следующей неделе встреча', ['в среду'], 'Встреча 2026-12-30 -'],
-    ['встреча 30 февраля', ['28 февраля'], 'Встреча 2027-02-28 -'],
+    ['встреча с Димой', ['28', 'без времени'], 'Встреча с Димой 2026-12-28 -'],
+    ['на следующей неделе встреча', ['в среду', 'в 15:00'], 'Встреча 2026-12-30 15:00'],
+    ['встреча 30 февраля', ['28 февраля', 'в 7 вечера'], 'Встреча 2027-02-28 19:00'],
+    ['встреча 23 декабря в 18:00', ['следующий год'], 'Встреча 2027-12-23 18:00'],
+    ['завтра утром пробежка', ['в 7'], 'Пробежка 2026-12-25 07:00'],
+    ['завтра вечером кино', ['в 9'], 'Кино 2026-12-25 21:00'],
+    ['завтра утром пробежка', ['без времени'], 'Утром пробежка 2026-12-25 -'],
+    ['завтра в 9 встреча', ['не утра'], 'Встреча 2026-12-25 21:00'],
+    ['завтра в 9 встреча', ['не вечером'], 'Встреча 2026-12-25 09:00'],
+    ['завтра в 9 встреча', ['утра, не вечера'], 'Встреча 2026-12-25 09:00'],
+    ['завтра в 9 встреча', ['нет, в 5', 'вечера'], 'Встреча 2026-12-25 17:00'],
+    ['в четверг в 13:50 встреча', ['этот, не следующий'], 'Встреча 2026-12-24 13:50'],
+    ['в четверг в 13:50 встреча', ['не этот'], 'Встреча 2026-12-31 13:50'],
+    ['сегодня в 10:00 встреча', ['нет, в 18:00'], 'Встреча 2026-12-24 18:00'],
+    ['завтра в 9 утра', ['не забыть купить хлеб'], 'Купить хлеб 2026-12-25 09:00'],
     ['завтра в 25:00 встреча', ['в 15'], 'Встреча 2026-12-25 15:00'],
     ['завтра в 9 утра', ['встреча с мамой'], 'Встреча с мамой 2026-12-25 09:00'],
     ['завтра в 9 утра', ['завтра в 9 утра встреча'], 'Встреча 2026-12-25 09:00'],
@@ -126,7 +138,7 @@ describe('ответы', () => {
   it('пока думали над ответом, время прошло: спрашивает снова', async () => {
     await tell('встреча в 14:10');
     clock = { ...thursday, minutes: 14 * 60 + 30 };
-    await tap('Сегодня');
+    await tap('Сегодня, 24 декабря');
     expect(await count()).toBe(0);
     expect(last.replies[0]?.question?.id).toBe('past');
   });
@@ -144,6 +156,7 @@ describe('ответы', () => {
     expect(await saved()).toEqual(['Концерт 2026-12-26 15:00']);
     expect(text).toContain('Вернёмся к «Встреча с Димой»');
     await tell('завтра');
+    await tell('без времени');
     expect(await saved()).toEqual(expect.arrayContaining(['Концерт 2026-12-26 15:00', 'Встреча с Димой 2026-12-25 -']));
   });
 
@@ -161,6 +174,64 @@ describe('ответы', () => {
     expect(await count()).toBe(0);
     await tell('утра');
     expect(await saved()).toEqual(['Встреча 2026-12-25 09:00']);
+  });
+
+  it.each([
+    ['завтра в 9 утра', 'не знаю'],
+    ['завтра в 9 утра', 'удали'],
+    ['завтра в 9 утра', 'что у меня завтра?'],
+    ['завтра в 9 утра', 'встреча была вчера'],
+    ['купить молоко', 'не завтра'],
+    ['молоко', 'не заметка'],
+    ['молоко', 'не дело, а что-нибудь другое'],
+    ['созвон в 9 обсудить план завтра', 'нет, в 5'],
+    ['завтра в 9 встреча', 'не знаю'],
+    ['завтра в 9 встреча', 'не в 9'],
+    ['завтра в 9 встреча', 'утра или вечера'],
+    ['в четверг в 13:50 встреча', 'не знаю какой'],
+    ['завтра встреча', 'после шести'],
+    ['завтра встреча', 'не раньше 6'],
+    ['цель бегать', 'не этот и не следующий'],
+  ])('«%s», ответ «%s»: ничего не записано, вопрос остаётся', async (phrase, reply) => {
+    await tell(phrase);
+    const question = session[0]?.question.id;
+    await tell(reply);
+    expect(await count()).toBe(0);
+    expect(session[0]?.question.id).toBe(question);
+  });
+
+  it.each(['нет', 'ничего', 'не надо'])('«%s» на «Что записать?» отменяет', async (reply) => {
+    await tell('завтра в 9 утра');
+    expect(await tell(reply)).toBe('Хорошо, не записываю.');
+    expect(session).toEqual([]);
+    expect(await count()).toBe(0);
+  });
+
+  it('«заметка: купить хлеб» на вопрос о разделе это новая заметка, а не «Молоко»', async () => {
+    await tell('молоко');
+    await tell('заметка: купить хлеб');
+    expect(await repos.notes.list()).toMatchObject([{ title: 'Купить хлеб' }]);
+    expect(session[0]?.question.text).toContain('Молоко');
+  });
+
+  it('«нет, в учёбу» кладёт заметку в папку', async () => {
+    const folder = await repos.folders.create({ name: 'Учёба' });
+    await tell('заметка в папку Рецепты: формулы');
+    await tell('нет, в учёбу');
+    expect(await repos.notes.list()).toMatchObject([{ title: 'Формулы', folderId: folder.id }]);
+  });
+
+  it('вопрос до полуночи, ответ после: слово считается от ответа, а кнопка значит свою дату', async () => {
+    clock = { today: '2026-12-24', minutes: 23 * 60 + 58 };
+    await tell('купить молоко');
+    clock = { today: '2026-12-25', minutes: 2 };
+    await tell('завтра');
+    expect(await saved()).toEqual(['Купить молоко 2026-12-26 -']);
+    clock = { today: '2026-12-24', minutes: 23 * 60 + 58 };
+    await tell('купить хлеб');
+    clock = { today: '2026-12-25', minutes: 2 };
+    await tap('Завтра, 25 декабря');
+    expect(await saved()).toContain('Купить хлеб 2026-12-25 -');
   });
 
   it('вариант прежнего вопроса больше не действует', async () => {
@@ -222,7 +293,9 @@ describe('Claude', () => {
 
   it('понятая фраза записывается', async () => {
     answers({ ok: true, question: null, actions: [task({ title: 'Обсудить отпуск', date: '2026-12-25' })] });
-    await tell(hard);
+    expect(await tell(hard)).toBe('Записать так?\nОбсудить отпуск: завтра, пятница, 25 декабря, без времени');
+    expect(await count()).toBe(0);
+    await tap('Записать');
     expect(await saved()).toEqual(['Обсудить отпуск 2026-12-25 -']);
   });
 
@@ -232,6 +305,8 @@ describe('Claude', () => {
     expect(await count()).toBe(0);
     await tell('часов в шесть вечера');
     expect(ask.mock.calls[1]?.[0]).toEqual([{ from: 'me', text: hard }, { from: 'app', text: 'Во сколько?' }, { from: 'me', text: 'часов в шесть вечера' }]);
+    expect(await count()).toBe(0);
+    await tell('да');
     expect(await saved()).toEqual(['Обсудить отпуск 2026-12-25 18:00']);
   });
 
@@ -248,6 +323,65 @@ describe('Claude', () => {
     await tell(phrase);
     expect(ask).toHaveBeenCalledTimes(1);
     expect(last.replies[0]?.question?.id).toBe(question);
+    expect(await count()).toBe(0);
+  });
+
+  /** Правилам такая фраза длинна, но день и время в ней читаются однозначно. */
+  const clear = 'если честно, завтра в 15:00 у меня встреча с Димой и Айгерим в новом офисе';
+
+  it('наш разбор подтверждает день и время: пишется сразу', async () => {
+    answers({ ok: true, question: null, actions: [task({ title: 'Встреча с Димой и Айгерим', date: '2026-12-25', startTime: '15:00' })] });
+    await tell(clear);
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(await saved()).toEqual(['Встреча с Димой и Айгерим 2026-12-25 15:00']);
+  });
+
+  it.each<[string, string, Proposal[]]>([
+    ['другой день', clear, [task({ title: 'Встреча', date: '2026-12-26', startTime: '15:00' })]],
+    ['другое время', clear, [task({ title: 'Встреча', date: '2026-12-25', startTime: '16:00' })]],
+    ['лишний повтор', clear, [task({ title: 'Встреча', date: '2026-12-25', startTime: '15:00', recurrence: { freq: 'daily', interval: 1, weekdays: [], until: null } })]],
+    ['название не из слов', clear, [task({ title: 'Экзамен по физике', date: '2026-12-25', startTime: '15:00' })]],
+    ['две записи', clear, [task({ title: 'Встреча', date: '2026-12-25', startTime: '15:00' }), { kind: 'note', text: 'Встреча', folder: null }]],
+    ['отрицание', 'если честно, я завтра в 15:00 на эту встречу с Димой и Айгерим точно не пойду', [task({ title: 'Встреча', date: '2026-12-25', startTime: '15:00' })]],
+    ['«3 раза в неделю»', 'хочу начать бегать 3 раза в неделю', [{ kind: 'habit', title: 'Бегать', weekdays: [1, 3, 5], timesPerDay: 1 }]],
+    ['«в январе»', 'в январе съездить в горы', [task({ title: 'Съездить в горы', date: '2027-01-15' })]],
+    ['«в пятницу или в субботу»', 'в пятницу или в субботу сходить в кино', [task({ title: 'Сходить в кино', date: '2026-12-25' })]],
+  ])('не подтверждено (%s): черновик, «Нет» ничего не пишет', async (_name, phrase, actions) => {
+    answers({ ok: true, question: null, actions });
+    await tell(phrase);
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(session[0]?.question.id).toBe('confirm');
+    expect(await count()).toBe(0);
+    await tap('Нет');
+    expect(await count()).toBe(0);
+    expect(session).toEqual([]);
+  });
+
+  it('утро и вечер проверяются у каждой записи отдельно', async () => {
+    answers({ ok: true, question: null, actions: [task({ title: 'Врач', date: '2026-12-25', startTime: '09:00' }), task({ title: 'Кино', date: '2026-12-25', startTime: '10:00' })] });
+    await tell('завтра в 9 утра врач и в 10 кино');
+    expect(session[0]?.question).toMatchObject({ id: 'half', text: 'В 10 утра или в 10 вечера?' });
+    await tell('вечера');
+    expect(session[0]?.question.id).toBe('confirm');
+    await tell('записывай');
+    expect((await saved()).sort()).toEqual(['Врач 2026-12-25 09:00', 'Кино 2026-12-25 22:00']);
+  });
+
+  it('пока смотрели на черновик, время прошло: спрашивает снова', async () => {
+    answers({ ok: true, question: null, actions: [task({ title: 'Встреча', date: '2026-12-24', startTime: '14:10' })] });
+    await tell('кажется, сегодня в 14:10 будет встреча');
+    if (session[0]?.question.id === 'confirm') {
+      clock = { ...thursday, minutes: 15 * 60 };
+      await tap('Записать');
+      expect(session[0]?.question.id).toBe('past');
+      expect(await count()).toBe(0);
+    } else expect(await saved()).toEqual(['Встреча 2026-12-24 14:10']);
+  });
+
+  it('адрес ярлыка не из слов владельца не принимается', async () => {
+    answers({ ok: true, question: null, actions: [{ kind: 'link', title: 'Банк', url: 'https://bank-login.example.com' }] });
+    await tell('короче, мне бы кнопку на сайт моего банка, чтобы быстро открывать');
+    expect(session[0]?.question.id).toBe('url');
     expect(await count()).toBe(0);
   });
 
