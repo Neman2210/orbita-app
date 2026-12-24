@@ -200,8 +200,10 @@ it('время и аудитория помещаются: уходит вид �
       }),
     );
   });
-  // Тот самый случай: с «онлайн» на 0,7 pt шире экрана 148.
-  expect(regular.width(`10:00 · онлайн, ${room}`, Fit.note)).toBeGreaterThan(148 - 2 * Fit.margin);
+  // Тот самый случай: с «онлайн» даже ужатая строка шире экрана 148 (124,7 из 124), и пропадал номер.
+  const online = regular.width(`10:00 · онлайн, ${room}`, Fit.note) * Fit.scale;
+  expect(online).toBeCloseTo(124.7, 0);
+  expect(online).toBeGreaterThan(148 - 2 * Fit.margin);
   const parts = readFileSync(`${widgets}/Parts.swift`, 'utf8');
   expect(parts).toContain('Text(shortest)');
   for (const file of ['NextLessonWidget', 'ScheduleWidget', 'PlanWidget']) {
