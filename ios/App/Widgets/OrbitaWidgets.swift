@@ -5,6 +5,7 @@ import WidgetKit
 @main
 struct OrbitaWidgets: WidgetBundle {
     var body: some Widget {
+        BoardWidget()
         NextLessonWidget()
         ScheduleWidget()
         PlanWidget()

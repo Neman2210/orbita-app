@@ -34,6 +34,8 @@
 		0B17A0000039000000000001 /* WidgetLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B17A0000038000000000001 /* WidgetLink.swift */; };
 		0B17A000003A000000000001 /* WidgetLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B17A0000038000000000001 /* WidgetLink.swift */; };
 		0B17A000003C000000000001 /* WidgetReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B17A000003B000000000001 /* WidgetReader.swift */; };
+		0B17A0000073000000000001 /* BoardLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B17A0000072000000000001 /* BoardLayout.swift */; };
+		0B17A0000071000000000001 /* Board.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B17A0000070000000000001 /* Board.swift */; };
 		0B17A000003E000000000001 /* WidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B17A000003D000000000001 /* WidgetSnapshot.swift */; };
 		0B17A0000040000000000001 /* WidgetTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B17A000003F000000000001 /* WidgetTimeline.swift */; };
 		0B17A0000042000000000001 /* DataProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B17A0000041000000000001 /* DataProvider.swift */; };
@@ -46,6 +48,7 @@
 		0B17A0000050000000000001 /* Parts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B17A000004F000000000001 /* Parts.swift */; };
 		0B17A0000052000000000001 /* PlanWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B17A0000051000000000001 /* PlanWidget.swift */; };
 		0B17A0000054000000000001 /* ScheduleWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B17A0000053000000000001 /* ScheduleWidget.swift */; };
+		0B17A0000075000000000001 /* BoardWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B17A0000074000000000001 /* BoardWidget.swift */; };
 		0B17A0000056000000000001 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B17A0000055000000000001 /* Theme.swift */; };
 		0B17A0000059000000000001 /* Commissioner-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 0B17A0000058000000000001 /* Commissioner-Bold.ttf */; };
 		0B17A000005B000000000001 /* Commissioner-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 0B17A000005A000000000001 /* Commissioner-Regular.ttf */; };
@@ -105,6 +108,8 @@
 		0B17A0000036000000000001 /* Russian.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Russian.swift; sourceTree = "<group>"; };
 		0B17A0000038000000000001 /* WidgetLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetLink.swift; sourceTree = "<group>"; };
 		0B17A000003B000000000001 /* WidgetReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetReader.swift; sourceTree = "<group>"; };
+		0B17A0000072000000000001 /* BoardLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoardLayout.swift; sourceTree = "<group>"; };
+		0B17A0000070000000000001 /* Board.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Board.swift; sourceTree = "<group>"; };
 		0B17A000003D000000000001 /* WidgetSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetSnapshot.swift; sourceTree = "<group>"; };
 		0B17A000003F000000000001 /* WidgetTimeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetTimeline.swift; sourceTree = "<group>"; };
 		0B17A0000041000000000001 /* DataProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DataProvider.swift; sourceTree = "<group>"; };
@@ -117,6 +122,7 @@
 		0B17A000004F000000000001 /* Parts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Parts.swift; sourceTree = "<group>"; };
 		0B17A0000051000000000001 /* PlanWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanWidget.swift; sourceTree = "<group>"; };
 		0B17A0000053000000000001 /* ScheduleWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleWidget.swift; sourceTree = "<group>"; };
+		0B17A0000074000000000001 /* BoardWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoardWidget.swift; sourceTree = "<group>"; };
 		0B17A0000055000000000001 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		0B17A0000057000000000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		0B17A0000058000000000001 /* Commissioner-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Commissioner-Bold.ttf"; sourceTree = "<group>"; };
@@ -230,6 +236,7 @@
 				0B17A000004F000000000001 /* Parts.swift */,
 				0B17A0000051000000000001 /* PlanWidget.swift */,
 				0B17A0000053000000000001 /* ScheduleWidget.swift */,
+				0B17A0000074000000000001 /* BoardWidget.swift */,
 				0B17A0000055000000000001 /* Theme.swift */,
 				0B17A0000057000000000001 /* Info.plist */,
 				0B17A0000063000000000001 /* Fonts */,
@@ -255,6 +262,8 @@
 				0B17A0000036000000000001 /* Russian.swift */,
 				0B17A0000038000000000001 /* WidgetLink.swift */,
 				0B17A000003B000000000001 /* WidgetReader.swift */,
+				0B17A0000072000000000001 /* BoardLayout.swift */,
+				0B17A0000070000000000001 /* Board.swift */,
 				0B17A000003D000000000001 /* WidgetSnapshot.swift */,
 				0B17A000003F000000000001 /* WidgetTimeline.swift */,
 			);
@@ -400,6 +409,8 @@
 				0B17A0000037000000000001 /* Russian.swift in Sources */,
 				0B17A0000039000000000001 /* WidgetLink.swift in Sources */,
 				0B17A000003C000000000001 /* WidgetReader.swift in Sources */,
+				0B17A0000073000000000001 /* BoardLayout.swift in Sources */,
+				0B17A0000071000000000001 /* Board.swift in Sources */,
 				0B17A000003E000000000001 /* WidgetSnapshot.swift in Sources */,
 				0B17A0000040000000000001 /* WidgetTimeline.swift in Sources */,
 				0B17A0000042000000000001 /* DataProvider.swift in Sources */,
@@ -412,6 +423,7 @@
 				0B17A0000050000000000001 /* Parts.swift in Sources */,
 				0B17A0000052000000000001 /* PlanWidget.swift in Sources */,
 				0B17A0000054000000000001 /* ScheduleWidget.swift in Sources */,
+				0B17A0000075000000000001 /* BoardWidget.swift in Sources */,
 				0B17A0000056000000000001 /* Theme.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
