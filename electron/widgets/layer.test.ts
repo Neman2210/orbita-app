@@ -1,9 +1,11 @@
 // @vitest-environment node
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
 import type { BrowserWindow } from 'electron';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-const execFile = vi.hoisted(() => vi.fn());
-vi.mock('node:child_process', () => ({ execFile }));
+const spawn = vi.hoisted(() => vi.fn());
+vi.mock('node:child_process', () => ({ spawn }));
 const { createLayer, letGo } = await import('./layer.ts');
 
 /** Окно, которое записывает, что с ним делали. */
@@ -21,16 +23,40 @@ function fakeWindow(id: string, log: string[], { visible = true, focusable = fal
   };
   return window as typeof window & BrowserWindow;
 }
-const answer = (stdout: string | null) =>
-  execFile.mockImplementation((_file, _args, _options, done: (error: Error | null, result?: { stdout: string }) => void) =>
-    stdout === null ? done(new Error('нет PowerShell')) : done(null, { stdout }),
-  );
+
+/** Помощник без настоящего процесса. */
+class FakeHelper extends EventEmitter {
+  stdin = new PassThrough();
+  stdout = new PassThrough();
+  private received = '';
+  constructor() {
+    super();
+    this.stdin.on('data', (part: Buffer) => (this.received += part.toString()));
+  }
+  /** Списки окон, которые пришли с прошлого раза, без номера процесса. */
+  lists() {
+    const lines = this.received.split('\n').slice(0, -1);
+    this.received = '';
+    return lines.map((line) => line.split(' ').slice(1).join(' '));
+  }
+}
+let helpers: FakeHelper[] = [];
+const wait = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
 
 beforeEach(() => {
   vi.useFakeTimers();
-  execFile.mockReset();
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  helpers = [];
+  spawn.mockReset().mockImplementation(() => {
+    const helper = new FakeHelper();
+    helpers.push(helper);
+    return helper;
+  });
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 it('видимое окно теряет активацию, не трогая чужой фокус', () => {
   const log: string[] = [];
@@ -42,41 +68,98 @@ it('видимое окно теряет активацию, не трогая �
   expect(log.slice(3)).toEqual(['без фокуса']);
 });
 
-it('виджеты встают сразу над рабочим столом и держатся там', async () => {
-  answer('65552\r\n');
-  const log: string[] = [];
-  const windows = [fakeWindow('1', log), fakeWindow('2', log)];
-  const layer = createLayer(() => windows);
+it('помощник один, без окна консоли, получает список окон и уходит вместе с последним виджетом', async () => {
+  const windows: BrowserWindow[] = [];
+  let needed = false;
+  const layer = createLayer(() => windows, () => needed);
   layer.sink();
-  await vi.advanceTimersByTimeAsync(0);
-  expect(log).toEqual(['1 над window:65552:0', '2 над window:1:0']);
-  await vi.advanceTimersByTimeAsync(1_000);
-  expect(log).toHaveLength(4);
-  expect(execFile).toHaveBeenCalledTimes(1);
+  expect(helpers).toHaveLength(0);
 
-  // Без виджетов таймера нет.
+  needed = true;
+  windows.push(fakeWindow('11', []), fakeWindow('12', []));
+  layer.sink();
+  await wait();
+  expect(spawn.mock.calls[0]?.[2]).toMatchObject({ windowsHide: true });
+  expect(helpers[0]?.lists()).toEqual(['11 12']);
+
+  // Правка: виджеты есть, но держать внизу нечего.
   windows.length = 0;
-  await vi.advanceTimersByTimeAsync(1_000);
+  layer.sink();
+  await wait();
+  expect(helpers[0]?.lists()).toEqual(['']);
+  expect(helpers).toHaveLength(1);
+
+  needed = false;
+  layer.sink();
+  await wait();
+  expect(helpers[0]?.stdin.writableEnded).toBe(true);
+  helpers[0]?.emit('exit', 0);
+  await wait(600_000);
+  expect(helpers).toHaveLength(1);
   expect(vi.getTimerCount()).toBe(0);
 });
 
-it('Проводник перезапустился: номер узнаётся заново, без ответа PowerShell не чаще раза в 30 секунд', async () => {
-  answer('65552');
+it('виджет показывается, когда помощник готов, а после нового запуска снова ждёт', async () => {
+  let needed = true;
+  const layer = createLayer(() => [], () => needed);
+  const shown = vi.fn();
+  layer.sink();
+  void layer.ready().then(shown);
+  await wait(1_000);
+  expect(shown).not.toHaveBeenCalled();
+  helpers[0]?.stdout.write('desktop 65');
+  helpers[0]?.stdout.write('552\r\n');
+  await wait();
+  expect(shown).toHaveBeenCalledTimes(1);
+
+  needed = false;
+  layer.sink();
+  needed = true;
+  layer.sink();
+  void layer.ready().then(shown);
+  await wait(1_000);
+  expect(shown).toHaveBeenCalledTimes(1);
+  // Помощник не отвечает: виджет всё равно появится.
+  await wait(20_000);
+  expect(shown).toHaveBeenCalledTimes(2);
+  layer.stop();
+});
+
+it('помощник упал: запасной путь до нового запуска, паузы растут', async () => {
   const log: string[] = [];
   const window = fakeWindow('1', log);
-  const layer = createLayer(() => [window]);
+  const layer = createLayer(() => [window, fakeWindow('2', log)], () => true);
   layer.sink();
-  await vi.advanceTimersByTimeAsync(0);
+  helpers[0]?.stdout.write('desktop 65552\n');
+  await wait(1_000);
+  expect(log).toEqual([]);
+
+  // Запись в уже закрытый помощник приложение не роняет.
+  helpers[0]?.stdin.emit('error', new Error('EPIPE'));
+  helpers[0]?.emit('exit', 1);
+  helpers[0]?.emit('error', new Error('второе сообщение о том же'));
+  expect(log).toEqual(['1 над window:65552:0', '2 над window:1:0']);
+  await wait(9_000);
+  expect(helpers).toHaveLength(1);
+  // Проводник перезапустился: старого номера больше нет.
   window.moveAbove.mockImplementationOnce(() => {
     throw new Error('Invalid media source id');
   });
-  answer(null);
-  await vi.advanceTimersByTimeAsync(25_000);
-  expect(execFile).toHaveBeenCalledTimes(1);
-  await vi.advanceTimersByTimeAsync(10_000);
-  expect(execFile).toHaveBeenCalledTimes(2);
-  answer('70000');
-  await vi.advanceTimersByTimeAsync(31_000);
-  expect(log.at(-1)).toBe('1 над window:70000:0');
+  await wait(2_000);
+  expect(helpers).toHaveLength(2);
+  await wait();
+  expect(helpers[1]?.lists()).toEqual(['1 2']);
+
+  // PowerShell запрещён: попытки всё реже, не чаще раза в пять минут.
+  helpers[1]?.emit('error', new Error('ENOENT'));
+  await wait(19_000);
+  expect(helpers).toHaveLength(2);
+  await wait(2_000);
+  expect(helpers).toHaveLength(3);
+  for (let round = 0; round < 6; round++) {
+    helpers.at(-1)?.emit('error', new Error('ENOENT'));
+    await wait(302_000);
+  }
+  expect(helpers).toHaveLength(9);
   layer.stop();
 });

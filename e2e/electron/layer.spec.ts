@@ -37,11 +37,11 @@ async function settles(desktop: SpareDesktop, command: Parameters<SpareDesktop['
   return took;
 }
 
-/** Помощник, которого запустило это приложение. */
+/** Помощники, которых запустило это приложение. Списку программ тоже нужен PowerShell, он не считается. */
 const helpersOf = (pid: number) =>
   execFileSync(
     'powershell.exe',
-    ['-NoProfile', '-Command', `@(Get-CimInstance Win32_Process -Filter "ParentProcessId=${pid} AND Name='powershell.exe'").ProcessId`],
+    ['-NoProfile', '-Command', `@(Get-CimInstance Win32_Process -Filter "ParentProcessId=${pid} AND CommandLine LIKE '%OrbitaLayer%'").ProcessId`],
     { windowsHide: true, encoding: 'utf8' },
   )
     .split(/\s+/)

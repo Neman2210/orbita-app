@@ -4,6 +4,7 @@ import type { ElectronApplication, Page } from '@playwright/test';
 import { toIsoDate } from '../../src/lib/date.ts';
 import { campusWeek } from '../../src/test/externalFixture.ts';
 import { seedExternalEvents } from '../helpers.ts';
+import { button, fakeSupabase, signIn, status, synced } from '../syncSite.ts';
 import { expect, launch, test } from './helpers.ts';
 import { dayScene, nightScene, samplePicture } from './samplePicture.ts';
 
@@ -322,6 +323,48 @@ test('ярлык из виджета открывает программу, а �
   await expect(tile).toHaveAttribute('aria-busy', 'false');
   await expect(message).toHaveText('');
   await app.close();
+});
+
+test('синхронизируется только главная страница, окно виджета в сеть не ходит', async ({ app, view }) => {
+  const asked: string[] = [];
+  app.context().on('request', (request) => {
+    if (request.url().includes('supabase')) asked.push(new URL(request.frame().url()).pathname.split('/')[1] ?? '');
+  });
+  await fakeSupabase(app.context());
+  await openSettings(view);
+  await signIn(view);
+  await expect(status(view, synced)).toBeVisible();
+  const widget = await addWidget(app, view, 'Топ-3', 'today-top3');
+  asked.length = 0;
+  await widget.reload();
+  await expect(widget.locator('main > section')).toBeVisible();
+  await button(view, 'Синхронизировать').click();
+  await expect.poll(() => asked.length).toBeGreaterThan(0);
+  await widget.waitForTimeout(1_500);
+  expect(new Set(asked)).toEqual(new Set(['settings']));
+});
+
+test('ошибка при расстановке после смены монитора остаётся в журнале, виджеты живут дальше', async ({ app, view }) => {
+  await openSettings(view);
+  await addWidget(app, view, 'Топ-3', 'today-top3');
+  const seen = await app.evaluate(async ({ screen }) => {
+    const errors: string[] = [];
+    // Со своим слушателем Electron не показывает системное окно с ошибкой.
+    process.on('uncaughtException', (error) => errors.push(error.message));
+    const real = screen.getAllDisplays.bind(screen);
+    let asked = 0;
+    screen.getAllDisplays = () => {
+      asked++;
+      throw new Error('мониторов нет');
+    };
+    screen.emit('display-removed');
+    await new Promise((done) => setTimeout(done, 1_000));
+    screen.getAllDisplays = real;
+    return { errors, asked: asked > 0 };
+  });
+  expect(seen).toEqual({ errors: [], asked: true });
+  await placed(view, 'Топ-3').getByRole('button', { name: 'Убрать «Топ-3»' }).click();
+  await expect.poll(() => app.windows().length).toBe(1);
 });
 
 const palettes = { Зелёная: nightScene, Оранжевая: dayScene, Фиолетовая: nightScene } as const;

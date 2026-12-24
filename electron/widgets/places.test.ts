@@ -76,3 +76,12 @@ it('новые виджеты не ложатся друг на друга, а �
   expect(taken[0]).toEqual(area(1496, 24, 400, 300));
   expect(freeSpot('XL', main, [main.workArea])).toEqual(area(1036, 24, 860, 440));
 });
+
+it('имя встроенного свойства вместо монитора: виджет на основном, ничего не ломается', () => {
+  for (const home of ['constructor', '__proto__', 'toString']) {
+    const item: Placement = { size: 'M', home, places: {} };
+    expect(homeScreen(item, both)).toBeUndefined();
+    expect(boundsOf(item, both)).toEqual(area(0, 0, sizeLimits.M.width[1], sizeLimits.M.height[1]));
+    expect(boundsOf(moveToScreen(item, '2', both), both)?.x).toBeGreaterThanOrEqual(1920);
+  }
+});

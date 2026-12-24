@@ -3,8 +3,8 @@
  * что владелец показал рабочий стол, а Windows умеет и то и другое. Поэтому рядом работает её же PowerShell.
  *
  * Команда постоянная. На вход приходят строки из чисел: номер процесса «Орбиты» и номера окон, которые надо держать.
- * Чужие окна помощник только читает, двигает лишь окна этого процесса. Закрылся вход, значит «Орбиты» больше нет:
- * помощник сразу выходит, даже если приложение упало.
+ * Чужие окна помощник только читает, двигает лишь окна этого процесса. Закрылся вход или кончился сам процесс, значит
+ * «Орбиты» больше нет: помощник сразу выходит, даже если приложение упало.
  *
  * Поднят ли рабочий стол, видно по метке, невидимому окну в самом низу. Обычно рабочий стол ниже неё, а после
  * «Показать рабочий стол» выше: на само нажатие по рабочему столу порядок не меняется. Так же устроен Rainmeter.
@@ -176,12 +176,28 @@ public static class OrbitaLayer {
     Check(false);
   }
 
+  /** Вторая страховка кроме закрытого входа: ждёт конца самого процесса «Орбиты». */
+  static void Follow(uint owner) {
+    try { Process.GetProcessById((int)owner).WaitForExit(); } catch { }
+    Leave();
+  }
+
+  /** Главный поток может ждать ответа от окна «Орбиты», которой уже нет. Поэтому выход безусловный. */
+  static void Leave() { Process.GetCurrentProcess().Kill(); }
+
   static void Listen(uint main) {
+    bool following = false;
     try {
       string line;
       while ((line = Console.In.ReadLine()) != null) {
         string[] parts = line.Split(' ');
         uint owner = uint.Parse(parts[0]);
+        if (!following) {
+          following = true;
+          Thread watcher = new Thread(delegate() { Follow(owner); });
+          watcher.IsBackground = true;
+          watcher.Start();
+        }
         List<IntPtr> list = new List<IntPtr>();
         for (int index = 1; index < parts.Length; index++) {
           IntPtr window = new IntPtr(long.Parse(parts[index]));
@@ -193,8 +209,7 @@ public static class OrbitaLayer {
         PostThreadMessage(main, ListMessage, IntPtr.Zero, IntPtr.Zero);
       }
     } catch { }
-    // Главный поток может ждать ответа от окна «Орбиты», которой уже нет. Поэтому выход безусловный.
-    Process.GetCurrentProcess().Kill();
+    Leave();
   }
 
   public static void Run() {

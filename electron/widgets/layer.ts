@@ -1,4 +1,5 @@
 import { spawn, type ChildProcessByStdio } from 'node:child_process';
+import { join } from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import type { BrowserWindow } from 'electron';
 import { helperScript } from './helper.ts';
@@ -22,6 +23,7 @@ export function allowFocus(window: BrowserWindow): void {
   window.setSkipTaskbar(true);
 }
 
+const powershell = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 const checkEvery = 1_000;
 /** Пауза перед новым запуском помощника. Если он падает сразу, она растёт. */
 const firstPause = 5_000;
@@ -64,7 +66,7 @@ export function createLayer(getWindows: () => BrowserWindow[], isNeeded: () => b
   };
 
   const start = () => {
-    const child = spawn('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', helperScript], {
+    const child = spawn(powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', helperScript], {
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'ignore'],
     });
