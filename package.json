@@ -27,7 +27,7 @@
     "electron:start": "vite build && node scripts/build-electron.mjs && electron .",
     "electron:e2e": "vite build && node scripts/build-electron.mjs && playwright test -c playwright.electron.config.ts",
     "electron:dist": "vite build && node scripts/build-electron.mjs && electron-builder --win",
-    "cap:sync": "vite build && cap sync ios"
+    "cap:sync": "vite build && node ios/sync.mjs"
   },
   "dependencies": {
     "@capacitor/app": "^9.0.3",

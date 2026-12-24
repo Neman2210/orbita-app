@@ -1,0 +1,124 @@
+{
+  "readablePaths": {
+    "allowed": [
+      "/ru",
+      "/ru/assignments",
+      "/ru/grades",
+      "/ru/schedule",
+      "/ru/attendance",
+      "/ru/exams",
+      "/api/notifications/count",
+      "/api/notifications?lang=ru&limit=50",
+      "/api/notifications?lang=ru&limit=50&before=123"
+    ],
+    "denied": [
+      "",
+      "ru",
+      "/",
+      "/ru/",
+      "/ru\n",
+      "/ru?x=1",
+      "/ru/settings",
+      "/ru/assignments/1",
+      "/ru/../api/notifications/read",
+      "/api/notifications",
+      "/api/notifications/read",
+      "/api/notifications?lang=ru&limit=5000",
+      "/api/notifications?lang=ru&limit=٥",
+      "/api/notifications?lang=ru&limit=50&before=1&x=2",
+      "//evil.test/ru",
+      "@evil.test/ru",
+      "https://campus.example.edu/ru"
+    ]
+  },
+  "campusUrls": {
+    "own": [
+      "https://campus.example.edu/",
+      "https://campus.example.edu/ru/login?next=%2Fru",
+      "https://campus.example.edu:443/ru",
+      "https://CAMPUS.example.edu/ru"
+    ],
+    "foreign": [
+      "http://campus.example.edu/ru",
+      "https://campus.example.edu:8443/ru",
+      "https://campus.example.edu.evil.test/ru",
+      "https://evil.test/campus.example.edu",
+      "https://campus.example.edu@evil.test/",
+      "https://user:pass@campus.example.edu/ru",
+      "https://example.edu/",
+      "blob:https://campus.example.edu/1",
+      "about:blank",
+      "javascript:alert(1)"
+    ]
+  },
+  "signInUrls": {
+    "signIn": [
+      "https://campus.example.edu/login",
+      "https://campus.example.edu/ru/login",
+      "https://campus.example.edu/ru/login/reset",
+      "https://campus.example.edu/ru/auth/clear?next=/login",
+      "https://campus.example.edu/auth"
+    ],
+    "queue": ["https://campus.example.edu/__queue?next=/ru", "https://campus.example.edu/ru/__queue"],
+    "past": [
+      "https://campus.example.edu/ru",
+      "https://campus.example.edu/ru/authors",
+      "https://campus.example.edu/ru/news/login"
+    ]
+  },
+  "addresses": {
+    "public": ["8.8.8.8", "172.15.255.255", "172.32.0.1", "100.63.255.255", "198.17.255.255", "198.20.0.1", "223.255.255.255", "2606:4700:4700::1111", "2a00:1450::1"],
+    "closed": [
+      "0.0.0.0",
+      "10.1.2.3",
+      "100.64.0.1",
+      "127.0.0.1",
+      "169.254.169.254",
+      "172.16.0.1",
+      "172.31.255.255",
+      "192.0.0.1",
+      "192.0.2.1",
+      "192.88.99.1",
+      "192.168.1.1",
+      "198.18.0.1",
+      "198.19.255.255",
+      "198.51.100.1",
+      "203.0.113.1",
+      "224.0.0.1",
+      "255.255.255.255",
+      "::",
+      "::1",
+      "::ffff:8.8.8.8",
+      "::ffff:127.0.0.1",
+      "64:ff9b::808:808",
+      "fc00::1",
+      "fe80::1",
+      "ff02::1",
+      "2001::1",
+      "2001:db8::1",
+      "2002:7f00:1::1",
+      "3fff::1"
+    ],
+    "substituted": ["198.18.0.1", "198.19.255.255"]
+  },
+  "hostNames": [
+    { "url": "https://пример.рф/", "host": "xn--e1afmkfd.xn--p1ai" },
+    { "url": "https://ПРИМЕР.РФ./a", "host": "xn--e1afmkfd.xn--p1ai" },
+    { "url": "https://xn--e1afmkfd.xn--p1ai/", "host": "xn--e1afmkfd.xn--p1ai" }
+  ],
+  "httpTargets": {
+    "allowed": ["https://example.com/", "https://example.com:443/a?b=c", "https://EXAMPLE.com", "https://example.edu/"],
+    "denied": [
+      { "url": "http://example.com/", "code": "not-https" },
+      { "url": "ftp://example.com/", "code": "not-https" },
+      { "url": "file:///etc/hosts", "code": "not-https" },
+      { "url": "capacitor://localhost/", "code": "not-https" },
+      { "url": "https://user@example.com/", "code": "credentials" },
+      { "url": "https://user:pass@example.com/", "code": "credentials" },
+      { "url": "https://example.com:8443/", "code": "port" },
+      { "url": "https://campus.example.edu/ru", "code": "campus" },
+      { "url": "https://campus.example.edu./ru", "code": "campus" },
+      { "url": "https://CAMPUS.EXAMPLE.EDU/ru", "code": "campus" }
+    ]
+  }
+}

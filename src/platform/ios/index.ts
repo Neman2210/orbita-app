@@ -1,36 +1,68 @@
 import { App } from '@capacitor/app';
-import { Browser } from '@capacitor/browser';
-import type { Failure, Platform } from '../types';
+import type { ActionResult, HttpRequest, OpenTarget, Platform } from '../types';
+import { campusMessages, failureOf, loginMessages, openMessages } from './messages';
+import { native, type NativeResult } from './native';
+import { decodePage } from './text';
 
-const later: Failure = {
-  ok: false,
-  reason: 'not-implemented',
-  message: 'Эта возможность iPhone ещё не подключена.',
-};
+const isKeychainReady = async () => (await native.secretsAvailable()).value;
+/** Если подпись лишила приложение связки ключей, ключ живёт до выхода, `isPersistent` об этом предупреждает. */
+const memory = new Map<string, string>();
 
-/** Заготовка. Keychain, запуск приложений и кампус добавляют задачи ios и campus. */
+async function open(target: OpenTarget): Promise<ActionResult> {
+  if (!target.url) {
+    return { ok: false, reason: 'unsupported', message: 'Для этого ярлыка нет ссылки для iPhone.' };
+  }
+  const result = await native.open({ url: target.url });
+  return result.ok ? result : failureOf(result, openMessages);
+}
+
+/** Сигнал через мост не передать, поэтому запрос получает id, а отмена становится вызовом `httpCancel`. */
+async function request({ signal, ...input }: HttpRequest) {
+  if (signal?.aborted) return failureOf({ code: 'cancelled' });
+  const id = crypto.randomUUID();
+  const cancel = () => void native.httpCancel({ id });
+  signal?.addEventListener('abort', cancel, { once: true });
+  try {
+    const result = await native.httpRequest({ id, ...input });
+    if (!result.ok) return failureOf(result);
+    return { ...result, body: decodePage(result.body, result.contentType) };
+  } finally {
+    signal?.removeEventListener('abort', cancel);
+  }
+}
+
+const loginResult = (result: NativeResult) => (result.ok ? result : failureOf(result, loginMessages));
+
 export const iosPlatform: Platform = {
   kind: 'ios',
   desktop: null,
   secrets: {
-    isPersistent: () => Promise.resolve(false),
-    get: () => Promise.resolve(null),
-    set: () => Promise.reject(new Error('Keychain ещё не подключён')),
-    delete: () => Promise.resolve(),
+    isPersistent: isKeychainReady,
+    get: async (key) => memory.get(key) ?? ((await isKeychainReady()) ? (await native.secretGet({ key })).value : null),
+    async set(key, value) {
+      if (await isKeychainReady()) {
+        await native.secretSet({ key, value });
+        memory.delete(key);
+      } else {
+        memory.set(key, value);
+      }
+    },
+    async delete(key) {
+      memory.delete(key);
+      if (await isKeychainReady()) await native.secretDelete({ key });
+    },
   },
   campus: {
-    available: false,
-    openLogin: () => Promise.resolve(later),
-    get: () => Promise.resolve(later),
-    logout: () => Promise.resolve(later),
+    available: true,
+    openLogin: async () => loginResult(await native.campusLogin()),
+    async get(path) {
+      const result = await native.campusGet({ path });
+      return result.ok ? result : failureOf(result, campusMessages);
+    },
+    logout: async () => loginResult(await native.campusLogout()),
   },
-  // Нативный запрос добавит задача ios. Требования те же, что в electron/http/client.ts.
-  http: { available: false, request: () => Promise.resolve(later) },
-  async openTarget(target) {
-    if (!target.url || !/^https?:\/\//.test(target.url)) return later;
-    await Browser.open({ url: target.url });
-    return { ok: true };
-  },
+  http: { available: true, request },
+  openTarget: open,
   // Виджеты WidgetKit открывают приложение ссылкой, её разбор добавит задача ios-widgets.
   openSection: () => Promise.resolve(),
   onOpenSection: () => () => undefined,
