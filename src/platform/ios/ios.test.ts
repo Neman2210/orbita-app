@@ -8,6 +8,7 @@ vi.mock('./native', () => ({
     [
       'open', 'secretsAvailable', 'secretGet', 'secretSet', 'secretDelete',
       'campusLogin', 'campusGet', 'campusLogout', 'httpRequest', 'httpCancel', 'widgetsPublish', 'widgetsMarks', 'widgetsInstalled',
+      'speechStart', 'speechStop',
     ].map((name) => [name, vi.fn()]),
   ),
 }));
@@ -146,4 +147,60 @@ it('заметки нужны, только когда стоит «Мой де�
   expect(await iosPlatform.phoneWidgets?.showsNotes()).toBe(true);
   mock.widgetsInstalled.mockResolvedValueOnce({ ok: false, code: 'failed' });
   await expect(iosPlatform.phoneWidgets?.showsNotes()).rejects.toThrow('failed');
+});
+
+function listening() {
+  const events = { onText: vi.fn(), onEnd: vi.fn(), onFail: vi.fn() };
+  mock.speechStart.mockResolvedValue('1');
+  mock.speechStop.mockResolvedValue(undefined);
+  const { speech } = iosPlatform;
+  if (speech?.kind !== 'listen') throw new Error('Нет голосового ввода');
+  const stop = speech.listen(events);
+  const [options, send] = mock.speechStart.mock.lastCall ?? [];
+  if (!options || !send) throw new Error('Запись не началась');
+  return { ...events, stop, send, id: options.id };
+}
+
+it('голос: текст по ходу, остановка по id, итог один раз', () => {
+  const { onText, onEnd, onFail, stop, send, id } = listening();
+  send({ type: 'text', text: 'завтра' });
+  send({ type: 'text', text: 'завтра встреча' });
+  expect(onText.mock.calls).toEqual([['завтра'], ['завтра встреча']]);
+  stop();
+  expect(mock.speechStop).toHaveBeenCalledExactlyOnceWith({ id });
+  expect(onEnd).not.toHaveBeenCalled();
+  send({ type: 'end', text: 'Завтра встреча.' });
+  send({ type: 'end', text: 'ещё раз' });
+  send({ type: 'text', text: 'поздно' });
+  send({ type: 'fail', code: 'failed' });
+  stop();
+  expect(onEnd).toHaveBeenCalledExactlyOnceWith('Завтра встреча.');
+  expect(onText).toHaveBeenCalledTimes(2);
+  expect(onFail).not.toHaveBeenCalled();
+  expect(mock.speechStop).toHaveBeenCalledOnce();
+});
+
+it('голос: у отказов свои причины и русский текст', () => {
+  for (const [code, reason, message] of [
+    ['mic-denied', 'denied', 'Микрофон'],
+    ['speech-denied', 'denied', 'Распознавание речи'],
+    ['mic-busy', 'failed', 'занят'],
+    ['offline', 'offline', 'речь'],
+  ] as const) {
+    const { onFail, send } = listening();
+    send({ type: 'fail', code });
+    expect(onFail).toHaveBeenCalledExactlyOnceWith({ ok: false, reason, message: expect.stringContaining(message) as string });
+  }
+});
+
+it('голос: сбой моста тоже заканчивает запись одним отказом', async () => {
+  const first = listening();
+  first.send(null);
+  expect(first.onFail).toHaveBeenCalledOnce();
+  const second = listening();
+  mock.speechStop.mockRejectedValue(new Error('мост'));
+  second.stop();
+  await vi.waitFor(() => expect(second.onFail).toHaveBeenCalledOnce());
+  second.send({ type: 'end', text: 'поздно' });
+  expect(second.onEnd).not.toHaveBeenCalled();
 });

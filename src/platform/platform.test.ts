@@ -37,6 +37,16 @@ it('electron: ярлык уходит в main только по id', async () =>
   expect(openItem).toHaveBeenCalledExactlyOnceWith('abc');
 });
 
+it('electron: голосовой ввод открывает система, отказ приходит значением', async () => {
+  const refusal = { ok: false, reason: 'denied', message: 'Окно не впереди.' };
+  const openTyping = vi.fn().mockResolvedValue(refusal);
+  window.orbita = { launcher: {}, campus: {}, speech: { openTyping } } as unknown as OrbitaBridge;
+  const { speech } = await initPlatform();
+  if (speech?.kind !== 'system') throw new Error('Нет голосового ввода');
+  expect(await speech.openTyping()).toEqual(refusal);
+  expect(openTyping).toHaveBeenCalledExactlyOnceWith();
+});
+
 it('electron: сигнал отмены превращается в вызов cancel с id запроса', async () => {
   let finish: (value: unknown) => void = () => undefined;
   const request = vi.fn(() => new Promise((resolve) => (finish = resolve)));
