@@ -103,8 +103,6 @@ struct PlanRow: Equatable {
 }
 
 struct DayPlan: Equatable {
-    /// «чт, 24 декабря».
-    var date: String
     /// Осталось на сегодня, без старых дел: то же число, что в приложении.
     var left: Int
     var done: Int
@@ -166,6 +164,13 @@ struct WidgetReader {
         return hasCampusTime && isAway(now) ? "время Алматы, \(text)" : text
     }
 
+    /// «09:00–10:30», «09:00». `nil`: времени нет.
+    private func range(_ start: Int?, _ end: Int?) -> String? {
+        guard let start else { return nil }
+        guard let end else { return ClockTime.text(start) }
+        return "\(ClockTime.text(start))–\(ClockTime.text(end))"
+    }
+
     // MARK: - Занятия
 
     private struct Span {
@@ -200,8 +205,7 @@ struct WidgetReader {
         return LessonRow(
             title: event.title,
             detail: detail(event),
-            time: event.start.map { start in ClockTime.text(start) + (event.end.map { "–\(ClockTime.text($0))" } ?? "") }
-                ?? "время не указано",
+            time: range(event.start, event.end) ?? "время не указано",
             start: event.start.map(ClockTime.text) ?? "–",
             phase: phase,
             isExam: event.kind == .exam
@@ -302,7 +306,7 @@ struct WidgetReader {
             end = nil
             time = isMidnight ? "до полуночи" : event.start.map { "до \(ClockTime.text($0))" } ?? "в течение дня"
         } else if let start = event.start {
-            time = ClockTime.text(start) + (event.end.map { "–\(ClockTime.text($0))" } ?? "")
+            time = range(start, event.end) ?? ""
             if let finish = event.end, finish < start { end = Day.minutes }
         }
         let closes = event.start == nil || isMidnight ? nil : end ?? event.start
@@ -334,10 +338,10 @@ struct WidgetReader {
     }
 
     private func row(_ errand: WidgetSnapshot.Errand, today: Day) -> PlanRow {
-        let time = errand.start.map { start in ClockTime.text(start) + (errand.end.map { "–\(ClockTime.text($0))" } ?? "") }
+        let time = range(errand.start, errand.end) ?? ""
         return PlanRow(
             title: errand.title,
-            time: errand.day < today ? Russian.pastDay(errand.day, today: today) : time ?? "",
+            time: errand.day < today ? Russian.pastDay(errand.day, today: today) : time,
             detail: "",
             color: errand.color,
             isDone: errand.isDone,
@@ -375,7 +379,6 @@ struct WidgetReader {
             rows += own.filter { $0.isDone }.map { row($0, today: today) }
         }
         return .value(DayPlan(
-            date: Russian.weekdayDate(today, today: today),
             left: waiting.filter { !$0.row.isUnclear }.count,
             done: items.filter { $0.isOver }.count,
             rows: rows,
