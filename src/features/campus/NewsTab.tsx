@@ -110,7 +110,7 @@ function Entry({ item, today }: { item: Announcement; today: IsoDate }) {
               {attachments.map(({ title: name, url }, index) => (
                 <li key={`${index}${name}`}>
                   <Paperclip size={15} aria-hidden />
-                  {url ? <ExternalLink href={url} label={name} /> : name}
+                  {url ? <ExternalLink href={url} label={name} isFile /> : name}
                 </li>
               ))}
             </ul>

@@ -1,7 +1,7 @@
-import { beforeEach, expect, test, vi } from 'vitest';
+import { beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import { campusCache, externalEvents, setSetting } from '@/data';
 import { setPlatformForTests, type CampusResponse, type Failure, type Platform } from '@/platform';
-import { demoGet, demoSite, expiredResponse, unauthorizedResponse, type DemoProps } from './engine/testing/site';
+import { demoGet, demoSite, expiredResponse, queueResponse, unauthorizedResponse, type DemoProps } from './engine/testing/site';
 import { readPart, readStatus, requestLog } from './state';
 
 type Answer = CampusResponse | Failure;
@@ -27,6 +27,9 @@ const serve = (change?: (props: DemoProps) => void) => {
 };
 /** Прошло больше шести часов: ограничения частоты уже не держат. */
 const forgetRequests = () => setSetting(requestLog, {});
+
+// Первая загрузка модулей на занятом компьютере идёт дольше предела одного теста.
+beforeAll(launchService, 60_000);
 
 beforeEach(async () => {
   asked = [];
@@ -161,4 +164,39 @@ test('выход очищает всё, а ответ, пришедший пос
   expect(await readStatus()).toBeNull();
   expect(await readPart('notifications')).toBeNull();
   expect(await externalEvents.list(range)).toEqual([]);
+});
+
+test('сеть вернулась: чтение продолжается само, но десять минут соблюдаются', async () => {
+  const offline: Answer = { ok: false, reason: 'offline', message: '' };
+  answer = () => Promise.resolve(offline);
+  const service = await launchService();
+  await service.signIn();
+  expect((await readStatus())?.problem).toBe('offline');
+  service.startCampus();
+  await vi.waitFor(() => expect(asked).toHaveLength(2));
+  serve();
+  asked = [];
+  window.dispatchEvent(new Event('online'));
+  await vi.waitFor(async () => expect(await readPart('grades')).not.toBeNull());
+  expect((await readStatus())?.problem).toBeNull();
+  asked = [];
+  window.dispatchEvent(new Event('online'));
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(asked).toEqual([]);
+});
+
+test('очередь на одной части: пояснение остаётся у неё и после следующего обновления', async () => {
+  const site = demoGet(demoSite({ now: now() }));
+  answer = (path) => (path === '/ru/schedule' ? Promise.resolve(queueResponse(path)) : site(path));
+  await (await launchService()).signIn();
+  const queued = { result: 'queue', kept: false };
+  expect(await readStatus()).toMatchObject({ problem: 'queue', parts: { schedule: queued, attendance: queued, grades: queued, assignments: { result: 'ok' } } });
+  // Уведомления уже можно спросить, а расписание ещё нет.
+  await setSetting(requestLog, { schedule: Date.now(), attendance: Date.now(), grades: Date.now() });
+  await (await launchService()).refreshNow();
+  expect(await readStatus()).toMatchObject({ problem: null, parts: { schedule: queued } });
+  await forgetRequests();
+  serve();
+  await (await launchService()).refreshNow();
+  expect((await readStatus())?.parts.schedule?.result).toBe('ok');
 });

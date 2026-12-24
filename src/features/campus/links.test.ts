@@ -30,3 +30,12 @@ test('ссылка, разрезанная жирным, оценивается 
   expect(groups.map(({ parts }) => parts.length)).toEqual([2, 1]);
   expect(hiddenHost(groups[0]?.parts.map(({ text }) => text).join('') ?? '', href)).toBeNull();
 });
+
+test('имя файла это не адрес, а адрес в имени вложения всё равно виден', () => {
+  const href = 'https://example.com/files/1';
+  expect(['план.pdf', 'отчёт.v2.docx', 'Лекция 3.pptx'].map((name) => hiddenHost(name, href))).toEqual([null, null, null]);
+  expect(hiddenHost('архив.zip', href, { isFile: true })).toBeNull();
+  expect(hiddenHost('архив.zip', href)).toBe('example.com');
+  expect(hiddenHost('campus.example.edu', href, { isFile: true })).toBe('example.com');
+  expect(hiddenHost('campus.example.edu/план.pdf', href, { isFile: true })).toBe('example.com');
+});

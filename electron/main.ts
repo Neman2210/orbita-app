@@ -2,6 +2,8 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { app, Menu, net, protocol } from 'electron';
 import { z } from 'zod';
+import { autostartFlag, windowsAppId } from './desktop/env.ts';
+import { initTray } from './desktop/tray.ts';
 import { registerBackground, wallpaperFile, wallpaperPath } from './ipc/background.ts';
 import { registerCampus } from './ipc/campus.ts';
 import { handle } from './ipc/guard.ts';
@@ -21,6 +23,10 @@ if (!app.isPackaged) {
   // Отдельный профиль: тесты не трогают данные владельца и не мешают друг другу.
   if (ORBITA_USER_DATA) app.setPath('userData', ORBITA_USER_DATA);
 }
+
+// До готовности приложения. Иначе поля даты и времени берут язык Windows: 12/24/2026 и 06:00 PM.
+app.commandLine.appendSwitch('lang', 'ru');
+app.setAppUserModelId(windowsAppId);
 
 protocol.registerSchemesAsPrivileged([
   { scheme: appScheme, privileges: { standard: true, secure: true, supportFetchAPI: true, codeCache: true } },
@@ -47,23 +53,37 @@ function serveApp(): void {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', () => showMainWindow());
+  app.on('second-instance', (_event, argv) => {
+    // Автозапуск при уже открытом приложении окно не поднимает.
+    if (!argv.includes(autostartFlag)) showMainWindow();
+  });
   app.on('web-contents-created', (_event, contents) => {
     contents.on('will-attach-webview', (event) => event.preventDefault());
   });
   app.on('window-all-closed', () => app.quit());
 
-  void app.whenReady().then(() => {
+  const startUp = async () => {
     if (app.isPackaged) Menu.setApplicationMenu(null);
     serveApp();
     handle('app:version', [], () => app.getVersion());
     // Только путь внутри приложения и не сам виджет.
     handle('app:open-section', [z.string().max(300).regex(/^\/(?!\/|\\|widget\/)/)], (path) => showMainWindow(path));
-    registerLauncher();
+    registerLauncher(getMainWindow);
     registerSecrets();
     registerCampus();
     registerHttp();
     registerBackground(getMainWindow);
-    createWindow();
-  });
+    // Сначала настройка: крестик должен работать правильно с первой секунды.
+    const hasTray = await initTray(() => showMainWindow());
+    // Второй запуск мог уже открыть окно, пока читались настройки.
+    if (!getMainWindow()) createWindow('/', { show: !hasTray || !process.argv.includes(autostartFlag) });
+  };
+  app
+    .whenReady()
+    .then(startUp)
+    .catch((error: unknown) => {
+      console.error('«Орбита» не запустилась', error);
+      // Невидимый процесс не даёт открыть приложение снова.
+      if (!getMainWindow()) app.exit(1);
+    });
 }

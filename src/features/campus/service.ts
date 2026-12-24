@@ -111,7 +111,17 @@ function exclusive<T>(run: () => Promise<T>): Promise<T> {
   return result;
 }
 
-async function save(result: LoadResult, isLate: boolean): Promise<void> {
+/** Часть не пришла. Сведения о том, что уже сохранено, остаются прежними. */
+const missed = (result: PartState['result'], kept: boolean, before: PartState | undefined): PartState => ({
+  result,
+  kept,
+  skipped: before?.skipped ?? 0,
+  problems: before?.problems ?? [],
+  isStoredPartial: before?.isStoredPartial ?? false,
+});
+
+/** `rest`: что собирались читать следом. Если чтение здесь остановится, до них дело не дойдёт. */
+async function save(result: LoadResult, isLate: boolean, rest: readonly CampusSource[]): Promise<void> {
   const status = await readStatus();
   if (!status || result.status === 'throttled' || result.status === 'skipped') return;
   const parts: CampusStatus['parts'] = { ...status.parts };
@@ -122,14 +132,20 @@ async function save(result: LoadResult, isLate: boolean): Promise<void> {
     // Ошибка одной страницы видна в её карточке, остальное касается всего раздела.
     if (problem === 'server-error') {
       for (const part of partsOf[result.source]) {
-        const stored = await readPart(part);
-        parts[part] = { result: 'failed', kept: stored !== null, skipped: 0, problems: [], isStoredPartial: parts[part]?.isStoredPartial ?? false };
+        parts[part] = missed('failed', (await readPart(part)) !== null, parts[part]);
       }
       return writeStatus({ ...status, checkedAt, parts });
     }
     // Запрос со старой сессией закончился уже после входа: просить войти ещё раз незачем.
     if (problem === 'expired' && isLate) return;
-    return writeStatus({ ...status, checkedAt, problem });
+    // Общее пояснение исчезнет с первым же удачным ответом, а эта часть так и останется незагруженной.
+    if (problem !== null && problem !== 'expired' && problem !== 'unavailable') {
+      for (const part of partsOf[result.source]) parts[part] = missed(problem, (await readPart(part)) !== null, parts[part]);
+      for (const part of rest.flatMap((source) => partsOf[source])) {
+        if ((await readPart(part)) === null) parts[part] = missed(problem, false, parts[part]);
+      }
+    }
+    return writeStatus({ ...status, checkedAt, problem, parts });
   }
 
   const changed = new Set<CampusPart>();
@@ -158,12 +174,12 @@ async function load(sources: readonly CampusSource[], manual: boolean): Promise<
     const loader = await getLoader();
     const results: LoadResult[] = [];
     // По одному: первое появляется на экране сразу, не дожидаясь тяжёлых страниц.
-    for (const source of sources) {
+    for (const [index, source] of sources.entries()) {
       const [result] = await loader.load([source], { manual });
       if (!result || isOver()) return results;
       results.push(result);
       await exclusive(async () => {
-        if (!isOver()) await save(result, started.epoch !== epoch);
+        if (!isOver()) await save(result, started.epoch !== epoch, sources.slice(index + 1));
       });
       const problem = problemOf(result);
       if (problem !== null && problem !== 'server-error') return results;
@@ -198,7 +214,8 @@ export async function refreshQuietly({ withGrades = false } = {}): Promise<void>
     ...(await rare('schedule', 'schedule')),
     // Только в посещаемости видно, что пара онлайн.
     ...(await rare('attendance', 'attendedLessons')),
-    ...(withGrades ? (['grades'] as const) : []),
+    // Оценки ещё ни разу не дошли, например пропала сеть: ждать захода в раздел незачем.
+    ...(withGrades || (await readPart('grades')) === null ? (['grades'] as const) : []),
   ];
   const due = wanted.filter((source) => isStale(log[source], minInterval));
   if (due.length > 0) await load(due, false);
@@ -243,6 +260,20 @@ export async function signOut(): Promise<ActionResult> {
   return result;
 }
 
+/** Сеть объявляют раньше, чем начинают находиться имена сайтов, поэтому одного раза мало. */
+const onlinePauses = [5_000, 15_000, 60_000];
+let onlineTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Сеть вернулась. Частоту держит загрузчик: запрос, который без сети не ушёл, за попытку не считается. */
+async function refreshOnline(attempt = 0): Promise<void> {
+  clearTimeout(onlineTimer);
+  await refreshQuietly();
+  const pause = onlinePauses[attempt];
+  if (pause === undefined || !navigator.onLine || (await readStatus())?.problem !== 'offline') return;
+  clearTimeout(onlineTimer);
+  onlineTimer = setTimeout(() => void refreshOnline(attempt + 1), pause);
+}
+
 /** Один раз за запуск. Приложение может стоять открытым днями, поэтому обновляется и при возвращении к окну. */
 export function startCampus(): void {
   if (!getPlatform().campus.available) return;
@@ -250,5 +281,6 @@ export function startCampus(): void {
     if (document.visibilityState === 'visible') void refreshQuietly();
   };
   document.addEventListener('visibilitychange', refresh);
+  window.addEventListener('online', () => void refreshOnline());
   refresh();
 }
