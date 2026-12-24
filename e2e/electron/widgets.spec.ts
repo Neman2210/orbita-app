@@ -328,6 +328,7 @@ for (const [palette, scene] of Object.entries(palettes)) {
     await seedExternalEvents(view, campusWeek(toIsoDate(new Date())));
     await openSettings(view);
     await view.getByText(palette, { exact: true }).click();
+    await view.evaluate(() => window.orbita?.desktop.widgets.setLook({ background: 'glass' }));
     for (const [title, id] of [
       ['Следующая пара', 'campus-lesson'],
       ['Расписание', 'campus-schedule'],
@@ -345,7 +346,6 @@ for (const [palette, scene] of Object.entries(palettes)) {
     // Самое прозрачное стекло и самый большой размер.
     const schedule = await findWidget(app, 'campus-schedule');
     await placed(view, 'Расписание').getByText('Огромный').click();
-    await view.getByText('Стекло', { exact: true }).last().click();
     await view.getByRole('slider', { name: 'Плотность подложки' }).fill('65');
     await expect(schedule.locator('main')).toHaveAttribute('data-size', 'XL');
     await expect.poll(() => schedule.locator('main').evaluate((main) => main.style.getPropertyValue('--backing'))).toBe('65%');

@@ -328,6 +328,8 @@ for (const [name, scene] of Object.entries({ ночь: nightScene, день: day
     await setScreen(app);
     await expect.poll(() => app.windows().length).toBe(8);
     const view = mainPage(app);
+    // Раньше первого показа базы ещё нет: тест создал бы свою, пустую, и ждал бы бесконечно.
+    await expect(view.locator('main h1')).toBeVisible();
     await seedExternalEvents(view, campusWeek(toIsoDate(new Date())));
     await openSettings(view);
 

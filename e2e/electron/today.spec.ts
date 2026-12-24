@@ -68,7 +68,9 @@ test('включить, отодвинуть край, перезапустит�
   const smaller = await drag(app, today, 'today', 'resize', -300, -200);
   await today.mouse.up();
   await expectBounds(app, 'today', smaller);
-  await today.getByRole('button', { name: 'Готово' }).click();
+  const panel = app.windows().find((page) => page.url().includes('/widget/panel?'));
+  if (!panel) throw new Error('Нет панели правки');
+  await panel.getByRole('button', { name: 'Готово' }).click();
   await expect(today.getByRole('group', { name: 'Правка: Сегодня' })).toHaveCount(0);
 
   // То же с клавиатуры из настроек.
@@ -301,7 +303,12 @@ for (const [palette, scene] of Object.entries(palettes)) {
         },
         { width, height },
       );
-      if (name === '1920') await view.evaluate(() => window.orbita?.desktop.widgets.add('today', 'XL', false));
+      if (name === '1920') {
+        await view.evaluate(async () => {
+          await window.orbita?.desktop.widgets.setLook({ background: 'glass' });
+          await window.orbita?.desktop.widgets.add('today', 'XL', false);
+        });
+      }
       const today = await findWidget(app, 'today');
       // При масштабе Windows 125% размер округляется на пиксель.
       const near = ([w, h]: readonly [number, number]) => Math.abs(w - width) <= 1 && Math.abs(h - height) <= 1;

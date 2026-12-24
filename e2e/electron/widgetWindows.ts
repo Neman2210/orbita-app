@@ -36,10 +36,10 @@ export const boundsOf = (app: ElectronApplication, id: string): Promise<Bounds |
     `/widget/${id}?`,
   );
 
-/** При масштабе Windows 125% место и размер округляются на пиксель. */
+/** При масштабе Windows 125% место и размер округляются на пиксель-два, у разных окон по-своему. */
 export async function expectBounds(app: ElectronApplication, id: string, expected: Bounds) {
   const near = (actual: Bounds | undefined) =>
-    actual !== undefined && (['x', 'y', 'width', 'height'] as const).every((key) => Math.abs(actual[key] - expected[key]) <= 1);
+    actual !== undefined && (['x', 'y', 'width', 'height'] as const).every((key) => Math.abs(actual[key] - expected[key]) <= 2);
   await expect
     .poll(async () => {
       const actual = await boundsOf(app, id);
