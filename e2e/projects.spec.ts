@@ -421,7 +421,11 @@ test('виджет во всех размерах и отдельным окно
   for (const [size, [width, height]] of Object.entries(sizes)) {
     await page.setViewportSize({ width, height });
     await page.goto(`/widget/projects-stats?size=${size}`);
-    await expect(page.locator('main li').first()).toContainText('128');
+    const first = page.locator('main li').first();
+    await expect(first).toContainText('128');
+    // Во всех размерах, кроме маленького, видны все цифры источника.
+    await expect(first.getByText('форки')).toBeVisible({ visible: size !== 'S' });
+    await expect(first.getByText('issues и PR')).toBeVisible({ visible: size !== 'S' });
     const spill = await page.locator('main > section').evaluate((card) => {
       const outer = card.getBoundingClientRect();
       const list = card.querySelector('ul')?.getBoundingClientRect() ?? outer;
@@ -434,6 +438,48 @@ test('виджет во всех размерах и отдельным окно
     await page.screenshot({ path: `${shots}/widget-${size}-${name}.png` });
     expect(spill).toBe(0);
     await check(page, `виджет ${size}`);
+  }
+});
+
+test('виджет: крупные цифры YouTube и текст ошибки не обрезаны', async ({ page }) => {
+  await withApi(page);
+  await openSeeded(page, undefined, 2);
+  const [first, second] = (await dump(page)).projects ?? [];
+  const own = (ref: string) => ({ sources: [{ type: 'youtube', ref }] });
+  await put(page, 'projects', [{ ...first, ...own('@orbital-demo') }, { ...second, ...own('@quiet') }]);
+  const state = (error: string | null, values: Record<string, number>) => ({
+    name: 'Канал', url: 'https://www.youtube.com/@x', values, hidden: [], items: [], fetchedAt: Date.now(), attemptAt: Date.now(),
+    error: error && { kind: error, retryAt: null },
+  });
+  const show = (subscribers: number, views: number) =>
+    put(page, 'deviceSettings', [{ key: 'projects.cache', value: { pauses: {}, sources: {
+      'youtube:@orbital-demo': state(null, { subscribers, views, videos: 1234 }), 'youtube:@quiet': state('key', { subscribers, views, videos: 7 }),
+    } } }]);
+  for (const [subscribers, views] of [[18, 420], [47_600, 1_234_567], [1_200_000_000, 47_600_000_000]] as const) {
+    await show(subscribers, views);
+    for (const [size, width, height] of [['M', 364, 298], ['M', 358, 270], ['M', 288, 270], ['L', 490, 402], ['XL', 742, 402]] as const) {
+      await page.setViewportSize({ width, height });
+      await page.goto(`/widget/projects-stats?size=${size}`);
+      const rows = page.locator('main li');
+      await expect(rows).toHaveCount(2);
+      const cut = await rows.evaluateAll((items) =>
+        items.flatMap((row) => {
+          const shown = [...row.querySelectorAll<HTMLElement>('strong, span')].filter((one) => one.children.length === 0 && one.getBoundingClientRect().width > 1);
+          const boxes = [...row.querySelectorAll('strong')].map((one) => {
+            const range = document.createRange();
+            range.selectNodeContents(one);
+            return range.getBoundingClientRect();
+          }).filter(({ width: own }) => own > 0).sort((a, b) => a.left - b.left);
+          const right = row.getBoundingClientRect().right;
+          return [
+            ...boxes.filter((box, index) => box.right > (boxes[index + 1]?.left ?? right + 1) - 1).map(() => `цифры: ${row.textContent}`),
+            ...(row.hasAttribute('data-trouble') ? shown.filter((one) => one.scrollWidth > one.clientWidth + 1 && one.closest('[class*=trouble]')).map((one) => `ошибка: ${one.textContent}`) : []),
+          ];
+        }),
+      );
+      await page.screenshot({ path: `${shots}/big-${subscribers}-${size}-${width}-${device(page)}.png` });
+      expect({ size, width, subscribers, cut }).toEqual({ size, width, subscribers, cut: [] });
+    }
   }
 });
 
