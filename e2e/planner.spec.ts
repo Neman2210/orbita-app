@@ -17,11 +17,17 @@ const dialog = (page: Page) => page.getByRole('dialog');
 const block = (page: Page, name: RegExp) => page.locator('[data-item]').filter({ visible: true }).and(page.getByRole('button', { name }));
 const day = (page: Page, name: string) => page.getByRole('group', { name, exact: true });
 
+/** Окно остаётся открытым для следующего дела, закрывает его «Готово». */
+async function finish(page: Page) {
+  await dialog(page).getByRole('button', { name: 'Готово' }).click();
+  await expect(dialog(page)).toHaveCount(0);
+}
+
 async function quickAdd(page: Page, text: string) {
   await page.getByRole('button', { name: /^Добавить/ }).first().click();
   await dialog(page).getByLabel('Что сделать').fill(text);
   await dialog(page).getByRole('button', { name: 'Добавить' }).click();
-  await expect(dialog(page)).toHaveCount(0);
+  await finish(page);
 }
 
 async function center(target: Locator) {
@@ -89,7 +95,7 @@ test.describe('строка обычными словами', () => {
 
     await field.fill('стоматолог вт 16:00');
     await field.press('Enter');
-    await expect(dialog(page)).toHaveCount(0);
+    await finish(page);
     await quickAdd(page, 'зал каждый пн ср пт 7:00');
     await quickAdd(page, 'купить цветы без даты');
 
@@ -104,6 +110,42 @@ test.describe('строка обычными словами', () => {
     await expect(slot(page, 'today-inbox')).not.toContainText('без даты');
     await page.reload();
     await expect(slot(page, 'today-inbox')).toContainText('купить цветы');
+  });
+
+  test('несколько дел подряд: окно не закрывается, лишнее отменяется, «Готово» закрывает', async ({ page }) => {
+    await openApp(page);
+    const plan = slot(page, 'today-plan');
+    await plan.getByRole('button', { name: 'Новое дело' }).click();
+    const field = dialog(page).getByLabel('Что сделать');
+    const list = dialog(page).getByRole('list', { name: 'Добавлено' });
+    await expect(field).toBeFocused();
+    await expect(dialog(page).getByRole('button', { name: 'Готово' })).toHaveCount(0);
+    // Печатаем без мыши: поле очищается, фокус остаётся.
+    for (const text of ['Купить хлеб', 'Врач 18:00']) {
+      await page.keyboard.type(text);
+      await page.keyboard.press('Enter');
+      await expect(field).toHaveValue('');
+      await expect(field).toBeFocused();
+    }
+    await field.fill('Лишнее');
+    await dialog(page).getByRole('button', { name: 'Добавить' }).click();
+    await expect(field).toBeFocused();
+    await expect(list.getByRole('listitem')).toHaveCount(3);
+    await expect(list.getByRole('listitem').first()).toContainText('Лишнее');
+    await expectAccessible(page);
+    await page.screenshot({ path: `test-results/add-many-${isPhone(page) ? 'phone' : 'pc'}.png` });
+    await list.getByRole('button', { name: 'Отменить: Лишнее' }).click();
+    await expect(list.getByRole('listitem')).toHaveCount(2);
+    await expect(field).toBeFocused();
+    // Полная форма возвращает к начатому списку.
+    await field.fill('Отчёт завтра');
+    await dialog(page).getByRole('button', { name: 'Подробнее' }).click();
+    await dialog(page).getByRole('button', { name: 'Сохранить' }).click();
+    await expect(list.getByRole('listitem')).toHaveCount(2);
+    await finish(page);
+    await expect(plan).toContainText('Купить хлеб');
+    await expect(plan).toContainText('Врач');
+    await expect(plan).not.toContainText('Лишнее');
   });
 
   test('из строки можно перейти к полной форме', async ({ page }) => {
@@ -130,6 +172,7 @@ test.describe('строка обычными словами', () => {
     await dialog(page).getByLabel('Что сделать').fill('Купить хлеб');
     await expect(dialog(page)).toContainText('Сегодня');
     await page.keyboard.press('Enter');
+    await finish(page);
     await expect(plan).toContainText('Купить хлеб');
     await expect(inbox).not.toContainText('Купить хлеб');
 
@@ -137,6 +180,7 @@ test.describe('строка обычными словами', () => {
     await dialog(page).getByLabel('Что сделать').fill('Выучить гитару');
     await expect(dialog(page)).toContainText('Без даты, останется в мыслях');
     await page.keyboard.press('Enter');
+    await finish(page);
     await expect(inbox).toContainText('Выучить гитару');
     await expect(plan).not.toContainText('Выучить гитару');
 
@@ -164,7 +208,7 @@ test.describe('строка обычными словами', () => {
     await dialog(page).getByLabel('Что сделать').fill('Купить хлеб');
     await page.clock.setSystemTime(new Date('2026-12-23T19:01:00Z'));
     await page.keyboard.press('Enter');
-    await expect(dialog(page)).toHaveCount(0);
+    await finish(page);
     await openApp(page, '/week?date=2026-12-24');
     await page.getByRole('button', { name: 'Добавить', exact: true }).click();
     await dialog(page).getByLabel('Что сделать').fill('Проверка');
@@ -195,7 +239,7 @@ test.describe('строка обычными словами', () => {
     await dialog(page).getByLabel('Что сделать').fill('Позвонить маме');
     await expect(dialog(page)).toContainText('Сегодня');
     await page.keyboard.press('Enter');
-    await expect(dialog(page)).toHaveCount(0);
+    await finish(page);
     await openApp(page, '/week?add=quick');
     await dialog(page).getByLabel('Что сделать').fill('Мысль');
     await expect(dialog(page)).toContainText('Без даты');
@@ -379,6 +423,7 @@ test.describe('сегодня', () => {
     await slot(page, 'today-inbox').getByRole('button', { name: 'Записать мысль' }).click();
     await dialog(page).getByLabel('Что сделать').fill('позвонить маме');
     await page.keyboard.press('Enter');
+    await finish(page);
     await expect(slot(page, 'today-inbox')).toContainText('позвонить маме');
     await top3.getByRole('button', { name: /^Место 1/ }).click();
     await dialog(page).getByRole('button', { name: /позвонить маме/ }).click();
@@ -441,6 +486,7 @@ test.describe('сегодня', () => {
     await plan.getByRole('button', { name: 'Новое дело' }).click();
     await dialog(page).getByLabel('Что сделать').fill('обед сегодня 13:00');
     await page.keyboard.press('Enter');
+    await finish(page);
     await expect(plan.getByRole('button', { name: /^обед, 13:00–14:00/ })).toBeAttached();
     await expect(plan.getByRole('button', { name: /^Введение в телескопы/ })).toBeAttached();
     await expect(plan).toContainText('осталось 3');
@@ -584,7 +630,7 @@ test('заполненный день: кнопки на телефоне не �
     await slot(page, 'today-plan').getByRole('button', { name: 'Новое дело' }).click();
     await dialog(page).getByLabel('Что сделать').fill(text);
     await page.keyboard.press('Enter');
-    await expect(dialog(page)).toHaveCount(0);
+    await finish(page);
   }
   await expect(slot(page, 'today-plan').getByRole('button', { name: /с прошлых дней/ })).toBeVisible();
   if (!isPhone(page)) {
@@ -748,6 +794,7 @@ test('виджет в отдельном окне: правка живая, фо
   await fresh.getByRole('dialog').getByLabel('Что сделать').fill('Купить хлеб');
   await expect(fresh.getByRole('dialog')).toContainText('Сегодня');
   await fresh.keyboard.press('Enter');
+  await fresh.getByRole('dialog').getByRole('button', { name: 'Готово' }).click();
   await expect(fresh.getByRole('dialog')).toHaveCount(0);
 });
 
