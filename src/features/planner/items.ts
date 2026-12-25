@@ -159,7 +159,7 @@ const isLesson = ({ source, kind }: ExternalEvent) => source === 'campus' && (ki
 
 export const canMark = (item: PlanItem): boolean => item.kind === 'task' || isLesson(item.event);
 
-/** Чем занятие названо в отметках. Они уходят в синхронизацию, поэтому вместо данных кампуса необратимый id. */
+/** Чем занятие названо в отметках. Они уходят в синхронизацию, поэтому вместо названия и номера занятия только хеш. */
 export const lessonMarkId = ({ id }: Pick<ExternalEvent, 'id'>): string => deriveId('lesson', id);
 
 export function eventItems(events: readonly ExternalEvent[], marks: readonly TaskOccurrence[]): EventItem[] {
