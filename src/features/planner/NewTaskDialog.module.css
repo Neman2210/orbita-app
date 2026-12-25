@@ -1,0 +1,33 @@
+.added {
+  display: flex;
+  flex-direction: column;
+  margin-top: var(--s-3);
+}
+
+.added li {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: 46px;
+  padding: 4px 0;
+  border-top: 1px solid var(--line);
+}
+
+.what {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.title {
+  font-weight: 550;
+  line-height: 1.3;
+}
+
+.when {
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--text-2);
+}

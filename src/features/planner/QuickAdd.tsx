@@ -27,6 +27,12 @@ function whenText({ date, startTime, endTime, recurrence }: ParsedLine, today: s
 
 const draftFrom = ({ title, date, startTime, endTime, recurrence }: ParsedLine): TaskDraft => ({ ...emptyDraft, title, date, startTime, endTime, recurrence });
 
+export interface Added {
+  id: string;
+  title: string;
+  when: string;
+}
+
 /** Одна строка обычными словами. Под полем сразу видно, что получится, и только потом «Добавить». */
 export function QuickAdd({
   autoFocus,
@@ -34,6 +40,7 @@ export function QuickAdd({
   day = null,
   onDetails,
   onAdded,
+  onDone,
 }: {
   autoFocus?: boolean;
   day?: DefaultDay;
@@ -41,7 +48,10 @@ export function QuickAdd({
   primary?: boolean;
   /** Открыть полную форму с тем, что уже разобрано. */
   onDetails?: (draft: TaskDraft) => void;
-  onAdded?: () => void;
+  /** Добавленное показывает само окно: общее сообщение осталось бы под ним. */
+  onAdded?: (task: Added) => void;
+  /** Закончить: кнопка на месте «Добавить», пока поле пустое. Недописанное дело так не потерять. */
+  onDone?: (() => void) | undefined;
 }) {
   const now = useNow();
   const today = toIsoDate(now);
@@ -64,12 +74,19 @@ export function QuickAdd({
     const task = await attempt(() => createTask(draftFrom(saved)));
     setSaving(false);
     if (!task) return;
-    setText('');
-    showToast({
-      text: `Добавлено: ${saved.title}. ${whenText(saved, toIsoDate(new Date()))}`,
-      action: { label: 'Отменить', onSelect: () => void attempt(() => repos.tasks.softDelete(task.id)) },
-    });
-    onAdded?.();
+    // Пока дело сохранялось, могли начать печатать следующее.
+    setText((current) => (current === text ? '' : current));
+    const when = whenText(saved, toIsoDate(new Date()));
+    if (onAdded) {
+      onAdded({ id: task.id, title: saved.title, when });
+      // Кнопка «Добавить» исчезла вместе с текстом, а писать дальше нужно сразу.
+      field.current?.focus();
+    } else {
+      showToast({
+        text: `Добавлено: ${saved.title}. ${when}`,
+        action: { label: 'Отменить', onSelect: () => void attempt(() => repos.tasks.softDelete(task.id)) },
+      });
+    }
   };
 
   return (
@@ -87,7 +104,7 @@ export function QuickAdd({
         ref={field}
         value={text}
         maxLength={300}
-        enterKeyHint="done"
+        enterKeyHint={onAdded ? 'next' : 'done'}
         onChange={(event) => setText(event.target.value)}
       />
       <div aria-live="polite" className={cx(!isEmpty && styles.preview, !isEmpty && problem && styles.bad)}>
@@ -108,8 +125,21 @@ export function QuickAdd({
               Подробнее
             </Button>
           )}
-          <Button type="submit" variant={primary ? 'primary' : 'secondary'} disabled={problem !== null || isSaving}>
+          <Button
+            type="submit"
+            variant={primary ? 'primary' : 'secondary'}
+            disabled={problem !== null || isSaving}
+            // Фокус остаётся в поле, иначе на iPhone после каждого дела пряталась бы клавиатура.
+            onPointerDown={(event) => event.preventDefault()}
+          >
             Добавить
+          </Button>
+        </div>
+      )}
+      {isEmpty && onDone && (
+        <div className={styles.buttons}>
+          <Button variant="primary" onClick={onDone}>
+            Готово
           </Button>
         </div>
       )}
