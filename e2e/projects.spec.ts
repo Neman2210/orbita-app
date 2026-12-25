@@ -421,7 +421,11 @@ test('виджет во всех размерах и отдельным окно
   for (const [size, [width, height]] of Object.entries(sizes)) {
     await page.setViewportSize({ width, height });
     await page.goto(`/widget/projects-stats?size=${size}`);
-    await expect(page.locator('main li').first()).toContainText('128');
+    const first = page.locator('main li').first();
+    await expect(first).toContainText('128');
+    // Во всех размерах, кроме маленького, видны все цифры источника.
+    await expect(first.getByText('форки')).toBeVisible({ visible: size !== 'S' });
+    await expect(first.getByText('issues и PR')).toBeVisible({ visible: size !== 'S' });
     const spill = await page.locator('main > section').evaluate((card) => {
       const outer = card.getBoundingClientRect();
       const list = card.querySelector('ul')?.getBoundingClientRect() ?? outer;
