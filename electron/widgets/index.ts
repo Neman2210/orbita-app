@@ -15,10 +15,12 @@ import {
   type WidgetWindowState,
 } from '../../src/platform/types.ts';
 import { hidden } from '../desktop/env.ts';
-import { handle, handleWidget, markWidget } from '../ipc/guard.ts';
+import { setWidgetsItem } from '../desktop/tray.ts';
+import { handle, handleHideButton, handleWidget, markWidget } from '../ipc/guard.ts';
 import { appUrl } from '../origin.ts';
 import { widgetsEvent, widgetStateEvent } from '../shared/bridge.ts';
 import { glassFor, isMixed, useGlass } from './glass.ts';
+import { createHideButtons } from './hideButton.ts';
 import { allowFocus, createLayer, letGo } from './layer.ts';
 import {
   dragged,
@@ -35,6 +37,7 @@ import {
   withSize,
   type Screen,
 } from './places.ts';
+import { createShortcut } from './shortcut.ts';
 import { background, clear, initialLook, keepOldFile, maxWidgets, opacity, openStore, widgetName, widgetSize, type Item, type Saved } from './store.ts';
 import { createEditTools } from './tools.ts';
 
@@ -67,6 +70,8 @@ interface Live {
   start: Rectangle | null;
   /** Уже под остальными окнами. */
   placed: boolean;
+  /** Кладёт окно на стол. `null`: страница ещё не загрузилась или помощник не готов. */
+  show: (() => void) | null;
 }
 
 /** Окно, в котором печатают вместо страницы «Сегодня». */
@@ -93,12 +98,14 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
   let before: Saved['before'] = null;
   let typing: Typing | null = null;
   let editing = false;
+  /** Всё спрятано со стола. Пока так, ни одно окно с данными не показывается: это проверяет каждый показ. */
+  let concealed = false;
   let quitting = false;
 
   // Во время правки виджеты лежат поверх окон, а тот, где печатают, ведёт себя как обычное окно.
   const layer = createLayer(
-    () => (editing ? [] : inOrder().filter((window) => window.isVisible() && !(window.isFocused() && window.isFocusable()))),
-    () => !hidden && live.size > 0,
+    () => (editing ? [] : [...buttons.windows(), ...inOrder()].filter((window) => window.isVisible() && !(window.isFocused() && window.isFocusable()))),
+    () => !hidden && items.length > 0,
     // Подмена помощника нужна тестам, в собранном приложении её нет.
     { onBlocked: () => pushStates(), onLive: () => pushStates(), program: app.isPackaged ? undefined : process.env.ORBITA_WIDGET_SHELL },
   );
@@ -136,6 +143,7 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
     size: spotsNow().get(item.id)?.size ?? item.size,
     look: lookOf(item),
     editing,
+    hidden: concealed,
     canRestore: before !== null,
     background: pictureFor(bounds),
     wallpaper: wallpaperNow(),
@@ -151,6 +159,7 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
     size,
     look: pageLook(),
     editing: false,
+    hidden: concealed,
     canRestore: false,
     background: pictureFor(window.getBounds()),
     wallpaper: wallpaperNow(),
@@ -166,6 +175,8 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
       wallpaper: wallpaperNow(),
       canRestore: before !== null,
       blocked: layer.blocked(),
+      hidden: concealed,
+      shortcut: shortcut.state(),
       screens: screens.map(({ id, label, primary }, index) => ({
         id,
         title: `${label || `Монитор ${index + 1}`}${primary ? ' (основной)' : ''}`,
@@ -253,7 +264,7 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
       const current = items.find(({ id }) => id === item.id);
       return current ? urlOf(current, lookOf(current)) : null;
     });
-    const opened: Live = { window, widget: item.widget, start: null, placed: hidden };
+    const opened: Live = { window, widget: item.widget, start: null, placed: hidden, show: null };
     window.on('closed', () => {
       if (live.get(item.id)?.window === window) live.delete(item.id);
     });
@@ -269,19 +280,24 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
       if (editing) tools.raise();
     });
     const ready = () => {
-      if (!hidden) void layer.ready().then(show);
+      if (hidden) return;
+      void layer.ready().then(() => {
+        opened.show = show;
+        show();
+      });
     };
     // Страница ничего не рисует, пока не легла вниз, и `ready-to-show` от неё не дождаться.
     if (page) window.webContents.once('did-finish-load', ready);
     else window.once('ready-to-show', ready);
     const show = () => {
-      if (window.isDestroyed()) return;
+      if (window.isDestroyed() || concealed) return;
       window.showInactive();
       const now = items.find(({ id }) => id === item.id);
       placeWindow(window, (now && spotsNow().get(now.id)?.bounds) ?? bounds);
       if (editing) putOnTop();
       layer.sink();
       void layer.placed().then(() => {
+        if (concealed) return;
         opened.placed = true;
         if (!quitting) pushStates();
       });
@@ -301,6 +317,15 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
   }
 
   const tools = createEditTools(createFrame, placeWindow);
+  const buttons = createHideButtons(createFrame, placeWindow, layer);
+  const shortcut = createShortcut(() => {
+    // Сочетание держат: Windows повторяет его. Спрятать можно всегда, а обратно только новым нажатием.
+    const now = Date.now();
+    const held = now - pressedAt < 600;
+    pressedAt = now;
+    if (!concealed || !held) flip();
+  });
+  let pressedAt = 0;
   /** Монитор, где только что нажали «Править»: его панель сразу получает фокус, и работает Escape. */
   let startedOn: string | null = null;
 
@@ -313,6 +338,15 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
     const used = new Set([...spotsNow().values()].map(({ screen: { id } }) => id));
     tools.show(screensNow().filter(({ id }) => used.has(id)), startedOn);
     startedOn = null;
+  }
+
+  /** Кнопка «Скрыть виджеты» на каждом мониторе, где они есть. В правке вместо неё панель. */
+  function showButtons(): void {
+    const used = new Set([...spotsNow().values()].flatMap(({ screen: { id }, bounds }) => (bounds ? [id] : [])));
+    const all = screensNow();
+    buttons.show(editing ? [] : all.filter(({ id }) => used.has(id)), all);
+    setWidgetsItem(items.length > 0 ? { hidden: concealed, toggle: flip } : null);
+    shortcut.use(items.length > 0);
   }
 
   /** Поле ввода со страницы «Сегодня»: то же самое, но в окне, которому можно отдать фокус. */
@@ -332,7 +366,7 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
       typing.size = size;
       placeWindow(typing.window, bounds);
       pushStates();
-      if (!hidden) typing.window.show();
+      if (!hidden && !concealed) typing.window.show();
       return;
     }
     const url = () => urlOf({ widget, size: opened.size }, pageLook());
@@ -354,7 +388,7 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
       window.hide();
     });
     window.once('ready-to-show', () => {
-      if (!hidden) window.show();
+      if (!hidden && !concealed) window.show();
     });
     void window.loadURL(url()).catch(() => undefined);
   }
@@ -386,6 +420,8 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
         continue;
       }
       if (!current) {
+        // Спрятанному окно ни к чему: откроется, когда виджеты вернут.
+        if (concealed) continue;
         live.set(item.id, open(item, bounds));
         continue;
       }
@@ -396,6 +432,7 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
       }
     }
     showTools();
+    showButtons();
     pushStates();
     layer.sink();
   }
@@ -406,7 +443,7 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
       if (window) window.webContents.send(widgetStateEvent, stateOf(item, window.getBounds()));
     }
     typing?.window.webContents.send(widgetStateEvent, typingState(typing));
-    for (const panel of tools.panels()) panel.webContents.send(widgetStateEvent, panelState());
+    for (const panel of [...tools.panels(), ...buttons.windows()]) panel.webContents.send(widgetStateEvent, panelState());
     const main = getMainWindow();
     if (main && !main.isDestroyed()) main.webContents.send(widgetsEvent, listState());
   }
@@ -424,6 +461,7 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
     size: 'S',
     look,
     editing,
+    hidden: concealed,
     canRestore: before !== null,
     background: null,
     wallpaper: wallpaperNow(),
@@ -432,7 +470,7 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
 
   async function save(edit: (current: Saved) => Saved): Promise<void> {
     try {
-      ({ items, look, before } = await file.update((current) => ({ ...edit(current), version: 2 })));
+      ({ items, look, before } = await file.update((current) => ({ ...edit(current), version: 2, hidden: concealed })));
     } finally {
       // Не сохранилось: окна возвращаются туда, где стояли.
       if (!quitting) render();
@@ -451,6 +489,34 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
     });
     return fits ? done : noRoom(message);
   }
+
+  /** Прячет всё сразу, до записи на диск и до любых пересчётов. Окна остаются загруженными, поэтому вернуть их можно мгновенно. */
+  function conceal(): void {
+    concealed = true;
+    typing?.window.hide();
+    for (const current of live.values()) {
+      current.window.hide();
+      current.placed = hidden;
+    }
+    if (editing) setEditing(false);
+    else render();
+  }
+
+  function reveal(): void {
+    concealed = false;
+    // Снизу вверх: страница «Сегодня» первой, иначе она на миг накрыла бы виджеты.
+    for (const window of inOrder().reverse()) [...live.values()].find((one) => one.window === window)?.show?.();
+    render();
+  }
+
+  async function setHidden(next: boolean): Promise<void> {
+    if (next && items.length === 0) return;
+    if (next !== concealed) (next ? conceal : reveal)();
+    // Берётся то, что на столе сейчас: быстрые нажатия подряд кончаются последним.
+    await file.update((current) => ({ ...current, hidden: concealed }));
+  }
+  const saveFailed = () => console.error('Не удалось запомнить, что виджеты скрыты');
+  const flip = () => void setHidden(!concealed).catch(saveFailed);
 
   function setEditing(next: boolean): void {
     if (editing === next || (next && items.length === 0)) return;
@@ -501,6 +567,7 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
   handle('widgets:get', [], listState);
   handle('widgets:add', [widgetName, widgetSize, z.boolean()], (widget, size, everything) => {
     if (items.length >= maxWidgets) throw new Error('Виджетов слишком много');
+    if (concealed) void setHidden(false).catch(saveFailed);
     const main = getMainWindow();
     const near = main && String(screen.getDisplayMatching(main.getBounds()).id);
     return rearrange((current, screens) => {
@@ -545,7 +612,12 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
   handle('widgets:remove', [itemId], remove);
   handle('widgets:arrange', [], tidy);
   handle('widgets:restore', [], restore);
-  handle('widgets:set-editing', [z.boolean()], setEditing);
+  handle('widgets:set-editing', [z.boolean()], (next) => {
+    if (next && concealed) void setHidden(false).catch(saveFailed);
+    setEditing(next);
+  });
+  handle('widgets:set-hidden', [z.boolean()], setHidden);
+  handleHideButton('widget-button:set-hidden', [z.boolean()], setHidden);
 
   const own = (sender: WebContents): { item: Item; current: Live } => {
     for (const item of items) {
@@ -561,7 +633,7 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
   };
   handleWidget('widget:get', [], (sender) => {
     if (typing?.window.webContents === sender) return typingState(typing);
-    if (tools.isPanel(sender)) return panelState();
+    if (tools.isPanel(sender) || buttons.isButton(sender)) return panelState();
     const { item, current } = own(sender);
     return stateOf(item, current.window.getBounds());
   });
@@ -610,13 +682,13 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
     if (typing?.window.webContents === sender) return;
     const { item, current } = own(sender);
     if (isPage(item)) throw new Error('Страница «Сегодня» остаётся внизу');
-    if (editing) return;
+    if (editing || concealed) return;
     allowFocus(current.window);
     if (!hidden) current.window.focus();
   });
   handleWidget('widget:type', [tileSchema], (sender, tile) => {
     const { item, current } = own(sender);
-    if (editing || !isPage(item) || isPage(tile)) throw new Error('Печатают только со страницы «Сегодня»');
+    if (editing || concealed || !isPage(item) || isPage(tile)) throw new Error('Печатают только со страницы «Сегодня»');
     openTyping(current, tile);
   });
 
@@ -647,7 +719,7 @@ export async function startWidgets(getMainWindow: () => BrowserWindow | null): P
 
   try {
     const saved = await file.read();
-    ({ items, look, before } = saved);
+    ({ items, look, before, hidden: concealed } = saved);
     if (saved.version === 1 && items.length > 0) await adopt();
   } catch {
     console.error('Не удалось прочитать виджеты рабочего стола');

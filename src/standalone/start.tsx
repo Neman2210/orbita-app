@@ -21,6 +21,11 @@ export async function start() {
     const { EditPanel, DropShadow } = await import('./EditTools');
     return tool === 'panel' ? <EditPanel /> : <DropShadow />;
   }
+  if (tool === 'hide') {
+    document.title = 'Кнопка виджетов';
+    const { HideButton } = await import('./HideButton');
+    return <HideButton />;
+  }
   document.title = view.widget?.title ?? 'Виджет не найден';
   if (view.widget) await preload(view.widget.load);
   return <StandaloneWidget {...view} Widget={view.widget && lazyComponent(view.widget.load)} />;

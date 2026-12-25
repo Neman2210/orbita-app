@@ -52,7 +52,7 @@ export async function useFakeCampus(page: Page): Promise<FakeCampus> {
       desktop: {
         widgets: {
           get: () =>
-            Promise.resolve({ widgets: [], look: { background: 'app', opacity: 82, clear: null }, wallpaper: 'still', canRestore: false, screens: [], editing: false, blocked: false }),
+            Promise.resolve({ widgets: [], look: { background: 'app', opacity: 82, clear: null }, wallpaper: 'still', canRestore: false, screens: [], editing: false, blocked: false, hidden: false, shortcut: { keys: '', works: true } }),
           add: () => Promise.resolve({ ok: true }),
           update: () => Promise.resolve({ ok: true }),
           setLook: nothing,
@@ -61,6 +61,7 @@ export async function useFakeCampus(page: Page): Promise<FakeCampus> {
           shift: nothing,
           remove: nothing,
           setEditing: nothing,
+          setHidden: nothing,
           onChange: () => () => undefined,
         },
         widgetWindow: {
@@ -73,6 +74,7 @@ export async function useFakeCampus(page: Page): Promise<FakeCampus> {
           restore: nothing,
           focus: nothing,
           type: nothing,
+          setHidden: nothing,
           onState: () => () => undefined,
         },
         listInstalled: () => Promise.resolve([]),

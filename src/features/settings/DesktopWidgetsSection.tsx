@@ -4,7 +4,7 @@ import { useLocation } from 'react-router';
 import { modeTitles, useBackground } from '@/app/background/background';
 import { widgets } from '@/app/registry';
 import { sizeTitles } from '@/app/widgets/sizes';
-import { Button, IconButton, Menu, SegmentedControl, showToast, Slider } from '@/design';
+import { Button, IconButton, Menu, SegmentedControl, showToast, Slider, Toggle } from '@/design';
 import {
   getPlatform,
   todayPage,
@@ -68,7 +68,7 @@ export default function DesktopWidgetsSection() {
   }, [ready, hash]);
 
   if (!api || !state) return null;
-  const { widgets: placed, screens, editing, blocked, look, wallpaper, canRestore } = state;
+  const { widgets: placed, screens, editing, blocked, look, wallpaper, canRestore, hidden, shortcut } = state;
   const today = placed.find(({ widget }) => widget === todayPage);
   const row = (item: DesktopWidget) => <PlacedWidget key={item.id} item={item} look={look} wallpaper={wallpaper} screens={screens} api={api} />;
   const add = (id: string, size: DesktopWidgetSize) =>
@@ -90,6 +90,18 @@ export default function DesktopWidgetsSection() {
       <p>Лежат под окнами, прямо на обоях. Работают, пока «Орбита» открыта или остаётся в трее.</p>
       {blocked && placed.length > 0 && (
         <p role="status">Виджеты пока не могут появиться: Windows не дала запустить помощника. «Орбита» попробует снова.</p>
+      )}
+      {placed.length > 0 && (
+        <Toggle
+          label="Скрыть все виджеты"
+          hint={
+            shortcut.works
+              ? `Остаются чистые обои. Из любой программы: ${shortcut.keys}. На столе это кнопка у нижнего угла экрана.`
+              : `Сочетание ${shortcut.keys} занято другой программой и не работает. Скрыть можно здесь, кнопкой у нижнего угла экрана и в меню трея.`
+          }
+          checked={hidden}
+          onChange={(next) => run(api.setHidden(next))}
+        />
       )}
       <div className={styles.actions}>
         {!today && (

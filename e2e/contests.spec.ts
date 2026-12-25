@@ -53,7 +53,7 @@ async function withSites(page: Page, sites: Sites = demoSites(today)): Promise<v
       desktop: {
         widgets: {
           get: () =>
-            Promise.resolve({ widgets: [], look: { background: 'app', opacity: 82, clear: null }, wallpaper: 'still', canRestore: false, screens: [], editing: false, blocked: false }),
+            Promise.resolve({ widgets: [], look: { background: 'app', opacity: 82, clear: null }, wallpaper: 'still', canRestore: false, screens: [], editing: false, blocked: false, hidden: false, shortcut: { keys: '', works: true } }),
           add: () => Promise.resolve({ ok: true }),
           update: () => Promise.resolve({ ok: true }),
           setLook: ok,
@@ -62,6 +62,7 @@ async function withSites(page: Page, sites: Sites = demoSites(today)): Promise<v
           shift: ok,
           remove: ok,
           setEditing: ok,
+          setHidden: ok,
           onChange: () => () => undefined,
         },
         widgetWindow: {
@@ -74,6 +75,7 @@ async function withSites(page: Page, sites: Sites = demoSites(today)): Promise<v
           restore: ok,
           focus: ok,
           type: ok,
+          setHidden: ok,
           onState: () => () => undefined,
         },
         pickProgram: () => Promise.resolve(null),

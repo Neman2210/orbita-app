@@ -166,7 +166,8 @@ test('поле ввода: печатают в окне поверх карто�
   await typing.keyboard.type('позвон');
   await field.click();
   await expect(input).toHaveValue('позвон');
-  expect(app.windows()).toHaveLength(3);
+  // Ещё страница и кнопка «Скрыть виджеты».
+  expect(app.windows()).toHaveLength(4);
   // Виджетом рабочего стола оно не считается и уходит вместе со страницей.
   expect(await view.evaluate(async () => (await window.orbita?.desktop.widgets.get())?.widgets.length)).toBe(1);
   await openSettings(view);
@@ -221,7 +222,7 @@ test('прав у страницы не больше, чем у виджета, 
   expect(await attempts(today)).toEqual([]);
   // Обычному виджету можно попросить фокус, а печатать в чужом окне нельзя.
   expect(await attempts(widget)).toEqual(['фокус']);
-  expect(app.windows()).toHaveLength(3);
+  expect(app.windows()).toHaveLength(4);
 
   await today.evaluate(() => {
     location.href = '/settings';

@@ -212,6 +212,8 @@ export async function openSpareDesktop(userData: string, args: string[] = [], en
     env: {
       ...inherited,
       ORBITA_USER_DATA: userData,
+      // Сочетание клавиш у Windows одно на всех: у владельца его не отбираем.
+      ORBITA_NO_SHORTCUT: '1',
       ORBITA_WALLPAPER: '',
       ORBITA_SPARE_COMMAND: [electron, noCampus, ...args, '.'].map((part) => `"${part}"`).join(' '),
       ORBITA_SPARE_FOLDER: folder,
