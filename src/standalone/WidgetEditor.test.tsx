@@ -5,7 +5,7 @@ import type { WidgetWindowApi, WidgetWindowState } from '@/platform';
 import { WidgetEditor } from './WidgetEditor';
 
 const failed = 'Не получилось сохранить. Попробуй ещё раз.';
-const state: WidgetWindowState = { placed: true, typing: false, size: 'M', look: { background: 'app', opacity: 85, clear: null }, editing: true, canRestore: false, background: null, wallpaper: 'still', covered: [] };
+const state: WidgetWindowState = { placed: true, typing: false, size: 'M', look: { background: 'app', opacity: 85, clear: null }, editing: true, hidden: false, canRestore: false, background: null, wallpaper: 'still', covered: [] };
 const api = {
   get: vi.fn<WidgetWindowApi['get']>(),
   drag: vi.fn<WidgetWindowApi['drag']>(),
@@ -16,6 +16,7 @@ const api = {
   restore: vi.fn<WidgetWindowApi['restore']>(),
   focus: vi.fn<WidgetWindowApi['focus']>(),
   type: vi.fn<WidgetWindowApi['type']>(),
+  setHidden: vi.fn<WidgetWindowApi['setHidden']>(),
   onState: () => () => undefined,
 };
 

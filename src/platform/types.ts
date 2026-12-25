@@ -191,6 +191,10 @@ export interface DesktopWidgetsState {
   editing: boolean;
   /** Windows не даёт запустить помощника порядка окон: виджеты не показаны, попытки продолжаются. */
   blocked: boolean;
+  /** Всё со стола спрятано, осталась только кнопка. Помнится и после перезапуска. */
+  hidden: boolean;
+  /** Сочетание клавиш, которое прячет и возвращает виджеты. `works: false`: его заняла другая программа. */
+  shortcut: { keys: string; works: boolean };
 }
 
 /** Сдвиг или изменение размера: мышью в пикселях экрана, стрелкой в клетках сетки. */
@@ -216,7 +220,10 @@ export interface DesktopWidgetsApi {
   restore(): Promise<void>;
   shift(id: string, shift: WidgetShift): Promise<void>;
   remove(id: string): Promise<void>;
+  /** Включение сначала возвращает спрятанные виджеты, `add` тоже. */
   setEditing(editing: boolean): Promise<void>;
+  /** Спрятать со стола все виджеты и страницу «Сегодня» на всех мониторах или вернуть. */
+  setHidden(hidden: boolean): Promise<void>;
   onChange: (listener: (state: DesktopWidgetsState) => void) => () => void;
 }
 
@@ -229,6 +236,8 @@ export interface WidgetWindowState {
   size: DesktopWidgetSize;
   look: WidgetLook;
   editing: boolean;
+  /** Все виджеты спрятаны. Нужно кнопке: она одна остаётся на столе. */
+  hidden: boolean;
   canRestore: boolean;
   /** Картинка Windows под окном. `null`: ещё не прочитана, обои живые или в Windows выключены эффекты прозрачности. */
   background: BackgroundState | null;
@@ -272,6 +281,8 @@ export interface WidgetWindowApi {
    * Поэтому печатают в обычном окне того же виджета, которое встаёт ровно поверх его карточки.
    */
   type(tile: TypingTile): Promise<void>;
+  /** Только для кнопки «Скрыть виджеты» на рабочем столе. */
+  setHidden(hidden: boolean): Promise<void>;
   onState: (listener: (state: WidgetWindowState) => void) => () => void;
 }
 

@@ -6,7 +6,7 @@ type Handler = (event: unknown, ...args: unknown[]) => Promise<unknown>;
 const handlers = vi.hoisted(() => new Map<string, Handler>());
 vi.mock('electron', () => ({ ipcMain: { handle: (channel: string, run: Handler) => handlers.set(channel, run) } }));
 
-const { handle, handleWidget, markWidget } = await import('./guard.ts');
+const { handle, handleHideButton, handleWidget, markHideButton, markWidget } = await import('./guard.ts');
 
 /** Окно и его главный кадр. */
 function windowAt(url: string) {
@@ -59,6 +59,29 @@ it('каналы окна виджета главному окну закрыт�
   await expect(call(widget, 'widget:resize', 'M', 'лишнее')).rejects.toThrow('Неверные аргументы');
   await call(widget, 'widget:resize', 'M');
   expect(run).toHaveBeenCalledExactlyOnceWith(widget.sender, 'M');
+});
+
+it('скрыть всё может только кнопка, и больше она ничего не может', async () => {
+  const button = windowAt('app://orbita/widget/hide');
+  markWidget(button.sender as never);
+  markHideButton(button.sender as never);
+  const run = vi.fn();
+  handleHideButton('widget-button:set-hidden', [z.boolean()], run);
+  await expect(call(widget, 'widget-button:set-hidden', true)).rejects.toThrow(refused);
+  await expect(call(main, 'widget-button:set-hidden', true)).rejects.toThrow(refused);
+  await expect(call(button, 'widget-button:set-hidden', 'да')).rejects.toThrow('Неверные аргументы');
+  await call(button, 'widget-button:set-hidden', true);
+  expect(run).toHaveBeenCalledExactlyOnceWith(true);
+
+  handle('widgets:set-hidden', [z.boolean()], run);
+  handle('launcher:open-item', [z.string()], run);
+  handle('app:open-section', [z.string()], run);
+  handleWidget('widget:finish-editing', [], run);
+  for (const [channel, value] of [['widgets:set-hidden', false], ['launcher:open-item', 'x'], ['app:open-section', '/today'], ['widget:finish-editing']] as const) {
+    await expect(call(button, channel, value), channel).rejects.toThrow(refused);
+  }
+  await expect(call(widget, 'widgets:set-hidden', false)).rejects.toThrow(refused);
+  expect(run).toHaveBeenCalledOnce();
 });
 
 it('чужая страница и вложенный кадр отклоняются', async () => {

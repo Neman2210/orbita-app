@@ -11,9 +11,10 @@ test.describe.configure({ timeout: 180_000 });
 const first = 'Топ-3';
 const second = 'Привычки';
 const panel = 'Правка виджетов';
+const hideTitle = 'Кнопка виджетов';
 /** Без главного окна «Орбиты»: оно здесь обычное активное окно. */
 const order = (windows: string[]) =>
-  windows.filter((title) => !title.includes('Орбита'));
+  windows.filter((title) => !title.includes('Орбита') && !title.startsWith(hideTitle));
 
 function saveWidgets(userData: string, withToday = false) {
   const item = (digit: string, widget: string, y: number) => ({
@@ -58,6 +59,15 @@ const helpersOf = (pid: number) =>
 const isRemoved = (userData: string) => {
   try {
     rmSync(userData, { recursive: true, force: true });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const isRemovedFile = (path: string) => {
+  try {
+    rmSync(path, { force: true });
     return true;
   } catch {
     return false;
@@ -277,6 +287,103 @@ test('страница «Сегодня» всегда ниже виджетов
   await expect.poll(() => isRemoved(userData)).toBe(true);
 });
 
+test('кнопка прячет всё разом, и ничто не показывает спрятанное: стол, Проводник, правки, перезапуск', async ({ userData }) => {
+  saveWidgets(userData, true);
+  const rest = ['первое', 'второе'];
+  const own = [first, second, 'Сегодня'];
+  // Кнопка тут нужна: с ней видно весь стол целиком.
+  const all = (windows: string[]) => windows.filter((title) => !title.includes('Орбита'));
+  const sees = async (desktop: SpareDesktop, expected: string[], within = 5_000) =>
+    expect.poll(async () => all(await desktop.send('look')), { timeout: within, intervals: [50] }).toEqual(expected);
+  const find = async (userData: string) => {
+    const { browser, view } = await mainPage(userData);
+    const page = (id: string) => browser.contexts()[0]?.pages().find((one) => one.url().includes(`/widget/${id}?`));
+    await expect.poll(() => page('hide') !== undefined).toBe(true);
+    const button = page('hide');
+    if (!button) throw new Error('Нет кнопки');
+    return { browser, view, page, button };
+  };
+
+  let desktop = await openSpareDesktop(userData, ['--remote-debugging-port=0']);
+  try {
+    await sees(desktop, [...rest, hideTitle, ...own, 'стол'], 90_000);
+    const { browser, view, button, page } = await find(userData);
+    // Нажатие мышью фокус кнопке не даёт и наверх её не ставит.
+    expect(['3', '4']).toContain((await desktop.send(`touch ${hideTitle}`))[0]);
+    const press = (name: string) => button.getByRole('button', { name }).dispatchEvent('click', { detail: 1 });
+    await press('Скрыть виджеты');
+    const clean = [...rest, hideTitle, 'стол'];
+    await sees(desktop, clean, 1_000);
+
+    // Win+D, перезапуск Проводника, мониторы, правки из приложения.
+    await desktop.send('raise');
+    await sees(desktop, [hideTitle, 'стол', ...rest], 1_000);
+    await desktop.send('lower');
+    await sees(desktop, clean, 1_000);
+    await desktop.send('restart');
+    await sees(desktop, clean, 3_000);
+    const quiet = desktop.send(`watch ${first},стол,3000`);
+    await view.evaluate(async () => {
+      const api = window.orbita?.desktop.widgets;
+      await api?.setLook({ opacity: 70 });
+      const widget = (await api?.get())?.widgets.find((one) => one.widget === 'today-top3');
+      if (widget) await api?.update(widget.id, { size: 'M' });
+      await api?.arrange();
+      await api?.restore();
+    });
+    // Просьбы самих виджетов спрятанное тоже не поднимают.
+    await page('today-top3')?.evaluate(() => window.orbita?.desktop.widgetWindow.focus());
+    expect((await quiet)[1]).toBe('0');
+    await sees(desktop, clean, 0);
+
+    await press('Показать виджеты');
+    await sees(desktop, [...rest, hideTitle, ...own, 'стол']);
+    await expect(page('today')?.locator('main') ?? button.locator('main')).toHaveAttribute('data-placed', 'true');
+
+    // Спрятали посреди правки: панели тоже нет. Правка при спрятанных возвращает всё.
+    await view.evaluate(() => window.orbita?.desktop.widgets.setEditing(true));
+    await expect.poll(async () => all(await desktop.send('look'))[0]).toBe(`${panel}*`);
+    await view.evaluate(() => window.orbita?.desktop.widgets.setHidden(true));
+    await sees(desktop, clean);
+    await view.evaluate(() => window.orbita?.desktop.widgets.setEditing(true));
+    await expect.poll(async () => all(await desktop.send('look')).slice(0, 4).sort()).toEqual([`${panel}*`, ...own.map((title) => `${title}*`)].sort());
+    await view.evaluate(() => window.orbita?.desktop.widgets.setHidden(true));
+    await sees(desktop, clean);
+    await browser.close();
+  } finally {
+    process.kill(desktop.pid);
+    await desktop.close();
+  }
+
+  // Приложение убили, но спрятанное так и осталось спрятанным с первой секунды.
+  await expect.poll(() => isRemovedFile(join(userData, 'DevToolsActivePort')), { timeout: 10_000 }).toBe(true);
+  desktop = await openSpareDesktop(userData, ['--remote-debugging-port=0']);
+  try {
+    const seen = new Set<string>();
+    await expect
+      .poll(
+        async () => {
+          const now = all(await desktop.send('look'));
+          now.forEach((title) => seen.add(title.replace('*', '')));
+          return now;
+        },
+        { timeout: 90_000, intervals: [20] },
+      )
+      .toEqual([...rest, hideTitle, 'стол']);
+    expect([...seen].filter((title) => own.includes(title))).toEqual([]);
+    const { browser, view, page } = await find(userData);
+    expect(own.length).toBe(3);
+    for (const id of ['today', 'today-top3', 'goals-habits']) expect(page(id), id).toBeUndefined();
+    await view.evaluate(() => window.orbita?.desktop.widgets.setHidden(false));
+    await sees(desktop, [...rest, hideTitle, ...own, 'стол'], 20_000);
+    await browser.close();
+  } finally {
+    process.kill(desktop.pid);
+    await desktop.close();
+  }
+  await expect.poll(() => isRemoved(userData)).toBe(true);
+});
+
 test('страница «Сегодня» одна, без виджетов: под окнами и над поднятым столом', async ({ userData }) => {
   saveWidgets(userData, true);
   const file = join(userData, 'widgets.json');
@@ -306,7 +413,7 @@ test('помощник не запускается: виджетов на сто
     const message = view.getByText('Виджеты пока не могут появиться: Windows не дала запустить помощника.');
     await expect(message).toBeVisible({ timeout: 60_000 });
     // Страницы виджетов загружены, а окна всё равно не показаны.
-    await expect.poll(() => browser.contexts()[0]?.pages().filter((page) => page.url().includes('/widget/')).length).toBe(2);
+    await expect.poll(() => browser.contexts()[0]?.pages().filter((page) => page.url().includes('/widget/')).length).toBe(3);
     await new Promise((done) => setTimeout(done, 3_000));
     await settles(desktop, 'look', ['первое', 'второе', 'стол'], 0);
 

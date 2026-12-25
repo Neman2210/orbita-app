@@ -74,6 +74,7 @@ export interface Channels {
   'widgets:shift': { args: [id: string, shift: WidgetShift]; result: void };
   'widgets:remove': { args: [id: string]; result: void };
   'widgets:set-editing': { args: [editing: boolean]; result: void };
+  'widgets:set-hidden': { args: [hidden: boolean]; result: void };
   'widget:get': { args: []; result: WidgetWindowState };
   'widget:drag': { args: [shift: WidgetShift, done: boolean]; result: void };
   'widget:resize': { args: [size: DesktopWidgetSize]; result: ActionResult };
@@ -83,6 +84,7 @@ export interface Channels {
   'widget:restore': { args: []; result: void };
   'widget:focus': { args: []; result: void };
   'widget:type': { args: [tile: TypingTile]; result: void };
+  'widget-button:set-hidden': { args: [hidden: boolean]; result: void };
   'secrets:is-persistent': { args: []; result: boolean };
   'secrets:get': { args: [key: string]; result: string | null };
   'secrets:set': { args: [key: string, value: string]; result: void };
@@ -98,6 +100,8 @@ export interface Channels {
 export type Channel = keyof Channels;
 /** Каналы окна виджета о самом себе. */
 export type WidgetChannel = Extract<Channel, `widget:${string}`>;
+/** Канал кнопки «Скрыть виджеты» на рабочем столе. */
+export type ButtonChannel = Extract<Channel, `widget-button:${string}`>;
 
 /** Сообщение main → главное окно: открыть раздел. */
 export const sectionEvent = 'app:section';

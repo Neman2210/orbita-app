@@ -42,7 +42,7 @@ const { createJsonFile } = await import('./jsonFile.ts');
 const { setCloseToTray, watchClosing } = await import('./closing.ts');
 const { commandFor, isExistingProgram, isProgramPath } = await import('./programs.ts');
 const { matchBuiltins, parseStartApps } = await import('./startApps.ts');
-const { initTray, trayMenu } = await import('./tray.ts');
+const { initTray, setWidgetsItem, trayMenu } = await import('./tray.ts');
 
 describe('файл main', () => {
   const schema = z.object({ count: z.number() });
@@ -226,6 +226,19 @@ describe('автозапуск и трей', () => {
     expect(getAutostart()).toBe(false);
     login.getLoginItemSettings.mockReturnValue({ openAtLogin: true, launchItems: [] });
     expect(getAutostart()).toBe(true);
+  });
+
+  it('скрыть и показать виджеты можно из трея, пока они есть', () => {
+    const toggle = vi.fn();
+    const find = (label: string) => trayMenu(vi.fn(), vi.fn()).find((item) => item.label === label);
+    setWidgetsItem({ hidden: false, toggle });
+    (find('Скрыть виджеты')?.click as (() => void) | undefined)?.();
+    expect(toggle).toHaveBeenCalledOnce();
+    setWidgetsItem({ hidden: true, toggle });
+    expect(find('Показать виджеты')).toBeDefined();
+    expect(find('Скрыть виджеты')).toBeUndefined();
+    setWidgetsItem(null);
+    expect(find('Показать виджеты')).toBeUndefined();
   });
 
   it('в меню трея есть окно, поведение крестика, автозапуск и настоящий выход', () => {
