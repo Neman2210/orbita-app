@@ -69,7 +69,7 @@ function rowsOf(projects: readonly Project[], cache: SourcesCache, byProject: Re
         const value = main.current.kind === 'value' ? main.current.value : null;
         const points = lastDays(main.points, today, shownDays);
         const change = changeOf(lastDays(main.points, today, 8));
-        const note = state?.error ? errorWord[state.error.kind] : change ? `${formatChange(change.by, true)} за неделю` : '';
+        const note = state?.error ? errorWord[state.error.kind] : change && change.by !== 0 ? `${formatChange(change.by, true)} за неделю` : '';
         const others = metrics.flatMap(({ metric, current }) => (metric !== main.metric && current.kind === 'value' ? [{ metric, value: current.value }] : []));
         return [{ id: `${project.id}:${key}`, project, adapter, metric: main.metric, value, others, points, note, isTrouble: Boolean(state?.error) }];
       }),
