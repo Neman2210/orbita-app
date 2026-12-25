@@ -394,6 +394,45 @@ test.describe('сегодня', () => {
     await expect(slot(page, 'today-plan')).toContainText('позвонить маме');
   });
 
+  test('занятие отмечается, отметка переживает новое расписание и перезагрузку', async ({ page }) => {
+    await openApp(page);
+    await seedExternalEvents(page, campusWeek('2026-12-23'));
+    const plan = slot(page, 'today-plan');
+    const box = plan.getByRole('checkbox', { name: 'Сделано: Введение в телескопы' }).first();
+    await box.locator('..').click();
+    await expect(box).toBeChecked();
+    // Кампус присылает то же расписание заново.
+    await seedExternalEvents(page, campusWeek('2026-12-23'));
+    await expect(box).toBeChecked();
+    await page.reload();
+    await expect(box).toBeChecked();
+    await expect(plan.getByRole('checkbox', { name: 'Сделано: Ғарыш тарихы' }).first()).not.toBeChecked();
+    await expectAccessible(page);
+    await box.locator('..').click();
+    await expect(box).not.toBeChecked();
+    await page.reload();
+    await expect(box).not.toBeChecked();
+  });
+
+  test('занятие отмечается и в своём окне: в маленьком виджете и на «Неделе» круга нет', async ({ page }) => {
+    await openApp(page, '/week');
+    await seedExternalEvents(page, campusWeek('2026-12-23'));
+    await block(page, /^Введение в телескопы/).first().click();
+    await dialog(page).getByText('Сделано', { exact: true }).click();
+    await expect(dialog(page).getByRole('checkbox', { name: 'Сделано' })).toBeChecked();
+    await expectAccessible(page);
+    await page.keyboard.press('Escape');
+    await expect(block(page, /^Введение в телескопы.*сделано/)).toHaveCount(1);
+    await goTo(page, 'Сегодня');
+    const box = slot(page, 'today-plan').getByRole('checkbox', { name: 'Сделано: Введение в телескопы' });
+    await expect(box).toBeChecked();
+    // Срок отмечает сам кампус.
+    await openApp(page, '/week');
+    await block(page, /^Эссе о спутниках/).first().click();
+    await expect(dialog(page)).toContainText('Взято из кампуса');
+    await expect(dialog(page).getByRole('checkbox')).toHaveCount(0);
+  });
+
   test('план дня: дела вместе с парами, «сейчас» по Алматы', async ({ page }) => {
     await openApp(page);
     await seedExternalEvents(page, campusWeek('2026-12-23'));
