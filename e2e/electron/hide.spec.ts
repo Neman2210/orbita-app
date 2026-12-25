@@ -111,6 +111,22 @@ test('новый виджет и правка сначала возвращаю�
   await app.close();
 });
 
+test('закрытая кнопка открывается заново и скрывать не мешает', async ({ app, view, userData }) => {
+  await openSettings(view);
+  await addWidget(app, view, 'Топ-3', 'today-top3');
+  const closed = (await hideButton(app)).waitForEvent('close');
+  await app.evaluate(({ BrowserWindow, screen }) => {
+    BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().includes('/widget/hide?'))?.destroy();
+    screen.emit('display-metrics-changed');
+  });
+  await closed;
+  await expect.poll(() => ids(app)).toEqual(['hide', 'today-top3', 'главное']);
+  const button = await hideButton(app);
+  await button.getByRole('button', { name: 'Скрыть виджеты' }).click();
+  await expect(toggle(view)).toBeChecked();
+  await expect.poll(() => saved(userData)).toBe(true);
+});
+
 test('право скрывать только у кнопки, других прав у неё нет', async ({ app, view }) => {
   await openSettings(view);
   const widget = await addWidget(app, view, 'Топ-3', 'today-top3');

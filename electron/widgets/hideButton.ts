@@ -45,9 +45,13 @@ export function createHideButtons(
   const buttons = new Map<string, BrowserWindow>();
   const url = appUrl('/widget/hide?transparent=1');
 
-  const open = (bounds: Rectangle): BrowserWindow => {
+  const open = (id: string, bounds: Rectangle): BrowserWindow => {
     const window = createFrame(bounds, false, () => url);
     markHideButton(window.webContents);
+    // Отменённый выход успевает закрыть кнопку: следующая раскладка откроет её заново.
+    window.on('closed', () => {
+      if (buttons.get(id) === window) buttons.delete(id);
+    });
     window.once('ready-to-show', () => {
       if (hidden) return;
       void layer.ready().then(() => {
@@ -75,7 +79,7 @@ export function createHideButtons(
         const bounds = buttonBounds(area, screens);
         const known = buttons.get(area.id);
         if (known) placeWindow(known, bounds);
-        else buttons.set(area.id, open(bounds));
+        else buttons.set(area.id, open(area.id, bounds));
       }
     },
   };
