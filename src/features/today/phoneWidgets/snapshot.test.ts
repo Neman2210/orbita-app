@@ -1,12 +1,12 @@
 import { expect, it } from 'vitest';
-import { externalEventSchema, repos, externalEvents, campusCache, type ExternalEvent, type Task, type TaskOccurrence } from '@/data';
+import { externalEventSchema, repos, taskOccurrenceId, externalEvents, campusCache, type ExternalEvent, type Task, type TaskOccurrence } from '@/data';
 import { nextLesson } from '@/features/campus/engine';
 import { campusNow, toIsoDate } from '@/lib/date';
 import type { NoteCards } from '@/features/notes';
 import { sectionOf, widgetSections } from '@/platform/ios/links';
 import cases from '../../../../ios/App/Rules/Tests/RulesTests/widgets.json';
 import { dayTitle } from '../../planner/dates';
-import { eventItem, timeText } from '../../planner/items';
+import { eventItem, lessonMarkId, timeText } from '../../planner/items';
 import { buildContent, fitContent, maxBytes, readContent, type Snapshot, type SnapshotContent } from './snapshot';
 
 /**
@@ -52,6 +52,23 @@ it('в снимке нет описаний, преподавателей и с�
   const text = JSON.stringify(build());
   expect(text).not.toMatch(/Этого текста|Лунина|example\.com|campus:a|Скрытый/);
   expect(JSON.stringify(build().events)).not.toMatch(/00000000|"id"/);
+});
+
+it('отмеченное занятие в снимке сделано, даже через месяц и после полуночи', async () => {
+  const at = new Date('2026-12-23T04:20:00Z');
+  const lesson = (externalId: string, date: string, kind: 'lecture' | 'exam', startTime: string, endTime: string) => ({ externalId, title: externalId, date, kind, startTime, endTime });
+  await externalEvents.replaceRange('campus', { from: '2026-12-01', to: '2027-02-01', kinds: ['lecture', 'exam'] }, [
+    lesson('пара', '2026-12-23', 'lecture', '10:00', '11:00'), lesson('другая', '2026-12-23', 'lecture', '12:00', '13:00'),
+    lesson('ночная', '2026-12-22', 'lecture', '23:00', '01:00'), lesson('экзамен', '2027-01-15', 'exam', '10:00', '12:00'),
+  ]);
+  for (const [id, date] of [['пара', '2026-12-23'], ['ночная', '2026-12-22'], ['экзамен', '2027-01-15']] as const) {
+    const taskId = lessonMarkId({ id: `campus:${id}` });
+    await repos.taskOccurrences.upsert(taskOccurrenceId(taskId, date), { taskId, date, status: 'done' });
+  }
+  const done = (await readContent(at)).events.map((event) => [event.title, event.done ?? false]);
+  expect(Object.fromEntries(done)).toEqual({ пара: true, другая: false, ночная: true, экзамен: true });
+  await externalEvents.clear('campus');
+  for (const { id } of await repos.taskOccurrences.list()) await repos.taskOccurrences.softDelete(id);
 });
 
 it('следующая пара та же, что в разделе «Кампус»', () => {

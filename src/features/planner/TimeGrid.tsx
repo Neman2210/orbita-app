@@ -5,7 +5,7 @@ import { cx } from '@/lib/cx';
 import { formatDayMonth, formatWeekday, formatWeekdayShort, fromMinutes, parseIsoDate, type IsoDate } from '@/lib/date';
 import type { Nudge, Placement } from './actions';
 import { dayTitle, minutesInDay, timeRange } from './dates';
-import { byStart, detailText, findOverlaps, isUnclear, itemColor, itemName, layoutDay, timeText, type PlanItem, type TaskItem } from './items';
+import { byStart, canMark, detailText, findOverlaps, isUnclear, itemColor, itemName, itemSwatch, layoutDay, timeText, type PlanItem, type TaskItem } from './items';
 import styles from './TimeGrid.module.css';
 import { useGridDrag, type DragView } from './useGridDrag';
 import { isPast, type Clock } from './usePlan';
@@ -141,7 +141,7 @@ export function TimeGrid({
   const card = (item: PlanItem, { style, isShort, isWide, hasMore, clash }: { style?: CSSProperties; isShort?: boolean; isWide?: boolean; hasMore?: boolean; clash?: PlanItem[] | undefined }) => {
     const isTask = item.kind === 'task';
     const isTimed = item.start !== null;
-    const canCheck = isTask && !compact && isWide !== false;
+    const canCheck = canMark(item) && !compact && isWide !== false;
     return (
       <div
         key={item.key}
@@ -187,7 +187,7 @@ export function TimeGrid({
             hideLabel
             label={`Сделано: ${item.title}`}
             className={styles.check}
-            color={item.task.color ?? undefined}
+            color={itemSwatch(item)}
             checked={item.done}
             onChange={(done) => planner.toggle(item, done)}
           />

@@ -1,17 +1,20 @@
 import { ExternalLink } from 'lucide-react';
-import { Button, Dialog, showToast } from '@/design';
+import { useState } from 'react';
+import { Button, Checkbox, Dialog, showToast } from '@/design';
 import { getPlatform } from '@/platform';
+import { attempt, setLessonDone } from './actions';
 import { dayTitle } from './dates';
 import styles from './EventDialog.module.css';
-import { findOverlaps, kindTitles, statusOf, timeText, type EventItem, type PlanItem } from './items';
+import { canMark, findOverlaps, kindTitles, statusOf, timeText, type EventItem, type PlanItem } from './items';
 import { useClock } from './usePlan';
 
 const sourceTitles = { campus: 'кампуса', contests: 'раздела «Конкурсы»' } as const;
 
-/** Пара, экзамен или срок: только посмотреть. */
+/** Пара, экзамен или срок: посмотреть, а занятие ещё и отметить. Там, где круг не помещается, отмечают здесь. */
 export function EventDialog({ item, around, onClose }: { item: EventItem; around: readonly PlanItem[]; onClose: () => void }) {
   const { campus } = useClock();
   const { event } = item;
+  const [done, setDoneShown] = useState(item.done);
   const { url } = event;
   const facts: [string, string | undefined][] = [
     ['Что', kindTitles[event.kind]],
@@ -40,6 +43,17 @@ export function EventDialog({ item, around, onClose }: { item: EventItem; around
         )
       }
     >
+      {canMark(item) && (
+        <Checkbox
+          label="Сделано"
+          className={styles.done}
+          checked={done}
+          onChange={(next) => {
+            setDoneShown(next);
+            void attempt(() => setLessonDone(item, next));
+          }}
+        />
+      )}
       <dl className={styles.facts}>
         {facts.map(
           ([name, value]) =>

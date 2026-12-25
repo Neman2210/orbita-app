@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { Button, Dialog, showToast, type ToastOptions } from '@/design';
-import { attempt, bringToday, draftOf, emptyDraft, moveTask, nudged, nudgeTask, setDone, type Nudge, type Placement, type Scope, type TaskDraft, type Top3Slot } from './actions';
+import { attempt, bringToday, draftOf, emptyDraft, moveTask, nudged, nudgeTask, setItemDone, type Nudge, type Placement, type Scope, type TaskDraft, type Top3Slot } from './actions';
 import { AllCarried } from './CarriedList';
 import { dayTitle } from './dates';
 import { EventDialog } from './EventDialog';
@@ -42,7 +42,7 @@ export interface Planner {
   showCarried: () => void;
   /** Дело прошлого дня на сегодня, с отменой. */
   bringToday: (item: TaskItem) => void;
-  toggle: (item: TaskItem, done: boolean) => void;
+  toggle: (item: PlanItem, done: boolean) => void;
   /** Перенос мышью и пальцем. `null`: отменили или не вышло. */
   move: (item: TaskItem, to: Placement) => Promise<Moved | null>;
   /** Перенос стрелками. */
@@ -78,7 +78,7 @@ export function usePlanner(around: readonly PlanItem[] = []): Planner {
     void attempt(() => moveTask(item, to, scope)).then((key) => settle(key === null ? null : { key, place: to }));
   };
 
-  const toggle = (item: TaskItem, done: boolean) => void attempt(() => setDone(item, done));
+  const toggle = (item: PlanItem, done: boolean) => void attempt(() => setItemDone(item, done));
   const showCarried = () => setOpened({ kind: 'carried' });
   const toToday = async (item: TaskItem) => {
     const moved = await attempt(() => bringToday(item.task.id, clock.today, clock.minutes));

@@ -1,8 +1,8 @@
 import type { CSSProperties } from 'react';
 import { Checkbox } from '@/design';
 import { cx } from '@/lib/cx';
-import { attempt, setDone } from './actions';
-import { byStart, detailText, findOverlaps, itemColor, itemName, timeText, type PlanItem } from './items';
+import { attempt, setItemDone } from './actions';
+import { byStart, canMark, detailText, findOverlaps, itemColor, itemName, itemSwatch, timeText, type PlanItem } from './items';
 import { kindIcons } from './kindIcons';
 import styles from './PlanList.module.css';
 import { isPast, type Clock } from './usePlan';
@@ -35,19 +35,19 @@ export function PlanList({
             style={{ '--tone': itemColor(item) } as CSSProperties}
           >
             <span className={styles.time}>{time === 'до полуночи' ? '24:00' : (item.kind === 'event' ? item.event.startTime : item.task.startTime)}</span>
-            {Icon ? (
-              <span className={styles.icon}>
-                <Icon size={18} aria-hidden />
-              </span>
+            {canMark(item) ? (
+              <Checkbox
+                hideLabel
+                label={`Сделано: ${item.title}`}
+                color={itemSwatch(item)}
+                checked={item.done}
+                onChange={(done) => void attempt(() => setItemDone(item, done))}
+              />
             ) : (
-              item.kind === 'task' && (
-                <Checkbox
-                  hideLabel
-                  label={`Сделано: ${item.title}`}
-                  color={item.task.color ?? undefined}
-                  checked={item.done}
-                  onChange={(done) => void attempt(() => setDone(item, done))}
-                />
+              Icon && (
+                <span className={styles.icon}>
+                  <Icon size={18} aria-hidden />
+                </span>
               )
             )}
             <button type="button" className={styles.open} onClick={() => onOpen(item)}>
