@@ -103,12 +103,12 @@ export default function ProjectsWidget({ size }: WidgetProps) {
       {rows && rows.length > 0 && (
         <FitList columns={size === 'XL' && rows.length > 6 ? 2 : 1} className={cx(styles.list, size === 'S' && styles.small)}>
           {rows.slice(0, limits[size]).map(({ id, project, adapter, metric, value, others, points, note, isTrouble }) => (
-            <li key={id} style={toneOf(project)}>
+            <li key={id} style={toneOf(project)} data-trouble={isTrouble || undefined}>
               <span className={styles.what}>
                 <span className={styles.title}>{project.title}</span>
                 <span className={styles.metric}>
-                  {size === 'S' ? metric.short : adapter.title}
-                  {note && size !== 'S' && <span className={cx(isTrouble && styles.trouble)}>, {note}</span>}
+                  {/* Откуда цифры, видно по их подписям, поэтому изменение и ошибка важнее названия источника. */}
+                  {size === 'S' ? metric.short : note ? <span className={cx(isTrouble && styles.trouble)}>{note}</span> : adapter.title}
                 </span>
               </span>
               {size !== 'S' && (
