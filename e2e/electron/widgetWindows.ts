@@ -20,6 +20,16 @@ export async function findWidget(app: ElectronApplication, id: string): Promise<
   return page;
 }
 
+/** Кнопка «Скрыть виджеты». Мониторов в тестах бывает два, порядок окон не важен. */
+export async function hideButton(app: ElectronApplication): Promise<Page> {
+  const find = () => app.windows().find((page) => page.url().includes('/widget/hide?'));
+  await expect.poll(() => find() !== undefined).toBe(true);
+  const page = find();
+  if (!page) throw new Error('Нет кнопки');
+  await expect(page.getByRole('button')).toBeVisible();
+  return page;
+}
+
 export async function addWidget(app: ElectronApplication, view: Page, title: string, id: string): Promise<Page> {
   await view.getByRole('button', { name: 'Добавить виджет' }).click();
   await view.getByRole('menuitem', { name: title, exact: true }).click();

@@ -55,6 +55,7 @@ const bridge: OrbitaBridge = {
       arrange: () => call('widgets:arrange'),
       restore: () => call('widgets:restore'),
       setEditing: (editing) => call('widgets:set-editing', editing),
+      setHidden: (hidden) => call('widgets:set-hidden', hidden),
       onChange: subscribe(widgetsEvent),
     },
     widgetWindow: {
@@ -67,6 +68,7 @@ const bridge: OrbitaBridge = {
       restore: () => call('widget:restore'),
       focus: () => call('widget:focus'),
       type: (tile) => call('widget:type', tile),
+      setHidden: (hidden) => call('widget-button:set-hidden', hidden),
       onState: subscribe(widgetStateEvent),
     },
     pickProgram: (itemId) => call('launcher:pick-program', itemId),

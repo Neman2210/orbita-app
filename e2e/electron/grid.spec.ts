@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ElectronApplication, Page } from '@playwright/test';
 import { toIsoDate } from '../../src/lib/date.ts';
@@ -40,7 +40,7 @@ const boxes = (app: ElectronApplication): Promise<Record<string, Bounds>> =>
     Object.fromEntries(
       BrowserWindow.getAllWindows().flatMap((window) => {
         const id = /\/widget\/([a-z0-9-]+)\?/.exec(window.webContents.getURL())?.[1];
-        return id && id !== 'panel' && id !== 'shadow' ? [[id, window.getBounds()]] : [];
+        return id && id !== 'panel' && id !== 'shadow' && id !== 'hide' ? [[id, window.getBounds()]] : [];
       }),
     ),
   );
@@ -76,7 +76,7 @@ test('прежний файл переходит в сетку и остаётс
   const before = oldFile(userData);
   const app = await launch(userData);
   await app.firstWindow();
-  await expect.poll(() => app.windows().length).toBe(8);
+  await expect.poll(() => app.windows().length).toBe(9);
   await setScreen(app);
   await expect.poll(() => isEven(app)).toBe(true);
   expect(readFileSync(join(userData, 'widgets.before-grid.json'), 'utf8')).toBe(before);
@@ -116,7 +116,7 @@ test('прежний файл переходит в сетку и остаётс
   // Второй запуск прежний файл не трогает.
   const again = await launch(userData);
   await again.firstWindow();
-  await expect.poll(() => again.windows().length).toBe(8);
+  await expect.poll(() => again.windows().length).toBe(9);
   expect(readFileSync(join(userData, 'widgets.before-grid.json'), 'utf8')).toBe(before);
   await again.close();
 });
@@ -418,7 +418,7 @@ for (const [name, scene] of Object.entries({ ночь: nightScene, день: day
     const app = await launch(userData, [], { ORBITA_WALLPAPER: wallpaper });
     await app.firstWindow();
     await setScreen(app);
-    await expect.poll(() => app.windows().length).toBe(8);
+    await expect.poll(() => app.windows().length).toBe(9);
     const view = mainPage(app);
     // Раньше первого показа базы ещё нет: тест создал бы свою, пустую, и ждал бы бесконечно.
     await expect(view.locator('main h1')).toBeVisible();
@@ -445,6 +445,7 @@ for (const [name, scene] of Object.entries({ ночь: nightScene, день: day
         window.destroy();
         return image;
       }, `<div style="position:relative;width:1920px;height:1080px;overflow:hidden;background:url(data:image/png;base64,${picture.toString('base64')}) 0 0/1920px 1080px">${parts.join('')}</div>`);
+      mkdirSync('test-results/preview', { recursive: true });
       writeFileSync(`test-results/preview/grid-${name}-${title}.png`, Buffer.from(canvas, 'base64'));
     };
 

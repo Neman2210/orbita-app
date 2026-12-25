@@ -61,6 +61,8 @@ export const storeSchema = z
         .slice(0, maxWidgets),
     ),
     look: z.object({ background, opacity, clear: clear.default(null) }).catch(initialLook),
+    /** Всё спрятано со стола. */
+    hidden: z.boolean().catch(false),
     /** Места до «Разложить ровно». */
     before: beforeSchema.nullable().catch(null),
   })
@@ -72,7 +74,7 @@ export type Saved = z.output<typeof storeSchema>;
 
 /** Места и вид виджетов этого ПК. Не синхронизируются: мониторы у каждого компьютера свои. */
 export const openStore = (): JsonFile<Saved> =>
-  createJsonFile<Saved>(join(app.getPath('userData'), 'widgets.json'), storeSchema, { version: 2, items: [], look: initialLook, before: null });
+  createJsonFile<Saved>(join(app.getPath('userData'), 'widgets.json'), storeSchema, { version: 2, items: [], look: initialLook, hidden: false, before: null });
 
 /** Файл с местами в пикселях остаётся рядом. Уже отложенный не перезаписывается. */
 export async function keepOldFile(): Promise<void> {

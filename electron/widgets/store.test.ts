@@ -16,6 +16,13 @@ it('два виджета с одним id: остаётся первый, ис�
   ]);
 });
 
+it('спрятанное помнится, в прежних файлах всё показано', () => {
+  const file = { version: 2, items: [row(randomUUID())] };
+  expect(storeSchema.parse(file).hidden).toBe(false);
+  expect(storeSchema.parse({ ...file, hidden: true }).hidden).toBe(true);
+  expect(storeSchema.parse({ ...file, hidden: 'мусор' })).toMatchObject({ hidden: false, items: [{ widget: 'today-top3' }] });
+});
+
 it('страница «Сегодня» только одна', () => {
   const [a, b, c] = [randomUUID(), randomUUID(), randomUUID()];
   const { items } = storeSchema.parse({ items: [row(a, 'today'), row(b, 'today-plan'), row(c, 'today')] });

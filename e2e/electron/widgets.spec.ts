@@ -6,7 +6,7 @@ import { seedExternalEvents } from '../helpers.ts';
 import { button, fakeSupabase, signIn, status, synced } from '../syncSite.ts';
 import { expect, launch, test } from './helpers.ts';
 import { dayScene, nightScene, samplePicture } from './samplePicture.ts';
-import { addWidget, currentBounds, drag, expectBounds, findWidget, openSettings, placed, setScreen, setSecondScreen } from './widgetWindows.ts';
+import { addWidget, currentBounds, drag, expectBounds, findWidget, hideButton, openSettings, placed, setScreen, setSecondScreen } from './widgetWindows.ts';
 
 // Невидимое окно рисует около кадра в секунду, поэтому каждое нажатие занимает до двух секунд.
 test.describe.configure({ timeout: 240_000 });
@@ -17,6 +17,7 @@ test('добавить, перенести, растянуть, сменить �
   await openSettings(view);
   const widget = await addWidget(app, view, 'Топ-3', 'today-top3');
   await addWidget(app, view, 'Привычки', 'goals-habits');
+  await hideButton(app);
 
   // Отдельное служебное окно: без рамки, без кнопки на панели задач, нажатие его не активирует.
   const kind = await app.evaluate(({ BrowserWindow }) =>
@@ -34,7 +35,8 @@ test('добавить, перенести, растянуть, сменить �
         };
       }),
   );
-  expect(kind).toEqual(Array(2).fill({ framed: false, focusable: false, onTop: false, own: [false, false, false], parent: false }));
+  // Два виджета и кнопка «Скрыть виджеты».
+  expect(kind).toEqual(Array(3).fill({ framed: false, focusable: false, onTop: false, own: [false, false, false], parent: false }));
 
   // Соседи не лежат друг на друге.
   const [a, b] = [await currentBounds(app, 'today-top3'), await currentBounds(app, 'goals-habits')];
@@ -248,7 +250,7 @@ test('виджету недоступны кампус, ключи и настр
   });
   await widget.waitForTimeout(500);
   expect(widget.url()).toContain('/widget/launcher-quick');
-  expect(app.windows()).toHaveLength(2);
+  expect(app.windows()).toHaveLength(3);
 
   const campus = await addWidget(app, view, 'Задания кампуса', 'campus-tasks');
   await campus.getByRole('link', { name: 'Открыть кампус' }).click();

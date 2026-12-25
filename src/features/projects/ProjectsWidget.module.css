@@ -5,9 +5,11 @@
 .list li {
   display: flex;
   align-items: center;
-  gap: var(--s-3);
+  gap: var(--s-2);
   height: 54px;
   border-top: 1px solid var(--line);
+  /* Сколько цифр помещается, решает ширина строки: в «Огромном» они бывают в две колонки. */
+  container-type: inline-size;
 }
 
 .what {
@@ -37,16 +39,54 @@
 }
 
 .spark {
+  margin: 0 var(--s-2);
   flex: 0 1 max(76px, 18cqw);
   height: 26px;
 }
 
-.value {
+/* Обычные цифры стоят столбцами, а миллионам ячейка уступает место. */
+.cell {
+  display: flex;
   flex: none;
-  min-width: 52px;
-  font: 700 1.25rem / 1 var(--font);
+  flex-direction: column;
+  gap: 4px;
+  min-width: 62px;
   text-align: right;
+}
+
+.other .value {
+  /* По высоте строки главной цифры, чтобы подписи стояли ровно. */
+  font: 600 0.875rem / 1.25rem var(--font);
+  color: var(--text-2);
+}
+
+.name {
+  font-size: 0.6875rem;
+  line-height: 1.1;
+  color: var(--text-2);
   white-space: nowrap;
+}
+
+.value {
+  font: 700 1.25rem / 1 var(--font);
+  white-space: nowrap;
+}
+
+/* График уступает место цифрам. */
+@container (max-width: 459px) {
+  .spark {
+    display: none;
+  }
+  /* Ошибку важнее прочитать целиком, чем увидеть старые цифры. */
+  [data-trouble] .other {
+    display: none;
+  }
+}
+
+@container (max-width: 319px) {
+  .other {
+    display: none;
+  }
 }
 
 /* «Огромный» на телефоне высокий, но узкий: там одна колонка. */
@@ -70,7 +110,10 @@
   font-size: 0.75rem;
 }
 
-.small .value {
+.small .cell {
   min-width: 0;
+}
+
+.small .value {
   font-size: 1.125rem;
 }

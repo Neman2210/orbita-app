@@ -48,7 +48,7 @@ async function load(today: IsoDate) {
   return { projects, cache, byProject };
 }
 
-/** Главная цифра каждого источника. Скрытое число подписчиков уступает место следующему показателю. */
+/** Главная цифра каждого источника и остальные за ней. Скрытое число подписчиков уступает место следующему показателю. */
 function rowsOf(projects: readonly Project[], cache: SourcesCache, byProject: ReadonlyMap<string, MetricSnapshot[]>, today: IsoDate) {
   return projects
     .filter(({ status }) => status === 'active')
@@ -69,8 +69,9 @@ function rowsOf(projects: readonly Project[], cache: SourcesCache, byProject: Re
         const value = main.current.kind === 'value' ? main.current.value : null;
         const points = lastDays(main.points, today, shownDays);
         const change = changeOf(lastDays(main.points, today, 8));
-        const note = state?.error ? errorWord[state.error.kind] : change ? `${formatChange(change.by, true)} за неделю` : '';
-        return [{ id: `${project.id}:${key}`, project, adapter, metric: main.metric, value, points, note, isTrouble: Boolean(state?.error) }];
+        const note = state?.error ? errorWord[state.error.kind] : change && change.by !== 0 ? `${formatChange(change.by, true)} за неделю` : '';
+        const others = metrics.flatMap(({ metric, current }) => (metric !== main.metric && current.kind === 'value' ? [{ metric, value: current.value }] : []));
+        return [{ id: `${project.id}:${key}`, project, adapter, metric: main.metric, value, others, points, note, isTrouble: Boolean(state?.error) }];
       }),
     );
 }
@@ -101,13 +102,13 @@ export default function ProjectsWidget({ size }: WidgetProps) {
       )}
       {rows && rows.length > 0 && (
         <FitList columns={size === 'XL' && rows.length > 6 ? 2 : 1} className={cx(styles.list, size === 'S' && styles.small)}>
-          {rows.slice(0, limits[size]).map(({ id, project, metric, value, points, note, isTrouble }) => (
-            <li key={id} style={toneOf(project)}>
+          {rows.slice(0, limits[size]).map(({ id, project, adapter, metric, value, others, points, note, isTrouble }) => (
+            <li key={id} style={toneOf(project)} data-trouble={isTrouble || undefined}>
               <span className={styles.what}>
                 <span className={styles.title}>{project.title}</span>
                 <span className={styles.metric}>
-                  {metric.short}
-                  {note && size !== 'S' && <span className={cx(isTrouble && styles.trouble)}>, {note}</span>}
+                  {/* Откуда цифры, видно по их подписям, поэтому изменение и ошибка важнее названия источника. */}
+                  {size === 'S' ? metric.short : note ? <span className={cx(isTrouble && styles.trouble)}>{note}</span> : adapter.title}
                 </span>
               </span>
               {size !== 'S' && (
@@ -115,16 +116,26 @@ export default function ProjectsWidget({ size }: WidgetProps) {
                   <Sparkline points={points} today={today} />
                 </span>
               )}
-              <strong className={styles.value}>
-                {value === null ? (
-                  <>
-                    <span aria-hidden>–</span>
-                    <span className="visually-hidden">нет данных</span>
-                  </>
-                ) : (
-                  formatShort(value)
-                )}
-              </strong>
+              <span className={styles.cell}>
+                <strong className={styles.value}>
+                  {value === null ? (
+                    <>
+                      <span aria-hidden>–</span>
+                      <span className="visually-hidden">нет данных</span>
+                    </>
+                  ) : (
+                    formatShort(value)
+                  )}
+                </strong>
+                {size !== 'S' && <span className={styles.name}>{metric.short}</span>}
+              </span>
+              {size !== 'S' &&
+                others.map((other) => (
+                  <span key={other.metric.id} className={cx(styles.cell, styles.other)}>
+                    <strong className={styles.value}>{formatShort(other.value)}</strong>
+                    <span className={styles.name}>{other.metric.short}</span>
+                  </span>
+                ))}
             </li>
           ))}
         </FitList>

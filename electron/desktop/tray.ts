@@ -6,10 +6,20 @@ import { hidden } from './env.ts';
 
 let tray: Tray | undefined;
 
+/** Пункт «Скрыть виджеты». Есть, только пока на рабочем столе есть что прятать. */
+let widgetsItem: { hidden: boolean; toggle: () => void } | null = null;
+let refreshTray: () => void = () => undefined;
+export function setWidgetsItem(next: typeof widgetsItem): void {
+  const changed = next?.hidden !== widgetsItem?.hidden;
+  widgetsItem = next;
+  if (changed) refreshTray();
+}
+
 export function trayMenu(showWindow: (path?: string) => void, refresh: () => void): MenuItemConstructorOptions[] {
   return [
     { label: 'Открыть «Орбиту»', click: () => showWindow() },
     { label: 'Виджеты на рабочем столе', click: () => showWindow('/settings#desktop-widgets') },
+    ...(widgetsItem ? [{ label: widgetsItem.hidden ? 'Показать виджеты' : 'Скрыть виджеты', click: widgetsItem.toggle }] : []),
     { type: 'separator' },
     {
       label: 'Оставаться в трее при закрытии окна',
@@ -39,6 +49,7 @@ export function trayMenu(showWindow: (path?: string) => void, refresh: () => voi
  */
 export async function initTray(showWindow: (path?: string) => void): Promise<boolean> {
   const refresh = () => tray?.setContextMenu(Menu.buildFromTemplate(trayMenu(showWindow, refresh)));
+  refreshTray = refresh;
   await initClosing(refresh);
   if (hidden) return true;
   try {

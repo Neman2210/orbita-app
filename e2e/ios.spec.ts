@@ -276,6 +276,7 @@ test('«+» в виджете: окно с курсором, дело без д�
   for (const url of ['orbita://open/today/new?text=Взлом', 'orbita://open/today/new/', 'orbita://open/today/new#x']) await openLink(page, url);
   await expect(field).toHaveValue('Купить хлеб');
   await page.keyboard.press('Enter');
+  await dialog.getByRole('button', { name: 'Готово' }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page).toHaveURL(/\/today$/);
   await expect(page.locator('main [data-widget="today-plan"]')).toContainText('Купить хлеб');
@@ -294,6 +295,7 @@ test('галочка из виджета доходит до приложени�
   await openApp(page, '/today/new');
   await page.getByRole('dialog').getByLabel('Что сделать').fill('Купить хлеб');
   await page.keyboard.press('Enter');
+  await page.getByRole('dialog').getByRole('button', { name: 'Готово' }).click();
   await expect.poll(last).toMatchObject({ tasks: [{ title: 'Купить хлеб' }] });
   const { id = '', day = '' } = last()?.tasks[0] ?? {};
   const box = page.locator('main [data-widget="today-plan"]').getByRole('checkbox', { name: 'Сделано: Купить хлеб' });
