@@ -1,4 +1,4 @@
-import type { ExternalEvent, ExternalEventKind, SwatchName, Task, TaskOccurrence } from '@/data';
+import { deriveId, type ExternalEvent, type ExternalEventKind, type SwatchName, type Task, type TaskOccurrence } from '@/data';
 import { toIsoDate, toMinutes, type IsoDate } from '@/lib/date';
 import { minutesInDay } from './dates';
 import { occursOn } from './recurrence';
@@ -20,7 +20,7 @@ export interface TaskItem extends Placed {
   task: Task;
 }
 
-/** Пара, экзамен или срок из кампуса и конкурсов. Менять нельзя. */
+/** Пара, экзамен или срок из кампуса и конкурсов. Менять нельзя, занятие можно отметить. */
 export interface EventItem extends Placed {
   kind: 'event';
   event: ExternalEvent;
@@ -154,7 +154,20 @@ const kindColors: Record<ExternalEventKind, SwatchName> = {
   other: 'violet',
 };
 
-export function eventItem(event: ExternalEvent): EventItem {
+/** Занятие отмечает владелец. О сроках говорит сам источник: «Сдано», «Заявка подана». */
+const isLesson = ({ source, kind }: ExternalEvent) => source === 'campus' && (kind === 'lecture' || kind === 'practice' || kind === 'exam');
+
+export const canMark = (item: PlanItem): boolean => item.kind === 'task' || isLesson(item.event);
+
+/** Чем занятие названо в отметках. Они уходят в синхронизацию, поэтому вместо данных кампуса необратимый id. */
+export const lessonMarkId = ({ id }: Pick<ExternalEvent, 'id'>): string => deriveId('lesson', id);
+
+export function eventItems(events: readonly ExternalEvent[], marks: readonly TaskOccurrence[]): EventItem[] {
+  const done = new Set(marks.filter(({ status }) => status === 'done').map(({ taskId }) => taskId));
+  return events.map((event) => eventItem(event, isLesson(event) && done.has(lessonMarkId(event))));
+}
+
+export function eventItem(event: ExternalEvent, isMarked = false): EventItem {
   const start = event.startTime === null ? null : toMinutes(event.startTime);
   const finish = event.endTime === null ? null : toMinutes(event.endTime);
   // Занятие 23:00–01:00 занимает день до полуночи, а подпись говорит настоящий конец.
@@ -166,7 +179,7 @@ export function eventItem(event: ExternalEvent): EventItem {
     date: event.date,
     start,
     end,
-    done: statusOf(event)?.isDone ?? false,
+    done: isMarked || (statusOf(event)?.isDone ?? false),
     event,
   };
 }
@@ -176,9 +189,12 @@ export const isDeadline = (item: PlanItem): item is EventItem => item.kind === '
 
 export const isTimed = (item: PlanItem): item is PlanItem & { start: number } => item.start !== null;
 
+/** Имя цвета. `undefined`: у дела своего цвета нет. */
+export const itemSwatch = (item: PlanItem): SwatchName | undefined => (isUnclear(item) ? 'gray' : item.kind === 'event' ? kindColors[item.event.kind] : (item.task.color ?? undefined));
+
 /** `var(--swatch-…)` или цвет темы у дела без пометки. */
 export function itemColor(item: PlanItem): string {
-  const swatch = isUnclear(item) ? 'gray' : item.kind === 'event' ? kindColors[item.event.kind] : item.task.color;
+  const swatch = itemSwatch(item);
   return swatch ? `var(--swatch-${swatch})` : 'var(--accent)';
 }
 
@@ -221,7 +237,7 @@ export const itemName = (item: PlanItem, clash?: readonly PlanItem[]): string =>
     item.title,
     timeText(item),
     detailText(item),
-    item.done && item.kind === 'task' && 'сделано',
+    item.done && canMark(item) && 'сделано',
     clash && `пересекается: ${clash.map(({ title }) => title).join(', ')}`,
   ]
     .filter(Boolean)

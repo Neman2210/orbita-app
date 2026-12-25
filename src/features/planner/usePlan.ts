@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { repos, useExternalEvents, useLive } from '@/data';
 import { addDays, campusNow, toIsoDate, type IsoDate } from '@/lib/date';
 import { useNow } from '@/lib/useNow';
-import { byRecent, eventItem, isCarried, taskItem, taskItems, type PlanItem, type TaskItem } from './items';
+import { byRecent, eventItems, isCarried, taskItem, taskItems, type PlanItem, type TaskItem } from './items';
 
 export interface Clock {
   /** Дела владельца живут по часам устройства. */
@@ -43,11 +43,14 @@ export function usePlan(days: readonly IsoDate[], eventDays: readonly IsoDate[] 
     ]);
     return taskItems(records, marks, wanted);
   }, [key]);
-  const events = useExternalEvents({ from: eventDays[0] ?? '', to: eventDays.at(-1) ?? '' });
+  const [eventFrom, eventTo] = [eventDays[0] ?? '', eventDays.at(-1) ?? ''];
+  const events = useExternalEvents({ from: eventFrom, to: eventTo });
+  // Отдельно от дел: в поездке день у пар другой.
+  const marks = useLive(() => repos.taskOccurrences.list({ range: { field: 'date', from: eventFrom, to: eventTo } }), [eventFrom, eventTo]);
   return useMemo(
     // Скрытый владельцем конкурс в плане не нужен.
-    () => tasks && events && [...tasks, ...events.filter(({ status }) => status !== 'hidden').map(eventItem)],
-    [tasks, events],
+    () => tasks && events && marks && [...tasks, ...eventItems(events.filter(({ status }) => status !== 'hidden'), marks)],
+    [tasks, events, marks],
   );
 }
 

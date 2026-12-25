@@ -12,7 +12,7 @@ import { readCampusFreshness, type CampusFreshness } from '@/features/campus';
 import { readNoteCards, type NoteCards } from '@/features/notes';
 import { addDays, campusNow, toIsoDate, type IsoDate } from '@/lib/date';
 import { top3Of, top3Slots } from '../../planner/actions';
-import { byStart, eventItem, isCarried, isUnclear, taskItems, type TaskItem } from '../../planner/items';
+import { byStart, eventItems, isCarried, isUnclear, taskItems, type EventItem, type TaskItem } from '../../planner/items';
 
 /**
  * Снимок для виджетов iPhone. Читает его Swift: ios/App/Rules/Sources/Rules/Widgets/WidgetSnapshot.swift.
@@ -32,7 +32,7 @@ export interface SnapshotEvent {
   title: string;
   room?: string;
   online?: true;
-  /** Сдано, сдавать не нужно или заявка подана: ждать нечего. */
+  /** Сдано, сдавать не нужно, заявка подана или занятие отметил владелец: ждать нечего. */
   done?: true;
   /** Неизвестно, касается ли это владельца. */
   unclear?: true;
@@ -110,8 +110,8 @@ function cut(text: string, limit = maxTitle): string {
 /** Убирает поля без значения: в JSON их нет совсем. */
 const flag = (value: boolean) => (value ? true : undefined);
 
-function snapshotEvent(event: ExternalEvent): SnapshotEvent {
-  const item = eventItem(event);
+function snapshotEvent(item: EventItem): SnapshotEvent {
+  const { event } = item;
   return {
     day: event.date,
     start: event.startTime ?? undefined,
@@ -222,7 +222,7 @@ export function buildContent({ now, tasks, marks, events, campus, notes = null }
     expired: flag(campus?.isExpired === true),
     lessonsAt: campus?.lessonsAt ?? undefined,
     deadlinesAt: campus?.deadlinesAt ?? undefined,
-    events: visible.map(snapshotEvent),
+    events: eventItems(visible, marks).map(snapshotEvent),
     tasks: [...carried, ...planned],
     notes: notes?.cards.map(snapshotNote),
     noteCount: notes?.total,
@@ -264,7 +264,8 @@ export async function readContent(now = new Date(), withNotes = false): Promise<
       range: { field: 'date', from: '', to },
       filter: (task) => task.recurrence !== null || (task.date ?? '') >= from || isCarried(task, toIsoDate(now)),
     }),
-    repos.taskOccurrences.list({ range: { field: 'date', from, to } }),
+    // Отметки занятий нужны на все дни событий: экзамен виден за месяц, ночная пара после полуночи.
+    repos.taskOccurrences.list({ range: { field: 'date', from: addDays(from, -1), to: addDays(from, farDaysAhead) } }),
     externalEvents.list({ from: addDays(from, -1), to: addDays(from, farDaysAhead) }),
     readCampusFreshness(),
     withNotes ? readNoteCards(maxNotes) : null,

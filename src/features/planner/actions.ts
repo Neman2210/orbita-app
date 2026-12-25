@@ -13,7 +13,7 @@ import {
 import { showToast } from '@/design';
 import { addDays, fromMinutes, startOfWeek, toMinutes, weekdayOf, type IsoDate } from '@/lib/date';
 import { daysBetween, minutesInDay } from './dates';
-import { mergeStatus, isReplaced, seriesRoot, taskItem, taskItems, taskKey, type OccurrenceStatus, type TaskItem } from './items';
+import { lessonMarkId, mergeStatus, isReplaced, seriesRoot, taskItem, taskItems, taskKey, type EventItem, type OccurrenceStatus, type TaskItem } from './items';
 import { nextOccurrence, occursOn, ruleWeekdays } from './recurrence';
 
 export interface TaskDraft {
@@ -346,6 +346,16 @@ export async function setDone({ task, date }: TaskItem, done: boolean, at = Date
     for (const { id } of await marksOf(await familyOf(task), date, date)) await repos.taskOccurrences.softDelete(id, at);
   });
 }
+
+/** Отметка занятия. Само занятие остаётся как в кампусе: он пришлёт его заново при каждом обновлении. */
+export async function setLessonDone({ event }: EventItem, done: boolean): Promise<void> {
+  const taskId = lessonMarkId(event);
+  const id = taskOccurrenceId(taskId, event.date);
+  if (done) await repos.taskOccurrences.upsert(id, { taskId, date: event.date, status: 'done' });
+  else if (await repos.taskOccurrences.get(id)) await repos.taskOccurrences.softDelete(id);
+}
+
+export const setItemDone = (item: TaskItem | EventItem, done: boolean): Promise<void> => (item.kind === 'task' ? setDone(item, done) : setLessonDone(item, done));
 
 /** Есть ли решение о «сделано» не старше `at`. У повтора о нём говорят отметки его дня, в том числе снятые. */
 async function isDecidedSince(task: Task, date: IsoDate, at: number): Promise<boolean> {

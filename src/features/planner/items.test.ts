@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ExternalEvent, Task } from '@/data';
-import { eventItem, findOverlaps, isCarried, isUnclear, itemColor, itemName, layoutDay, span, statusOf, taskItem, taskItems, timeText, type PlanItem } from './items';
+import { canMark, eventItem, eventItems, findOverlaps, isCarried, isUnclear, itemColor, itemName, layoutDay, lessonMarkId, span, statusOf, taskItem, taskItems, timeText, type PlanItem } from './items';
 
 const task = (id: string, startTime: string | null, endTime: string | null, fields: Partial<Task> = {}): Task => ({
   id, createdAt: 0, updatedAt: 0, deletedAt: null, deviceId: 'd', title: id, note: '', date: '2026-12-23', startTime, endTime,
@@ -21,6 +21,30 @@ describe('дела на дни', () => {
     const mark = (date: string, status: 'done' | 'skipped') => ({ id: date, createdAt: 0, updatedAt: 0, deletedAt: null, deviceId: 'd', taskId: 'зал', date, status });
     const items = taskItems([gym], [mark('2026-12-24', 'skipped'), mark('2026-12-25', 'done')], ['2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25']);
     expect(items.map(({ date, done }) => [date, done])).toEqual([['2026-12-23', false], ['2026-12-25', true]]);
+  });
+});
+
+describe('отметки занятий', () => {
+  const mark = (taskId: string, status: 'done' | 'skipped' = 'done') => ({ id: taskId, createdAt: 0, updatedAt: 0, deletedAt: null, deviceId: 'd', taskId, date: '2026-12-23', status });
+
+  it('отмечено только своё занятие, время оно больше не занимает', () => {
+    const [first, second] = [event('campus:a', '10:00', '11:00'), event('campus:b', '10:30', '11:30')];
+    const items = eventItems([first, second], [mark(lessonMarkId(first)), mark('чужое')]);
+    expect(items.map(({ done }) => done)).toEqual([true, false]);
+    expect(names(findOverlaps(items))).toEqual({});
+    expect(items.map((item) => itemName(item).includes('сделано'))).toEqual([true, false]);
+  });
+
+  it('отметка не выдаёт данных кампуса', () => {
+    expect(lessonMarkId(event('campus:lesson:алгебра', null, null))).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it('отмечаются пары и экзамены, а сроки и конкурсы говорят о себе сами', () => {
+    const kinds = (['lecture', 'practice', 'exam', 'deadline', 'other'] as const).map((kind) => canMark(eventItem(event('а', null, null, { kind }))));
+    expect(kinds).toEqual([true, true, true, false, false]);
+    expect(canMark(eventItem(event('а', null, null, { source: 'contests', kind: 'exam' })))).toBe(false);
+    const deadline = event('срок', '10:00', null, { kind: 'deadline', status: 'OPEN' });
+    expect(eventItems([deadline], [mark(lessonMarkId(deadline))])[0]?.done).toBe(false);
   });
 });
 
